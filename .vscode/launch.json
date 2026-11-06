@@ -4,12 +4,12 @@
     {
       "type": "node",
       "request": "launch",
-      "name": "Debug shuttle-backend with Nx",
+      "name": "Debug hyper-core with Nx",
       "runtimeExecutable": "npx",
       "runtimeArgs": [
         "nx",
         "serve",
-        "shuttle-backend"
+        "hyper-core"
       ],
       "env": {
         "NODE_OPTIONS": "--inspect=9229"

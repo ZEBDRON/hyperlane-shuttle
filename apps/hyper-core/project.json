@@ -1,5 +1,5 @@
 {
-  "name": "shuttle-backend",
+  "name": "hyper-core",
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "apps/hyper-core/src",
   "projectType": "application",
@@ -50,15 +50,15 @@
         "signal": true
       },
       "options": {
-        "buildTarget": "shuttle-backend:build",
+        "buildTarget": "hyper-core:build",
         "runBuildTargetDependencies": false
       },
       "configurations": {
         "development": {
-          "buildTarget": "shuttle-backend:build:development"
+          "buildTarget": "hyper-core:build:development"
         },
         "production": {
-          "buildTarget": "shuttle-backend:build:production"
+          "buildTarget": "hyper-core:build:production"
         }
       }
     }

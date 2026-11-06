@@ -1,5 +1,5 @@
 {
-  "name": "@hyperlane-shuttle/shuttle-backend",
+  "name": "@hyperlane-shuttle/hyper-core",
   "version": "0.0.1",
   "private": true,
   "dependencies": {
