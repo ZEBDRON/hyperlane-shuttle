@@ -14,7 +14,7 @@ The current code provides the backend foundation:
 - Separate migration and outbox worker entry points.
 - A notification provider that enforces sandbox recipients; delivery transports are still pending.
 
-Only configuration, database and notifications modules are registered. Booking APIs, authentication/login, payments, legacy entity mappings and reminder generation are future migration work. The existing PHP application remains responsible for those workflows. Authentication guards are scaffolding, not a working login system.
+Configuration, database, notifications and catalog modules are registered. Booking APIs, authentication/login, payments and reminder generation are future migration work. The existing PHP application remains responsible for those workflows. Authentication guards are scaffolding, not a working login system.
 
 ## Prerequisites
 
@@ -75,13 +75,13 @@ Working directory: `/Users/sebinalbert/repos/hyperlane-shuttle`.
 
    Keep the example's localhost URLs, `SESSION_COOKIE_SECURE=false`, `DB_SYNCHRONIZE=false`, `WORKER_ENABLED=false`, `REMINDERS_ENABLED=false` and `NOTIFICATION_SANDBOX_MODE=true` for initial local setup. Real environment files are ignored by Git. Remove migration credentials from the runtime environment after migration.
 
-3. Build the API, worker and migration entry points:
+3. Build the API, worker, migration and baseline entry points:
 
    ```sh
    npm run hyper-core:build
    ```
 
-   Expected output: `dist/apps/hyper-core/main.js`, `worker.js` and `migrate.js`. A build does not start the app or connect to the database.
+   Expected output: `dist/apps/hyper-core/main.js`, `worker.js`, `migrate.js` and `baseline.js`. A build does not start the app or connect to the database.
 
 4. Create the infrastructure tables in your development database:
 
@@ -145,6 +145,6 @@ Staging and production use `NODE_ENV=production`. Inject separate credentials, H
 
 Local verification used Node 26.7.0, Nx 24.0.3, NestJS 11.2.8, TypeScript 6.0.3 and disposable MariaDB 11.8.8. Type checking, lint, the production build, repeated infrastructure migration, compiled API startup, session/CSRF/CORS checks, protected Swagger routes and worker failure/lease handling passed. The Nx development serve target could not open its readiness socket in the sandbox. Use the compiled development start command above if your environment has the same restriction.
 
-Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification. Provider integrations, legacy schema migration and production readiness remain incomplete.
+Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification. The 15 legacy entities are mapped. The catalog and schedule APIs require the opt-in Phase 3 database migration. Deployed schema baselining, provider integrations and production readiness remain open.
 
-See the [migration checklist](../../sldc/tasks.md) and [Phase 0 inventory and backup/restore runbook](../../sldc/phase-0/README.md) for migration scope and outstanding deployment evidence.
+See the [migration checklist](../../sldc/tasks.md) and [Phase 0 inventory and backup/restore runbook](../../sldc/phase-0/README.md) for migration scope and outstanding deployment evidence. The [Phase 2 runbook](../../sldc/phase-2/README.md) covers the read-only schema baseline. The [Phase 3 runbook](../../sldc/phase-3/README.md) covers catalog endpoints, the additive migration and PHP compatibility rollout.

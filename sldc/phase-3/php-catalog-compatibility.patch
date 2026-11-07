@@ -1,0 +1,140 @@
+--- a/shuttle/bootstrap.php
++++ b/shuttle/bootstrap.php
+@@ -432,9 +432,8 @@
+ 
+ function sh_trip_time_value(array $trip): string
+ {
+-    $mins = sh_trip_departure_minutes($trip);
+-    if ($mins === null) return '';
+-    return sh_time_value_from_minutes($mins);
++    $time = (string)($trip['departure_time'] ?? '');
++    return preg_match('/^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$/', $time) ? $time : '';
+ }
+ 
+ function sh_trip_datetime(array $trip): DateTime
+@@ -1234,11 +1233,20 @@
+     if (!in_array($fromType, ['airport', 'city'], true) || !in_array($toType, ['airport', 'city'], true) || (int)$fromId <= 0 || (int)$toId <= 0) {
+         return null;
+     }
+-    $row = sh_fetch_one(
+-        'SELECT id FROM shuttle_routes WHERE from_type=? AND from_id=? AND to_type=? AND to_id=? AND COALESCE(active,1)=1 LIMIT 1',
+-        'sisi',
+-        [$fromType, (int)$fromId, $toType, (int)$toId]
+-    );
++    if ($fromType !== $toType) {
++        $outbound = $fromType === 'airport';
++        $row = sh_fetch_one(
++            'SELECT id FROM shuttle_routes WHERE airport_id=? AND city_id=? AND direction=? AND COALESCE(active,1)=1 ORDER BY id LIMIT 1',
++            'iis',
++            [(int)($outbound ? $fromId : $toId), (int)($outbound ? $toId : $fromId), $outbound ? 'airport_to_city' : 'city_to_airport']
++        );
++    } else {
++        $row = sh_fetch_one(
++            'SELECT id FROM shuttle_routes WHERE from_type=? AND from_id=? AND to_type=? AND to_id=? AND COALESCE(active,1)=1 ORDER BY id LIMIT 1',
++            'sisi',
++            [$fromType, (int)$fromId, $toType, (int)$toId]
++        );
++    }
+     return $row ? (int)$row['id'] : null;
+ }
+ 
+--- a/shuttle/trip-times.php
++++ b/shuttle/trip-times.php
+@@ -17,8 +17,18 @@
+     exit;
+ }
+ 
++$outbound = $fromParts[1] === 'airport';
++$routeFilter = 'r.from_type=? AND r.from_id=? AND r.to_type=? AND r.to_id=?';
++$routeTypes = 'sisi';
++$routeParams = [$fromParts[1], (int)$fromParts[2], $toParts[1], (int)$toParts[2]];
++if ($fromParts[1] !== $toParts[1]) {
++    $routeFilter = 'r.airport_id=? AND r.city_id=? AND r.direction=?';
++    $routeTypes = 'iis';
++    $routeParams = [(int)($outbound ? $fromParts[2] : $toParts[2]), (int)($outbound ? $toParts[2] : $fromParts[2]), $outbound ? 'airport_to_city' : 'city_to_airport'];
++}
++
+ try {
+-    $trips = sh_fetch_all("SELECT t.*, r.from_type, r.from_id, r.to_type, r.to_id FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id WHERE t.trip_date=? AND r.from_type=? AND r.from_id=? AND r.to_type=? AND r.to_id=? AND COALESCE(t.active,1)=1 AND COALESCE(r.active,1)=1 AND LOWER(t.status) IN ('scheduled','open') ORDER BY COALESCE(t.departure_minutes, TIME_TO_SEC(t.departure_time)/60), t.departure_time, t.id", 'ssisi', [$date, $fromParts[1], (int)$fromParts[2], $toParts[1], (int)$toParts[2]]);
++    $trips = sh_fetch_all("SELECT t.*, r.from_type, r.from_id, r.to_type, r.to_id FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id WHERE t.trip_date=? AND {$routeFilter} AND COALESCE(t.active,1)=1 AND COALESCE(r.active,1)=1 AND LOWER(t.status) IN ('scheduled','open') ORDER BY t.departure_time, t.id", 's' . $routeTypes, array_merge([$date], $routeParams));
+     $result = [];
+     $now = sh_app_now();
+     foreach ($trips as $trip) {
+@@ -41,7 +51,7 @@
+     if (!$result) {
+         // Look up only the nearest date on either side, never the full schedule.
+         foreach (['previous' => ['<', 'DESC'], 'next' => ['>', 'ASC']] as $side => [$operator, $direction]) {
+-            $rows = sh_fetch_all("SELECT DISTINCT t.trip_date FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id WHERE t.trip_date {$operator} ? AND r.from_type=? AND r.from_id=? AND r.to_type=? AND r.to_id=? AND COALESCE(t.active,1)=1 AND COALESCE(r.active,1)=1 AND LOWER(t.status) IN ('scheduled','open') AND COALESCE(t.departure_minutes, TIME_TO_SEC(t.departure_time)/60) BETWEEN 0 AND 1439 AND (t.trip_date > ? OR (t.trip_date = ? AND COALESCE(t.departure_minutes, TIME_TO_SEC(t.departure_time)/60)*60 >= ?)) ORDER BY t.trip_date {$direction} LIMIT 1", 'ssisissi', [$date, $fromParts[1], (int)$fromParts[2], $toParts[1], (int)$toParts[2], $now->format('Y-m-d'), $now->format('Y-m-d'), (int)$now->format('H') * 3600 + (int)$now->format('i') * 60 + (int)$now->format('s')]);
++            $rows = sh_fetch_all("SELECT DISTINCT t.trip_date FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id WHERE t.trip_date {$operator} ? AND {$routeFilter} AND COALESCE(t.active,1)=1 AND COALESCE(r.active,1)=1 AND LOWER(t.status) IN ('scheduled','open') AND TIME_TO_SEC(t.departure_time) BETWEEN 0 AND 86399 AND (t.trip_date > ? OR (t.trip_date = ? AND TIME_TO_SEC(t.departure_time) >= ?)) ORDER BY t.trip_date {$direction} LIMIT 1", 's' . $routeTypes . 'ssi', array_merge([$date], $routeParams, [$now->format('Y-m-d'), $now->format('Y-m-d'), (int)$now->format('H') * 3600 + (int)$now->format('i') * 60 + (int)$now->format('s')]));
+             if ($rows) $availableDates[$side] = $rows[0]['trip_date'];
+         }
+     }
+--- a/shuttle/includes/kiosk.php
++++ b/shuttle/includes/kiosk.php
+@@ -39,7 +39,7 @@
+     if (!$airport) {
+         return ['airport' => null, 'pickup' => null, 'destinations' => array_values($destinations)];
+     }
+-    $routes = sh_fetch_all("SELECT r.id, c.id AS city_id, c.name FROM shuttle_routes r JOIN shuttle_cities c ON c.id=r.to_id WHERE r.from_type='airport' AND r.from_id=? AND r.to_type='city' AND COALESCE(r.active,1)=1 AND COALESCE(c.active,1)=1 AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert') ORDER BY r.id", 'i', [(int)$airport['id']]);
++    $routes = sh_fetch_all("SELECT r.id, c.id AS city_id, c.name FROM shuttle_routes r JOIN shuttle_cities c ON c.id=r.city_id WHERE r.airport_id=? AND r.direction='airport_to_city' AND COALESCE(r.active,1)=1 AND COALESCE(c.active,1)=1 AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert') ORDER BY r.id", 'i', [(int)$airport['id']]);
+     foreach ($routes as $route) {
+         $key = strtolower(trim($route['name'])) === 'kitimat' ? 'kitimat' : 'prince-rupert';
+         if ($destinations[$key]['city_id'] !== null && $destinations[$key]['city_id'] !== (int)$route['city_id']) continue;
+@@ -113,7 +113,7 @@
+     $catalog = sh_kiosk_catalog();
+     $trips = [];
+     if ($catalog['airport']) {
+-        $trips = sh_fetch_all(sh_kiosk_trip_select() . "WHERE t.trip_date=? AND r.from_type='airport' AND r.from_id=? AND r.to_type='city' AND COALESCE(t.active,1)=1 AND COALESCE(r.active,1)=1 AND LOWER(t.status) IN ('open','scheduled','full','delayed') ORDER BY COALESCE(t.departure_minutes,TIME_TO_SEC(t.departure_time)/60), t.id", 'si', [$date, (int)$catalog['airport']['id']]);
++        $trips = sh_fetch_all(sh_kiosk_trip_select() . "WHERE t.trip_date=? AND r.airport_id=? AND r.direction='airport_to_city' AND COALESCE(t.active,1)=1 AND COALESCE(r.active,1)=1 AND LOWER(t.status) IN ('open','scheduled','full','delayed') ORDER BY t.departure_time, t.id", 'si', [$date, (int)$catalog['airport']['id']]);
+     }
+     $now = sh_app_now();
+     foreach ($catalog['destinations'] as &$destination) {
+--- a/shuttle/admin.php
++++ b/shuttle/admin.php
+@@ -220,7 +220,6 @@
+   }
+ 
+   if ($action === 'create_trip' || $action === 'update_trip') {
+-    if (function_exists('sh_repair_legacy_trip_bus_column')) sh_repair_legacy_trip_bus_column();
+     $tripId = sh_admin_post_int('id');
+     $routeId = sh_admin_post_int('route_id');
+     $date = trim((string)($_POST['trip_date'] ?? ''));
+@@ -251,18 +250,11 @@
+       $placeholders = ['?', '?', '?', '?', '?', '?', '?', '?', '?', '?', '?'];
+       $types = 'issisiidisi';
+       $params = [$routeId, $date, $time, $departureMinutes, $departureText, $driverId, $vehicleId, $fare, $cutoff, $status, $active];
+-      if (sh_column_exists('shuttle_trips', 'bus_id')) {
+-        $columns[] = 'bus_id';
+-        $placeholders[] = '?';
+-        $types .= 'i';
+-        $params[] = null;
+-      }
+       sh_execute('INSERT INTO shuttle_trips (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $placeholders) . ')', $types, $params);
+       sh_flash('success', 'Trip created. It should now appear on the customer booking page when route/date matches.');
+     } else {
+       $oldTrip = sh_fetch_one('SELECT status FROM shuttle_trips WHERE id=? LIMIT 1', 'i', [$tripId]);
+       sh_execute('UPDATE shuttle_trips SET route_id=?, trip_date=?, departure_time=?, departure_minutes=?, departure_time_text=?, driver_id=?, vehicle_id=?, fare=?, booking_cutoff_minutes=?, status=?, active=?, updated_at=NOW() WHERE id=?', 'issisiidisii', [$routeId, $date, $time, $departureMinutes, $departureText, $driverId, $vehicleId, $fare, $cutoff, $status, $active, $tripId]);
+-      if (sh_column_exists('shuttle_trips', 'bus_id')) sh_execute('UPDATE shuttle_trips SET bus_id=NULL WHERE id=?', 'i', [$tripId]);
+       if ($status === 'completed' && strtolower((string)($oldTrip['status'] ?? '')) !== 'completed') {
+         $completedCount = sh_complete_trip_bookings($tripId);
+         sh_flash('success', 'Trip completed. Completion notifications were processed for ' . $completedCount . ' booking(s). Paid bookings include a receipt PDF.');
+--- a/shuttle/cron/send_booking_reminders.php
++++ b/shuttle/cron/send_booking_reminders.php
+@@ -19,7 +19,7 @@
+      JOIN shuttle_trips t ON t.id = b.trip_id
+      WHERE b.status = 'confirmed'
+        AND COALESCE(b.reminder_24_sent, 0) = 0
+-       AND CONCAT(t.trip_date, ' ', COALESCE(t.departure_time, '00:00:00')) BETWEEN ? AND ?
++       AND CONCAT(t.trip_date, ' ', t.departure_time) BETWEEN ? AND ?
+      ORDER BY t.trip_date, t.departure_time, b.id
+      LIMIT 100",
+     'ss',
+@@ -50,7 +50,7 @@
+      JOIN shuttle_trips t ON t.id = b.trip_id
+      WHERE b.status = 'confirmed'
+        AND COALESCE(b.reminder_2_sent, 0) = 0
+-       AND CONCAT(t.trip_date, ' ', COALESCE(t.departure_time, '00:00:00')) BETWEEN ? AND ?
++       AND CONCAT(t.trip_date, ' ', t.departure_time) BETWEEN ? AND ?
+      ORDER BY t.trip_date, t.departure_time, b.id
+      LIMIT 100",
+     'ss',

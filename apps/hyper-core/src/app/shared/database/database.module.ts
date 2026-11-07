@@ -2,6 +2,7 @@ import { Global, Injectable, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
+import { catalogEntities } from './legacy-entities';
 import { Configuration } from '../configuration/configuration';
 @Injectable()
 export class Database {
@@ -20,7 +21,8 @@ export class Database {
     useFactory: (config: ConfigService) => ({
       type: 'mysql',
       ...config.getOrThrow<Configuration['db']>('db'),
-      entities: [],
+      entities: catalogEntities,
+      connectorPackage: 'mysql2',
       synchronize: false,
       migrationsRun: false,
       retryAttempts: 0,

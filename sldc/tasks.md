@@ -186,30 +186,35 @@ With project naming aligned, verify `npx nx show project hyper-core`, `npx nx se
 
 ## Phase 2 — Baseline all models and introduce controlled migrations
 
-- [ ] Map `shuttle_users`, `shuttle_user_addresses`, `shuttle_airports`, `shuttle_cities`, `shuttle_pickup_points` and `shuttle_routes` to their existing table names and keys.
-- [ ] Map `shuttle_vehicles`, `shuttle_trips`, `shuttle_promo_codes`, `shuttle_bookings` and `shuttle_private_charter_bookings`.
-- [ ] Map `shuttle_booking_passengers`, `shuttle_saved_passengers`, `shuttle_payments` and `shuttle_messages`.
-- [ ] Preserve nullable FKs, enum values and historical decimal amounts when baselining; model existing BIGINT address IDs safely.
-- [ ] Record logical references separately from enforced FKs: route endpoint pairs and booking promo text currently lack FKs.
-- [ ] Baseline an existing database without rerunning “create all tables.” Use additive migration scripts with row-count/reconciliation reports.
-- [ ] Separate runtime DML credentials from migration DDL credentials. Run migrations once under a deployment lock.
-- [ ] Move request-time DDL/repair/sample seeding and automatic admin resets out of PHP runtime before cleanup; remove equivalent startup behavior from Node.
+See the [baseline and compatibility runbook](phase-2/README.md). Mappings use the observed local schema. Staging acceptance and rollout of the PHP compatibility patch remain open.
+
+- [x] Map `shuttle_users`, `shuttle_user_addresses`, `shuttle_airports`, `shuttle_cities`, `shuttle_pickup_points` and `shuttle_routes` to their existing table names and keys.
+- [x] Map `shuttle_vehicles`, `shuttle_trips`, `shuttle_promo_codes`, `shuttle_bookings` and `shuttle_private_charter_bookings`.
+- [x] Map `shuttle_booking_passengers`, `shuttle_saved_passengers`, `shuttle_payments` and `shuttle_messages`.
+- [x] Preserve nullable FKs, enum values and historical decimal amounts when baselining; model existing BIGINT address IDs safely.
+- [x] Record logical references separately from enforced FKs: route endpoint pairs and booking promo text currently lack FKs.
+- [x] Provide a read-only baseline command and row-count/reconciliation report. Keep additive infrastructure migrations separate.
+- [ ] Capture the staging baseline and verify reconciliation before and after the additive migration.
+- [x] Separate runtime DML credentials from migration DDL credentials. Run migrations once under a deployment lock.
+- [ ] Apply and smoke-test the prepared PHP patch that removes request-time DDL, repairs, sample seeding and automatic admin resets. Node startup has schema synchronization and migrations disabled.
 - [ ] Establish a compatibility window: keep old columns and support old/new reads while PHP still depends on them. Do not run incompatible PHP repair code against optimized tables.
 
 **Exit:** all 15 tables have mapped models and a reproducible baseline with no historical data loss.
 
 ## Phase 3 — Catalog, routes, fleet and departure-time optimization
 
-- [ ] Migrate airport, city, standard-stop, route and vehicle read/admin operations, preserving active/default flags and role permissions.
-- [ ] Add/backfill route `airport_id`, `city_id` and `direction` from current typed endpoints; add FKs after resolving invalid records.
-- [ ] Review duplicate directed routes before a uniqueness constraint. Repoint dependent trips/charters only where equivalence is proven; preserve public IDs or an explicit mapping.
-- [ ] Update route selection, kiosk catalog, admin filters and charter services to the normalized route model.
-- [ ] Enforce exactly one standard-stop owner: airport or city. Verify stops match the route endpoint before accepting a booking.
-- [ ] Reconcile `departure_time`, `departure_minutes` and `departure_time_text`; choose `trip_date` + `departure_time` as canonical storage. Format display time in code.
-- [ ] Switch availability, trip edits, manifests, receipt/notification formatting and reminder calculations to canonical time; remove old fields only in Phase 10.
-- [ ] Check legacy `bus_id` and `shuttle_buses`; map any live assignments to vehicles and stop writing the legacy column.
-- [ ] Retain `cities.airport_id` until airport grouping has been replaced or confirmed as a meaningful home-airport relationship.
-- [ ] Keep vehicle capacity and active status, trip status and unpublishing behavior; do not collapse fields merely because both influence availability.
+See the [Phase 3 runbook](phase-3/README.md) for API and migration details. Local implementation and disposable MariaDB checks passed. Staging rollout and the deployed route-scope decision remain open.
+
+- [x] Migrate airport, city, standard-stop, route and vehicle read/admin operations, preserving active/default flags and role permissions.
+- [x] Add stored route projections and airport/city FKs for airport↔city routes. Preserve same-type routes with typed endpoints and review deployed scope before enforcing the narrower model.
+- [x] Review duplicate directed routes before a uniqueness constraint. Repoint dependent trips/charters only where equivalence is proven; preserve public IDs or an explicit mapping.
+- [ ] Apply and smoke-test the prepared PHP compatibility patch for normalized route selection, kiosk catalog and charter lookup. Admin route ID filters remain valid.
+- [x] Enforce exactly one standard-stop owner: airport or city. Keep PHP checkout endpoint validation and provide the transaction-scoped validator for the future HyperCore booking writer.
+- [x] Reconcile `departure_time`, `departure_minutes` and `departure_time_text`; choose `trip_date` + `departure_time` as canonical storage. Format display time in code.
+- [ ] Verify availability, trip edits, manifests, receipts, notifications and reminders against canonical time after applying the PHP compatibility patch. Keep old fields until Phase 10.
+- [ ] Check deployed `bus_id` and `shuttle_buses`; map any live assignments to vehicles before rollout. Local schema has neither, and the PHP patch removes admin bus writes.
+- [x] Retain `cities.airport_id` until airport grouping has been replaced or confirmed as a meaningful home-airport relationship.
+- [x] Keep vehicle capacity and active status, trip status and unpublishing behavior; do not collapse fields merely because both influence availability.
 
 **Exit:** route endpoints have valid references and every service reads one canonical departure time.
 
