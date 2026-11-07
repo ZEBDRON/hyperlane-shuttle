@@ -8,5 +8,6 @@ import { BookingsService } from './bookings.service';
   imports: [AuthModule],
   controllers: [BookingWriteController, PassengerWriteController, SavedPassengersController],
   providers: [BookingPricing, BookingsService],
+  exports: [BookingPricing, BookingsService],
 })
 export class BookingsModule {}

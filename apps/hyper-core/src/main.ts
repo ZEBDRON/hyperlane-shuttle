@@ -56,9 +56,20 @@ async function bootstrap() {
   });
   try {
     store.on('error', () => console.error(JSON.stringify({ level: 'error', event: 'session_store_error' })));
-    app.use(session({ name: cookie.name, secret: cookie.secret, store, resave: false, saveUninitialized: false, cookie: { httpOnly: true, secure: cookie.secure, sameSite: cookie.sameSite, maxAge: cookie.ttl * 1000 } }));
+    const kiosk = config.getOrThrow<Configuration['kiosk']>('kiosk');
+    const options = { secret: cookie.secret, store, resave: false, saveUninitialized: false,
+      cookie: { httpOnly: true, secure: cookie.secure, sameSite: cookie.sameSite, maxAge: cookie.ttl * 1000 } };
+    const accountSession = session({ ...options, name: cookie.name });
+    const kioskSession = session({ ...options, name: kiosk.cookieName,
+      cookie: { ...options.cookie, path: '/api/v1/kiosk', sameSite: 'lax', maxAge: kiosk.idleMs } });
+    app.use((req, res, next) => {
+      const useKiosk = req.path === '/api/v1/kiosk' || req.path.startsWith('/api/v1/kiosk/');
+      return (useKiosk ? kioskSession : accountSession)(req, res, next);
+    });
     app.use((req, res, next) => {
       if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+      // This exact endpoint authenticates the original request bytes with Stripe's signature.
+      if (req.method === 'POST' && req.path === '/api/v1/payments/stripe/webhook') return next();
       const supplied = req.headers['x-csrf-token'];
       const expected = req.session.csrfToken;
       if (!origins.includes(req.headers.origin) || typeof supplied !== 'string' || !expected || Buffer.byteLength(supplied) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return res.status(403).json({ statusCode: 403, message: 'Invalid CSRF token or origin', requestId: req.requestId });

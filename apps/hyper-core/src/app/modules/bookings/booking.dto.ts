@@ -56,8 +56,9 @@ export class CreateBookingInput extends QuoteInput {
   @IsDefined() @IsObject() @ValidateNested() @Type(() => BookerInput) booker: BookerInput;
   @IsArray() @ArrayMaxSize(100) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => TravellerInput) travellers: TravellerInput[];
   @IsBoolean() childSafetyAgreed: boolean;
-  @IsIn(['manual', 'invoice', 'free']) paymentMethod: 'manual' | 'invoice' | 'free';
+  @IsIn(['card', 'manual', 'invoice', 'free']) paymentMethod: 'card' | 'manual' | 'invoice' | 'free';
   @IsOptional() @Matches(bookingId) ownerId?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(9999999999) quotedTotalCents?: number;
 }
 
 export class RevisionInput {
@@ -93,4 +94,8 @@ export class EditTravellerInput extends TravellerInput {
 export class AttendanceInput extends RevisionInput {
   @IsIn(['pending', 'checked_in', 'no_show', 'cancelled']) status: string;
   @IsOptional() @IsString() @Matches(nonBlank) @MaxLength(500) reason?: string;
+}
+
+export class KioskCheckoutInput extends CreateBookingInput {
+  @IsIn([true]) termsAgreed: true;
 }

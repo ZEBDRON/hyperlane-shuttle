@@ -35,7 +35,7 @@ export class BookingAccess {
     if (!Number.isSafeInteger(offset)) throw new BadRequestException('Page is out of range');
     return this.db.transaction('REPEATABLE READ', async tx => {
       const [count] = await tx.query(`SELECT COUNT(*) AS total ${from} WHERE ${condition}`, params);
-      const rows = await tx.query(`SELECT ${fields} ${from} WHERE ${condition} ORDER BY b.id DESC LIMIT ? OFFSET ?`,
+      const rows = await tx.query(`SELECT ${fields}${user.role === 'driver' ? '' : ',b.payment_status AS paymentStatus'} ${from} WHERE ${condition} ORDER BY b.id DESC LIMIT ? OFFSET ?`,
         [...params, query.pageSize, offset]);
       return { items: rows.map(row => ({ ...row, id: String(row.id) })), page: query.page, pageSize: query.pageSize, total: Number(count.total) };
     });
@@ -69,7 +69,7 @@ export class BookingAccess {
         IF(da.id IS NULL,dp.address,CONCAT_WS(', ',da.address_line1,da.city,da.province,NULLIF(da.postal_code,''))) AS dropoffAddress,
         c.trip_datetime AS charterDeparture,c.route_id AS charterRouteId,
         c.pickup_address AS charterPickup,c.dropoff_address AS charterDropoff
-        ${user.role === 'driver' ? '' : ',b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,b.alt_phone AS altPhone,b.address,b.customer_notes AS notes,b.total_amount AS totalAmount,b.discount_amount AS discountAmount,b.promo_code AS promoCode,b.payment_status AS paymentStatus'}
+        ${user.role === 'driver' ? '' : ',b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,b.alt_phone AS altPhone,b.address,b.customer_notes AS notes,b.total_amount AS totalAmount,b.subtotal_amount AS subtotalAmount,b.discount_amount AS discountAmount,b.promo_code AS promoCode,b.payment_status AS paymentStatus'}
         ${from}
         LEFT JOIN shuttle_pickup_points pp ON pp.id=b.pickup_point_id
         LEFT JOIN shuttle_pickup_points dp ON dp.id=b.dropoff_point_id

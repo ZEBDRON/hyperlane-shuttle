@@ -14,7 +14,7 @@ The current code provides the backend foundation:
 - Separate migration and outbox worker entry points.
 - A notification provider that enforces sandbox recipients; delivery transports are still pending.
 
-Configuration, database, notifications and catalog modules are registered. Booking APIs, authentication/login, payments and reminder generation are future migration work. The existing PHP application remains responsible for those workflows. Authentication guards are scaffolding, not a working login system.
+HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the migration and writer cutover gates. Reminder generation remains a later phase.
 
 ## Prerequisites
 
@@ -150,3 +150,5 @@ Hostinger runtime support, persistent storage, worker execution and deployed sta
 See the [migration checklist](../../sldc/tasks.md) and [Phase 0 inventory and backup/restore runbook](../../sldc/phase-0/README.md) for migration scope and outstanding deployment evidence. The [Phase 2 runbook](../../sldc/phase-2/README.md) covers the read-only schema baseline. The [Phase 3 runbook](../../sldc/phase-3/README.md) covers catalog endpoints, the additive migration and PHP compatibility rollout.
 
 The [Phases 5–6 runbook](../../sldc/phase-5-6/README.md) covers booking, traveller, charter and promotion APIs, and the write cutover gates.
+
+The [Phase 7 runbook](../../sldc/phase-7/README.md) covers Stripe checkout, receipts and kiosk deployment.

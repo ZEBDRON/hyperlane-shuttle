@@ -9,6 +9,7 @@ declare module 'express-session' {
     userId?: string;
     authVersion?: string;
     csrfToken?: string;
+    kioskActiveAt?: number;
   }
 }
 

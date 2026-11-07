@@ -57,7 +57,24 @@ export function configuration(role: 'runtime' | 'migration' = 'runtime') {
   if (env.SMTP_ENCRYPTION && !['none', 'starttls', 'tls'].includes(env.SMTP_ENCRYPTION)) throw new Error('Invalid SMTP_ENCRYPTION');
 
   if (appEnv !== 'production' && env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) throw new Error('Live Stripe credentials prohibited outside production');
+  const stripeEnabled = boolean('STRIPE_CHECKOUT_ENABLED');
+  const kioskEnabled = boolean('KIOSK_ENABLED');
+  const kioskAccessKey = kioskEnabled ? required('KIOSK_ACCESS_KEY') : undefined;
+  if (kioskAccessKey && kioskAccessKey.length < 32) throw new Error('KIOSK_ACCESS_KEY must contain at least 32 characters');
+  const kioskCookieName = env.KIOSK_SESSION_COOKIE_NAME ?? 'hyper_core_kiosk';
+  if (kioskCookieName === (env.SESSION_COOKIE_NAME ?? 'hyper_core_session')) throw new Error('Session cookie names must be distinct');
+  const currency = (env.STRIPE_CURRENCY || 'cad').toLowerCase();
+  if (stripeEnabled && (currency !== 'cad' || !/^(sk|rk)_(test|live)_/.test(required('STRIPE_SECRET_KEY')) ||
+      !required('STRIPE_WEBHOOK_SECRET').startsWith('whsec_') ||
+      (appEnv !== 'production' && /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY)))) {
+    throw new Error('Invalid Stripe Checkout configuration');
+  }
   return {
+    stripe: { enabled: stripeEnabled, key: env.STRIPE_SECRET_KEY, webhook: env.STRIPE_WEBHOOK_SECRET,
+      currency, description: env.STRIPE_PAYMENT_DESCRIPTION || 'Hyperlane shuttle booking',
+      returnUrl: stripeEnabled ? url('BOOKING_APP_URL') : undefined,
+      kioskReturnUrl: stripeEnabled && kioskEnabled ? url('KIOSK_APP_URL') : undefined },
+    kiosk: { enabled: kioskEnabled, accessKey: kioskAccessKey, cookieName: kioskCookieName, idleMs: integer('KIOSK_IDLE_SECONDS', 300, 60, 900) * 1000 },
     bookingWritesEnabled: boolean('BOOKING_WRITES_ENABLED'),
     publicManualPaymentEnabled: boolean('PUBLIC_MANUAL_PAYMENT_ENABLED'),
     trustProxyHops: integer('TRUST_PROXY_HOPS', 0, 0, 5),

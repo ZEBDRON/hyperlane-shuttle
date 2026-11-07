@@ -9,6 +9,7 @@ interface BookingSummary {
   id: string;
   bookingNumber: string;
   status: string;
+  paymentStatus?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -25,10 +26,20 @@ export class ShuttleAuthClient {
     return firstValueFrom(this.http.get<Page<BookingSummary>>('/api/v1/bookings', this.options));
   }
 
-  async mutate<T>(path: string, body: unknown, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+  mutate<T>(path: string, body: unknown, method: 'POST' | 'PUT' = 'POST') {
+    return this.write<T>('/api/v1/auth/' + path, body, method);
+  }
+
+  checkout(id: string, start: boolean) {
+    return this.write<{ checkoutUrl?: string; paymentStatus: string }>(
+      '/api/v1/bookings/' + encodeURIComponent(id) + '/checkout' + (start ? '' : '/reconcile'), {}, 'POST',
+    );
+  }
+
+  private async write<T>(url: string, body: unknown, method: 'POST' | 'PUT'): Promise<T> {
     this.csrfToken ??= (await firstValueFrom(this.http.get<{ csrfToken: string }>('/api/v1/auth/csrf', this.options))).csrfToken;
     try {
-      return await firstValueFrom(this.http.request<T>(method, '/api/v1/auth/' + path, {
+      return await firstValueFrom(this.http.request<T>(method, url, {
         ...this.options, body, headers: { 'X-CSRF-Token': this.csrfToken },
       }));
     } catch (error) {
@@ -61,7 +72,15 @@ export class ShuttleAuthClient {
         <h2>Bookings</h2>
         <ul>
           @for (booking of bookings(); track booking.id) {
-            <li>{{ booking.bookingNumber }} · {{ booking.status }}</li>
+            <li>
+              {{ booking.bookingNumber }} · {{ booking.status }}
+              @if (allowRegistration && booking.status === 'pending_payment') {
+                <button type="button" [disabled]="busy()" (click)="pay(booking.id)">Continue payment</button>
+              }
+              @if (booking.paymentStatus === 'paid') {
+                <a [href]="'/api/v1/bookings/' + booking.id + '/receipt.pdf'">PDF receipt</a>
+              }
+            </li>
           } @empty {
             <li>No bookings to display.</li>
           }
@@ -112,7 +131,9 @@ export class ShuttleAuthClient {
 })
 export class ShuttleAuthPage implements OnInit {
   private readonly client = inject(ShuttleAuthClient);
-  private readonly data = inject(ActivatedRoute).snapshot.data;
+  private readonly route = inject(ActivatedRoute);
+  private readonly data = this.route.snapshot.data;
+  private handledReturn = false;
   readonly allowRegistration = this.data['register'] === true;
   readonly profile = signal<AccountProfile | null>(null);
   readonly bookings = signal<BookingSummary[]>([]);
@@ -187,6 +208,23 @@ export class ShuttleAuthPage implements OnInit {
     }
   }
 
+  async pay(id: string) {
+    this.busy.set(true);
+    this.message.set('');
+    try {
+      const result = await this.client.checkout(id, true);
+      if (result.checkoutUrl) window.location.assign(result.checkoutUrl);
+      else {
+        this.bookings.set((await this.client.bookings()).items);
+        this.message.set(result.paymentStatus === 'paid' ? 'Payment verified.' : 'No open checkout is available.');
+      }
+    } catch {
+      this.message.set('Checkout is unavailable. Try again or contact dispatch.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   private async show(account: AccountProfile) {
     const roles = this.data['roles'] as UserRole[];
     if (!roles.includes(account.role)) {
@@ -195,6 +233,18 @@ export class ShuttleAuthPage implements OnInit {
       return;
     }
     this.profile.set(account);
+    const booking = this.route.snapshot.queryParamMap.get('booking');
+    const returned = this.route.snapshot.queryParamMap.get('checkout');
+    if (this.allowRegistration && !this.handledReturn && booking && /^[1-9]\d{0,9}$/.test(booking) &&
+        (returned === 'success' || returned === 'cancel')) {
+      this.handledReturn = true;
+      try {
+        const payment = await this.client.checkout(booking, false);
+        this.message.set(payment.paymentStatus === 'paid' ? 'Payment verified.' : 'Payment has not been verified. You can resume an open checkout.');
+      } catch {
+        this.message.set('Payment could not be verified yet. Check your booking or contact dispatch.');
+      }
+    }
     this.bookings.set((await this.client.bookings()).items);
   }
 }

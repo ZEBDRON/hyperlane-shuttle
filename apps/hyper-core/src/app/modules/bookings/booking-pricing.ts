@@ -73,6 +73,15 @@ export class BookingPricing {
       totalCents: net + gst, passengerTotal: total, promoCode: discount > 0 ? promo.code : null };
   }
 
+  async requireKioskTrip(tx: EntityManager, tripId: string | undefined) {
+    const [row] = await tx.query(`SELECT t.id FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id
+      JOIN shuttle_airports a ON a.id=r.from_id AND r.from_type='airport'
+      JOIN shuttle_cities c ON c.id=r.to_id AND r.to_type='city'
+      WHERE t.id=? AND a.active=1 AND UPPER(TRIM(a.code))='YXT'
+        AND c.active=1 AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')`, [tripId ?? null]);
+    if (!row) throw new BadRequestException('Trip is unavailable at this kiosk');
+  }
+
   async lockTrips(tx: EntityManager, ...ids: (number | string | null)[]) {
     for (const id of [...new Set(ids.filter(value => value != null).map(Number))].sort((a, b) => a - b)) {
       await tx.query('SELECT id FROM shuttle_trips WHERE id=? FOR UPDATE', [id]);

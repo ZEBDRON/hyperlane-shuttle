@@ -262,16 +262,20 @@ See the [Phases 5–6 runbook](phase-5-6/README.md). Booking writes default to d
 
 ## Phase 7 — Payments, receipts and kiosk
 
-- [ ] Keep `shuttle_payments` as one booking→many attempts/history; do not add a one-payment-per-booking constraint without proving the business rule.
-- [ ] Define booking payment fields as a maintained summary or switch all consumers to a canonical payment projection; retain old fields until that switch is complete.
-- [ ] Map Stripe session/intent identifiers to exact payment attempts before relocating them. Stop updating every attempt solely by booking ID.
-- [ ] Port checkout creation/reconciliation with persisted idempotency keys; verify provider amount, currency, session/reference/metadata and actual payment state.
-- [ ] Implement a signed Stripe webhook controller with Nest raw-body support enabled; verify the signature against the original raw bytes before acting on the event; persist event receipt/processing state and handle retries/out-of-order events.
-- [ ] Correct the legacy public success-return behavior: query parameters alone must never mark a booking paid. Handle late payment on cancelled/expired reservations through reconciliation.
-- [ ] Preserve historical receipt totals and tax; authorize HTML/PDF receipt access and package rendering assets for the actual Node hosting runtime.
-- [ ] Port kiosk schedule/quote/checkout/resume/reset with isolated sessions, YXT/destination restrictions and shared inventory services.
-- [ ] Preserve shared-device privacy, idle/reset behavior and recoverable holds. Browser cancellation/reset alone must not free a possibly paid reservation.
-- [ ] Preserve free/manual/invoice distinctions and explicit manual-payment enablement. An admin payment flag does not execute a Stripe refund.
+See the [Phase 7 runbook](phase-7/README.md). Local verification used simulated Stripe and disposable MariaDB. Staging Stripe and kiosk rollout remain open.
+
+- [x] Keep `shuttle_payments` as one booking→many attempts/history; do not add a one-payment-per-booking constraint without proving the business rule.
+- [x] Define booking payment fields as a maintained summary or switch all consumers to a canonical payment projection; retain old fields until that switch is complete.
+- [x] Map Stripe session/intent identifiers to exact payment attempts before relocating them. Stop updating every attempt solely by booking ID.
+- [x] Port checkout creation/reconciliation with persisted idempotency keys; verify provider amount, currency, session/reference/metadata and actual payment state.
+- [x] Implement a signed Stripe webhook controller with Nest raw-body support enabled; verify the signature against the original raw bytes before acting on the event; persist event receipt/processing state and handle retries/out-of-order events.
+- [ ] Apply and verify the prepared PHP return patch on staging. HyperCore verifies the provider session and audits late payments without reopening cancelled bookings.
+- [x] Preserve historical receipt totals and tax; authorize HTML/PDF receipt access and package rendering assets for the actual Node hosting runtime.
+- [x] Port kiosk schedule/quote/checkout/resume/reset with isolated sessions, YXT/destination restrictions and shared inventory services.
+- [x] Preserve shared-device privacy, idle/reset behavior and recoverable holds. Browser cancellation/reset alone must not free a possibly paid reservation.
+- [x] Preserve free/manual/invoice distinctions and explicit manual-payment enablement. An admin payment flag does not execute a Stripe refund.
+
+- [ ] Complete Stripe test-mode and managed kiosk smoke checks on the deployed staging environment.
 
 **Exit:** verified, repeat-safe checkout and receipts work for public, kiosk and charter flows.
 

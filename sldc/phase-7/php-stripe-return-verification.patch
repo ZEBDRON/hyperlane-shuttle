@@ -1,0 +1,111 @@
+--- a/shuttle/payment-success.php
++++ b/shuttle/payment-success.php
+@@ -1,22 +1,33 @@
+ <?php
+ require_once __DIR__ . '/bootstrap.php';
+-$bookingNumber = trim((string)($_GET['booking'] ?? ''));
+-$sessionId = trim((string)($_GET['session_id'] ?? ''));
+-$booking = $bookingNumber !== '' ? sh_fetch_one('SELECT * FROM shuttle_bookings WHERE booking_number=? LIMIT 1', 's', [$bookingNumber]) : null;
+-if ($booking) {
+-  sh_log('STRIPE PAYMENT SUCCESS | booking_id=' . (int)$booking['id'] . ' | booking_number=' . $bookingNumber . ' | session_id_present=' . ($sessionId !== '' ? 'yes' : 'no'));
+-  sh_execute("UPDATE shuttle_bookings SET status='pending_confirmation', payment_status='paid', stripe_session_id=COALESCE(NULLIF(?,''), stripe_session_id), updated_at=NOW() WHERE id=?", 'si', [$sessionId, (int)$booking['id']]);
+-  sh_execute("UPDATE shuttle_payments SET status='paid', reference=COALESCE(NULLIF(?,''), reference), notes='Stripe Checkout completed or returned success.' WHERE booking_id=?", 'si', [$sessionId, (int)$booking['id']]);
+-  sh_notify_booking_request((int)$booking['id']);
+-} else {
+-  sh_log('STRIPE PAYMENT SUCCESS SKIPPED | booking_number=' . $bookingNumber . ' | reason=booking_not_found');
++require_once __DIR__ . '/includes/kiosk.php';
++$bookingNumber = is_string($_GET['booking'] ?? null) ? trim($_GET['booking']) : '';
++$sessionId = is_string($_GET['session_id'] ?? null) ? trim($_GET['session_id']) : '';
++$verified = false;
++try {
++  $booking = $bookingNumber !== '' ? sh_fetch_one('SELECT * FROM shuttle_bookings WHERE booking_number=? LIMIT 1', 's', [$bookingNumber]) : null;
++  if ($booking && $booking['payment_method'] === 'card' && $sessionId !== '' && hash_equals((string)$booking['stripe_session_id'], $sessionId)) {
++    $session = sh_kiosk_stripe_session($sessionId);
++    if (($session['id'] ?? '') === $sessionId && ($session['mode'] ?? '') === 'payment'
++        && empty($session['metadata']['kiosk'])
++        && ($session['metadata']['booking_id'] ?? '') === (string)$booking['id']
++        && ($session['metadata']['booking_number'] ?? '') === $booking['booking_number']
++        && ($session['client_reference_id'] ?? '') === $booking['booking_number']
++        && ($session['currency'] ?? '') === strtolower($config['stripe_currency'] ?? 'cad')
++        && (int)($session['amount_total'] ?? -1) === (int)round((float)$booking['total_amount'] * 100)) {
++      sh_record_verified_legacy_payment($session, $booking);
++      $verified = true;
++    }
++  }
++} catch (Throwable $e) {
++  sh_log('LEGACY STRIPE RETURN | verification pending');
+ }
+ sh_header('Payment Complete | Hyperlane Shuttle');
+ ?>
+ <div class="dashboard-main">
+   <section class="success-panel">
+-    <h1>Payment received</h1>
+-  <p>Your booking request has been received. We will review and confirm your trip by Email/ SMS in a few mins.</p>
++    <h1><?= $verified ? 'Payment received' : 'Payment verification pending' ?></h1>
++  <p><?= $verified ? 'Dispatch will review your booking.' : 'Check your dashboard or contact dispatch if you have been charged.' ?></p>
+   <div class="actions"><a class="btn primary" href="dashboard.php">View Dashboard</a><a class="btn ghost" href="/shuttle/book">Book Another Trip</a></div>
+   </section>
+   <script>
+--- a/shuttle/includes/kiosk.php
++++ b/shuttle/includes/kiosk.php
+@@ -354,12 +354,56 @@
+         && (int)($session['amount_total'] ?? -1) === (int)round((float)$booking['total_amount'] * 100);
+ }
+ 
++function sh_record_verified_legacy_payment(array $session, array $booking): void
++{
++    $sessionId = (string)($session['id'] ?? '');
++    $intent = (string)($session['payment_intent'] ?? '');
++    if (($session['status'] ?? '') !== 'complete' || ($session['payment_status'] ?? '') !== 'paid' || !preg_match('/^pi_[A-Za-z0-9_]+$/', $intent)) {
++        throw new InvalidArgumentException('Payment has not been verified.');
++    }
++    $id = (int)$booking['id'];
++    $db = sh_db();
++    $db->begin_transaction();
++    try {
++        $current = sh_fetch_one('SELECT * FROM shuttle_bookings WHERE id=? FOR UPDATE', 'i', [$id]);
++        if (!$current || $current['payment_method'] !== 'card'
++            || !hash_equals((string)$current['stripe_session_id'], $sessionId)
++            || (int)round((float)$current['total_amount'] * 100) !== (int)$session['amount_total']) {
++            throw new RuntimeException('Payment needs dispatch reconciliation.');
++        }
++        if ($current['payment_status'] === 'paid' && $current['stripe_payment_intent'] === $intent) {
++            $db->commit();
++            return;
++        }
++        if (in_array($current['payment_status'], ['paid', 'refunded'], true)) {
++            throw new RuntimeException('Payment needs dispatch reconciliation.');
++        }
++        $attempts = sh_fetch_all("SELECT id FROM shuttle_payments WHERE booking_id=? AND method='card'
++            AND status='pending' AND amount=? AND reference IN (?,?) LIMIT 2 FOR UPDATE",
++            'idss', [$id, (float)$current['total_amount'], $sessionId, $current['booking_number']]);
++        if (count($attempts) !== 1) throw new RuntimeException('Ambiguous legacy payment attempt. Ask dispatch.');
++        sh_execute("UPDATE shuttle_payments SET status='paid',reference=? WHERE id=? AND booking_id=?",
++            'sii', [$sessionId, (int)$attempts[0]['id'], $id]);
++        sh_execute("UPDATE shuttle_bookings SET payment_status='paid',status=IF(status='pending_payment','pending_confirmation',status),
++            stripe_payment_intent=?,updated_at=NOW() WHERE id=?", 'si', [$intent, $id]);
++        $db->commit();
++    } catch (Throwable $e) {
++        $db->rollback();
++        throw $e;
++    }
++    if (in_array($current['status'], ['cancelled', 'rejected'], true)) {
++        sh_log('LEGACY STRIPE RETURN | late payment needs dispatch reconciliation | booking_id=' . $id);
++    } else {
++        sh_notify_booking_request($id);
++    }
++}
++
+ function sh_kiosk_record_payment(array $session, array $booking): void
+ {
+-    if (!sh_kiosk_payment_matches($session, $booking) || ($session['status'] ?? '') !== 'complete' || ($session['payment_status'] ?? '') !== 'paid') throw new InvalidArgumentException('Payment has not been verified. Please ask dispatch before trying another payment.');
+-    sh_execute("UPDATE shuttle_bookings SET payment_status='paid', status=IF(status='pending_payment','pending_confirmation',status), stripe_payment_intent=?, updated_at=NOW() WHERE id=?", 'si', [(string)($session['payment_intent'] ?? ''), (int)$booking['id']]);
+-    sh_execute("UPDATE shuttle_payments SET status='paid', reference=?, notes='Stripe payment verified for Terrace Airport kiosk.' WHERE booking_id=?", 'si', [$session['id'], (int)$booking['id']]);
+-    sh_notify_booking_request((int)$booking['id']);
++    if (!sh_kiosk_payment_matches($session, $booking) || ($session['mode'] ?? '') !== 'payment') {
++        throw new InvalidArgumentException('Payment has not been verified.');
++    }
++    sh_record_verified_legacy_payment($session, $booking);
+ }
+ 
+ function sh_kiosk_payment_return(string $token, string $sessionId, string $result): array

@@ -60,43 +60,82 @@ export class BookingsService {
       throw new ForbiddenException('Manual payment is unavailable');
     }
     const ownerId = input.ownerId ?? actor.id;
-    return this.db.transaction('READ COMMITTED', tx => idempotent(tx, actor.id + ':booking-create', key ?? '', JSON.stringify(canonical(input)), async () => {
-      const [owner] = await tx.query('SELECT account_type,is_active FROM shuttle_users WHERE id=?', [ownerId]);
-      if (!owner?.is_active) throw new BadRequestException('Booking account is unavailable');
-      await this.pricing.lockTrips(tx, input.tripId);
-      const quote = await this.pricing.quote(tx, input, owner.account_type, true);
-      if (input.travellers.length !== quote.passengerTotal) throw new BadRequestException('Traveller details must match the passenger count');
-      if ((input.children || input.infants) && !input.childSafetyAgreed) throw new BadRequestException('Child safety acknowledgement is required');
-      if (input.paymentMethod === 'free' && quote.totalCents > 0) throw new BadRequestException('This booking requires payment');
-      const method = quote.totalCents === 0 ? 'free' : input.paymentMethod;
-      const bookingNumber = 'HC' + randomBytes(12).toString('hex').toUpperCase();
-      const pickupAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.pickup?.address);
-      const dropoffAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.dropoff?.address);
-      const inserted = await tx.query(`INSERT INTO shuttle_bookings
-        (booking_number,user_id,account_type,service_mode,trip_id,pickup_point_id,dropoff_point_id,pickup_address_id,dropoff_address_id,
-         passenger_adult,passenger_child,passenger_infant,passenger_total,booker_name,booker_email,booker_phone,alt_phone,address,customer_notes,
-         child_safety_agreed,status,payment_method,payment_status,custom_location_fee,subtotal_amount,discount_amount,total_amount,promo_code)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_confirmation',?,?,?,?,?,?,?)`,
-      [bookingNumber, ownerId, owner.account_type, input.serviceMode, input.tripId ?? null, input.pickup?.pointId ?? null,
-        input.dropoff?.pointId ?? null, pickupAddress, dropoffAddress, input.adults, input.children, input.infants, quote.passengerTotal,
-        ...bookerColumns(input.booker), Number(input.childSafetyAgreed), method, method === 'free' ? 'paid' : 'manual',
-        money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
-      const id = String(inserted.insertId);
-      if (input.serviceMode === 'private_charter') {
-        await tx.query(`INSERT INTO shuttle_private_charter_bookings
-          (booking_id,booking_number,route_id,trip_datetime,pickup_address,dropoff_address) VALUES (?,?,?,?,?,?)`,
-        [id, bookingNumber, input.routeId, input.requestedDeparture.replace('T', ' ') + ':00', input.charterPickup, input.charterDropoff]);
-      }
-      for (const traveller of input.travellers) {
-        await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,notes,checkin_status) VALUES (?,?,?,?,'pending')",
-          [id, traveller.fullName, traveller.phone ?? null, traveller.notes ?? null]);
-      }
-      await tx.query('INSERT INTO shuttle_payments (booking_id,method,amount,status,reference) VALUES (?,?,?,?,?)',
-        [id, method, money(quote.totalCents), method === 'free' ? 'paid' : 'pending', bookingNumber]);
-      if (quote.promoCode) await this.pricing.reconcilePromo(tx, await this.pricing.promo(tx, quote.promoCode, true));
-      await this.audit(tx, id, actor.id, 'create', { serviceMode: input.serviceMode, passengerTotal: quote.passengerTotal });
-      return { id, bookingNumber, totalCents: quote.totalCents, revision: 0, status: 'pending_confirmation' };
-    }));
+    return this.db.transaction('READ COMMITTED', tx => idempotent(tx, actor.id + ':booking-create', key ?? '',
+      JSON.stringify(canonical(input)), () => this.reserve(tx, ownerId, actor.id, input, 'public')));
+  }
+
+  createKiosk(sessionHash: Buffer, key: string, input: CreateBookingInput) {
+    this.requireWrites();
+    if (input.serviceMode !== 'shuttle' || input.ownerId || input.promoCode || input.paymentMethod === 'invoice' ||
+        input.quotedTotalCents == null || input.pickup?.address) throw new BadRequestException('Invalid kiosk booking');
+    if (input.paymentMethod === 'manual' && !this.config.get<boolean>('publicManualPaymentEnabled')) {
+      throw new ForbiddenException('Manual payment is unavailable');
+    }
+    return this.db.transaction('READ COMMITTED', async tx => {
+      await tx.query(`INSERT INTO hyper_core_kiosk_checkout (session_hash,expires_at)
+        VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 2 HOUR) ON DUPLICATE KEY UPDATE session_hash=session_hash`, [sessionHash]);
+      return idempotent(tx, sessionHash.toString('hex') + ':kiosk-booking', key ?? '', JSON.stringify(canonical(input)), async () => {
+        const [device] = await tx.query('SELECT booking_id FROM hyper_core_kiosk_checkout WHERE session_hash=? FOR UPDATE', [sessionHash]);
+        if (device.booking_id) throw new ConflictException('Resume the existing kiosk checkout or reset the device');
+        await this.pricing.lockTrips(tx, input.tripId);
+        await this.pricing.requireKioskTrip(tx, input.tripId);
+        const email = input.booker.email.trim().toLowerCase();
+        await tx.query(`INSERT INTO shuttle_users (role,account_type,full_name,email,phone,password_hash)
+          VALUES ('customer','individual',?,?,?,'!kiosk-unset') ON DUPLICATE KEY UPDATE id=id`, [input.booker.name, email, input.booker.phone]);
+        const [owner] = await tx.query('SELECT id FROM shuttle_users WHERE email=?', [email]);
+        const result = await this.reserve(tx, String(owner.id), null, input, 'kiosk');
+        await tx.query('UPDATE hyper_core_kiosk_checkout SET booking_id=? WHERE session_hash=?', [result.id, sessionHash]);
+        return result;
+      });
+    });
+  }
+
+  private async reserve(tx: EntityManager, ownerId: string, actorId: string | null, input: CreateBookingInput, channel: 'public' | 'kiosk') {
+    const [owner] = await tx.query('SELECT account_type,is_active FROM shuttle_users WHERE id=?', [ownerId]);
+    if (!owner?.is_active) throw new BadRequestException('Booking account is unavailable');
+    await this.pricing.lockTrips(tx, input.tripId);
+    const quote = await this.pricing.quote(tx, input, owner.account_type, true);
+    if (input.travellers.length !== quote.passengerTotal) throw new BadRequestException('Traveller details must match the passenger count');
+    if ((input.children || input.infants) && !input.childSafetyAgreed) throw new BadRequestException('Child safety acknowledgement is required');
+    if (input.paymentMethod === 'free' && quote.totalCents > 0) throw new BadRequestException('This booking requires payment');
+    if (input.quotedTotalCents != null && input.quotedTotalCents !== quote.totalCents) {
+      throw new ConflictException('Fare changed. Review the new quote');
+    }
+    const method = quote.totalCents === 0 ? 'free' : input.paymentMethod;
+    if (method === 'card' && (!this.config.get('stripe.enabled') || input.quotedTotalCents == null ||
+        quote.totalCents < 50 || quote.totalCents > 99999999)) throw new BadRequestException('Card checkout requires an eligible current quote');
+    const status = method === 'card' ? 'pending_payment' : 'pending_confirmation';
+    const bookingNumber = 'HC' + randomBytes(12).toString('hex').toUpperCase();
+    const pickupAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.pickup?.address);
+    const dropoffAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.dropoff?.address);
+    const inserted = await tx.query(`INSERT INTO shuttle_bookings
+      (booking_number,user_id,account_type,service_mode,trip_id,pickup_point_id,dropoff_point_id,pickup_address_id,dropoff_address_id,
+       passenger_adult,passenger_child,passenger_infant,passenger_total,booker_name,booker_email,booker_phone,alt_phone,address,customer_notes,
+       child_safety_agreed,status,payment_method,payment_status,custom_location_fee,subtotal_amount,discount_amount,total_amount,promo_code)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [bookingNumber, ownerId, owner.account_type, input.serviceMode, input.tripId ?? null, input.pickup?.pointId ?? null,
+      input.dropoff?.pointId ?? null, pickupAddress, dropoffAddress, input.adults, input.children, input.infants, quote.passengerTotal,
+      ...bookerColumns(input.booker), Number(input.childSafetyAgreed), status, method, method === 'free' ? 'paid' : method === 'card' ? 'unpaid' : 'manual',
+      money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
+    const id = String(inserted.insertId);
+    if (input.serviceMode === 'private_charter') {
+      await tx.query(`INSERT INTO shuttle_private_charter_bookings
+        (booking_id,booking_number,route_id,trip_datetime,pickup_address,dropoff_address) VALUES (?,?,?,?,?,?)`,
+      [id, bookingNumber, input.routeId, input.requestedDeparture.replace('T', ' ') + ':00', input.charterPickup, input.charterDropoff]);
+    }
+    for (const traveller of input.travellers) {
+      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,notes,checkin_status) VALUES (?,?,?,?,'pending')",
+        [id, traveller.fullName, traveller.phone ?? null, traveller.notes ?? null]);
+    }
+    const payment = await tx.query('INSERT INTO shuttle_payments (booking_id,method,amount,status,reference) VALUES (?,?,?,?,?)',
+      [id, method, money(quote.totalCents), method === 'free' ? 'paid' : 'pending', bookingNumber]);
+    if (quote.promoCode) await this.pricing.reconcilePromo(tx, await this.pricing.promo(tx, quote.promoCode, true));
+    if (method === 'card') {
+      await tx.query(`INSERT INTO hyper_core_card_attempts (payment_id,booking_id,token,channel,expires_at)
+        VALUES (?,?,?,?,?)`, [payment.insertId, id, randomBytes(24).toString('hex'), channel, Math.floor(Date.now() / 1000) + 3600]);
+    }
+    await this.audit(tx, id, actorId, 'create', { serviceMode: input.serviceMode, passengerTotal: quote.passengerTotal, channel });
+    return { id, bookingNumber, totalCents: quote.totalCents, revision: 0, status, paymentMethod: method };
   }
 
   edit(actor: AccountProfile, id: string, input: EditBookingInput) {
@@ -168,6 +207,9 @@ export class BookingsService {
       const reactivation = ['rejected','cancelled'].includes(booking.status) && next === BookingStatus.PendingConfirmation;
       if (!reactivation) assertTransition('booking', booking.status, next);
       await this.pricing.lockTrips(tx, booking.trip_id);
+      if (booking.payment_method === 'card' && booking.status === 'pending_payment' && !holdsSeats(next)) {
+        throw new ConflictException('Verify Checkout expiry before releasing this reservation');
+      }
       if ((booking.stripe_session_id || booking.stripe_payment_intent) &&
           (reactivation || !holdsSeats(next)) && booking.payment_status !== 'paid') {
         throw new ConflictException('Reconcile the card payment before changing this reservation');
@@ -273,7 +315,7 @@ export class BookingsService {
     if (!dispatchRoles.includes(actor.role)) throw new ForbiddenException();
   }
 
-  private async audit(tx: EntityManager, bookingId: string, actorId: string, action: string, details: object) {
+  private async audit(tx: EntityManager, bookingId: string, actorId: string | null, action: string, details: object) {
     await tx.query('INSERT INTO hyper_core_booking_audit (booking_id,actor_id,action,details) VALUES (?,?,?,?)',
       [bookingId, actorId, action, JSON.stringify(details)]);
   }
