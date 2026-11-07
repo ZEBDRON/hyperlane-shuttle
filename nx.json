@@ -4,7 +4,9 @@
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",
-      "sharedGlobals"
+      "sharedGlobals",
+      "!{projectRoot}/.env",
+      "!{projectRoot}/.env.*"
     ],
     "production": [
       "default",

@@ -1,0 +1,45 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
+import { NestFactory } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
+import { DataSource } from 'typeorm';
+import { AppModule } from './app/app.module';
+import { Configuration } from './app/shared/configuration/configuration';
+import { Notification, NotificationProvider } from './app/modules/notifications/delivery';
+async function worker() {
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
+  const config = app.get(ConfigService).getOrThrow<Configuration['worker']>('worker');
+  if (!config.enabled) { await app.close(); return; }
+  const db = app.get(DataSource), provider = app.get(NotificationProvider), owner = randomUUID();
+  let stopping = false;
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { stopping = true; });
+  try {
+    while (!stopping) {
+      const row = await db.transaction(async tx => {
+        await tx.query(
+          `UPDATE hyper_core_outbox SET failed_at=UTC_TIMESTAMP(3),lease_owner=NULL,lease_until=NULL
+           WHERE completed_at IS NULL AND failed_at IS NULL AND attempts>=?
+             AND (lease_until IS NULL OR lease_until<UTC_TIMESTAMP(3))`,
+          [config.maxAttempts],
+        );
+        const [job] = await tx.query('SELECT * FROM hyper_core_outbox WHERE completed_at IS NULL AND failed_at IS NULL AND available_at<=UTC_TIMESTAMP(3) AND (lease_until IS NULL OR lease_until<UTC_TIMESTAMP(3)) ORDER BY id LIMIT 1 FOR UPDATE');
+        if (!job) return undefined;
+        await tx.query('UPDATE hyper_core_outbox SET lease_owner=?,lease_until=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),attempts=attempts+1 WHERE id=?', [owner, config.leaseSeconds, job.id]);
+        return job;
+      });
+      if (!row) { await setTimeout(config.pollMs); continue; }
+      const heartbeat = setInterval(() => {
+        void db.query('UPDATE hyper_core_outbox SET lease_until=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)) WHERE id=? AND lease_owner=?', [config.leaseSeconds, row.id, owner]).catch(() => { stopping = true; });
+      }, Math.floor(config.leaseSeconds * 1000 / 3));
+      try {
+        if (row.topic !== 'notification') throw new Error('Unknown outbox topic');
+        await provider.send((typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload) as Notification, row.dedupe_key);
+        await db.query('UPDATE hyper_core_outbox SET completed_at=UTC_TIMESTAMP(3),lease_until=NULL WHERE id=? AND lease_owner=?', [row.id, owner]);
+      } catch {
+        await db.query('UPDATE hyper_core_outbox SET failed_at=IF(attempts>=?,UTC_TIMESTAMP(3),NULL),available_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),lease_until=NULL,lease_owner=NULL WHERE id=? AND lease_owner=?', [config.maxAttempts, Math.min(3600, 2 ** Math.min(row.attempts + 1, 12)), row.id, owner]);
+        console.error(JSON.stringify({ event: 'outbox_attempt_failed', id: String(row.id) }));
+      } finally { clearInterval(heartbeat); }
+    }
+  } finally { await app.close(); }
+}
+worker().catch(() => { console.error('{"event":"worker_failed"}'); process.exitCode = 1; });

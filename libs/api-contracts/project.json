@@ -1,0 +1,8 @@
+{
+  "name": "api-contracts",
+  "projectType": "library",
+  "sourceRoot": "libs/api-contracts/src",
+  "tags": [
+    "type:contracts"
+  ]
+}

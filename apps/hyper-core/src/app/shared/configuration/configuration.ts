@@ -1,0 +1,70 @@
+import { isAbsolute, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { parse } from 'dotenv';
+
+export function configuration(role: 'runtime' | 'migration' = 'runtime') {
+  let env = process.env;
+  const appEnv = env.APP_ENV;
+  if (!['development', 'staging', 'production'].includes(appEnv ?? '')) throw new Error('APP_ENV must be injected explicitly');
+  if (!['true', 'false'].includes(env.ENV_FILE_ENABLED ?? 'false')) throw new Error('Invalid configuration: ENV_FILE_ENABLED');
+  if (env.ENV_FILE_ENABLED === 'true') {
+    const appRoot = env.HYPER_CORE_APP_ROOT;
+    if (!appRoot || !isAbsolute(appRoot)) throw new Error('HYPER_CORE_APP_ROOT must be absolute');
+    const path = resolve(appRoot, `.env.${appEnv}`);
+    let values: Record<string, string>;
+    try { values = parse(readFileSync(path)); } catch { throw new Error('Selected environment file cannot be loaded'); }
+    env = { ...values, ...env, NODE_ENV: env.NODE_ENV };
+  }
+  const required = (key: string) => {
+    const value = env[key];
+    if (!value?.trim()) throw new Error(`Missing configuration: ${key}`);
+    return value;
+  };
+  const integer = (key: string, fallback: number, min = 1, max = 2147483647) => {
+    const value = env[key] ?? String(fallback);
+    if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) throw new Error(`Invalid configuration: ${key}`);
+    return Number(value);
+  };
+  const boolean = (key: string, fallback = false) => {
+    const value = env[key] ?? String(fallback);
+    if (!['true', 'false'].includes(value)) throw new Error(`Invalid configuration: ${key}`);
+    return value === 'true';
+  };
+  const url = (key: string) => { const value = required(key); const parsed = new URL(value); if (!['http:', 'https:'].includes(parsed.protocol) || (appEnv !== 'development' && parsed.protocol !== 'https:')) throw new Error(`Invalid URL: ${key}`); return value; };
+  if (env.NODE_ENV !== (appEnv === 'development' ? 'development' : 'production')) throw new Error('NODE_ENV does not match APP_ENV');
+  if (boolean('DB_SYNCHRONIZE')) throw new Error('DB_SYNCHRONIZE must be false');
+  if ((env.SERVICE_TIMEZONE ?? 'America/Vancouver') !== 'America/Vancouver') throw new Error('SERVICE_TIMEZONE must be America/Vancouver');
+  const origins = required('CORS_ORIGINS').split(',').map(value => value.trim());
+  for (const origin of origins) {
+    const parsed = new URL(origin);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== origin ||
+        (appEnv !== 'development' && parsed.protocol !== 'https:')) {
+      throw new Error('CORS_ORIGINS requires exact HTTP(S) origins');
+    }
+  }
+  const secret = required('SESSION_SECRET');
+  if (secret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters');
+  const secure = boolean('SESSION_COOKIE_SECURE', appEnv !== 'development');
+  if (appEnv !== 'development' && !secure) throw new Error('Hosted cookies require HTTPS');
+  const sameSite = env.SESSION_COOKIE_SAME_SITE ?? 'lax';
+  if (!['strict', 'lax', 'none'].includes(sameSite) || (sameSite === 'none' && !secure)) throw new Error('Invalid cookie SameSite policy');
+  const sandbox = boolean('NOTIFICATION_SANDBOX_MODE', true);
+  if (appEnv !== 'production' && !sandbox) throw new Error('Sandbox notifications required outside production');
+  const tls = boolean('DB_TLS_ENABLED');
+  if (boolean('REMINDERS_ENABLED')) throw new Error('Reminder scheduling is unavailable until Phase 8 cutover');
+  if (boolean('WHATSAPP_ENABLED')) throw new Error('WhatsApp transport is unavailable until Phase 8');
+  if (env.SMTP_ENCRYPTION && !['none', 'starttls', 'tls'].includes(env.SMTP_ENCRYPTION)) throw new Error('Invalid SMTP_ENCRYPTION');
+  integer('SMTP_TIMEOUT_SECONDS', 20);
+  integer('OTP_TTL_SECONDS', 300);
+  integer('OTP_MAX_ATTEMPTS', 5, 1, 20);
+  if (appEnv !== 'production' && env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) throw new Error('Live Stripe credentials prohibited outside production');
+  return {
+    appEnv, port: integer('PORT', 3000, 1, 65535), release: env.RELEASE_ID ?? 'unknown', origins,
+    publicApiUrl: url('PUBLIC_API_URL'), docs: boolean('DOCS_ENABLED'), docsToken: env.DOCS_ACCESS_TOKEN,
+    session: { secret, secure, sameSite: sameSite as 'lax' | 'strict' | 'none', name: env.SESSION_COOKIE_NAME ?? 'hyper_core_session', ttl: integer('SESSION_TTL_SECONDS', 28800) },
+    db: { host: required('DB_HOST'), port: integer('DB_PORT', 3306, 1, 65535), database: required('DB_NAME'), username: required(role === 'migration' ? 'MIGRATION_DB_USER' : 'DB_USER'), password: required(role === 'migration' ? 'MIGRATION_DB_PASSWORD' : 'DB_PASSWORD'), poolSize: integer('DB_POOL_MAX', 10, 1, 50), connectTimeout: integer('DB_CONNECT_TIMEOUT_MS', 10000), ssl: tls ? { rejectUnauthorized: true, ...(env.DB_TLS_CA_PATH ? { ca: readFileSync(env.DB_TLS_CA_PATH, 'utf8') } : {}) } : undefined },
+    worker: { enabled: boolean('WORKER_ENABLED'), pollMs: integer('WORKER_POLL_MS', 2000, 100), leaseSeconds: integer('WORKER_LEASE_SECONDS', 60, 10), maxAttempts: integer('WORKER_MAX_ATTEMPTS', 8, 1, 30) },
+    notifications: { sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
+  };
+}
+export type Configuration = ReturnType<typeof configuration>;

@@ -3,7 +3,9 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "apps/hyper-core/src",
   "projectType": "application",
-  "tags": [],
+  "tags": [
+    "type:server"
+  ],
   "targets": {
     "prune-lockfile": {
       "dependsOn": [
@@ -60,6 +62,20 @@
         "production": {
           "buildTarget": "hyper-core:build:production"
         }
+      }
+    },
+    "migrate": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node apps/hyper-core/scripts/run.cjs migrate production"
+      }
+    },
+    "worker": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node apps/hyper-core/scripts/run.cjs worker production"
       }
     }
   }

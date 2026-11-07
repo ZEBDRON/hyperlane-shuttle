@@ -4,7 +4,9 @@
   "projectType": "application",
   "prefix": "app",
   "sourceRoot": "apps/admin/src",
-  "tags": [],
+  "tags": [
+    "type:browser"
+  ],
   "targets": {
     "build": {
       "executor": "@angular/build:application",

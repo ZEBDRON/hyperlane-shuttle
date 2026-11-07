@@ -2,7 +2,14 @@
   "name": "@hyperlane-shuttle/source",
   "version": "0.0.0",
   "license": "MIT",
-  "scripts": {},
+  "scripts": {
+    "hyper-core:dev": "node apps/hyper-core/scripts/run.cjs serve development",
+    "hyper-core:build": "node apps/hyper-core/scripts/run.cjs build production",
+    "hyper-core:start": "node apps/hyper-core/scripts/run.cjs start production",
+    "hyper-core:staging": "node apps/hyper-core/scripts/run.cjs start staging",
+    "hyper-core:worker": "node apps/hyper-core/scripts/run.cjs worker production",
+    "hyper-core:migrate": "node apps/hyper-core/scripts/run.cjs migrate production"
+  },
   "private": true,
   "devDependencies": {
     "@angular-devkit/core": "~22.2.0",
@@ -36,7 +43,10 @@
     "typescript-eslint": "^8.58.0",
     "webpack": "~5.110.0",
     "webpack-cli": "^7.0.0",
-    "webpack-dev-server": "^5.2.1"
+    "webpack-dev-server": "^5.2.1",
+    "@types/express": "^5.0.5",
+    "@types/express-session": "^1.18.2",
+    "@types/express-mysql-session": "^3.0.0"
   },
   "packageManager": "npm@10.8.2",
   "dependencies": {
@@ -50,6 +60,17 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
     "reflect-metadata": "^0.2.0",
-    "rxjs": "~7.8.0"
+    "rxjs": "~7.8.0",
+    "@nestjs/config": "^4.0.2",
+    "@nestjs/typeorm": "^11.0.0",
+    "@nestjs/swagger": "^11.0.0",
+    "typeorm": "^0.3.28",
+    "mysql2": "^3.15.3",
+    "class-validator": "^0.14.2",
+    "class-transformer": "^0.5.1",
+    "express-session": "^1.18.2",
+    "express-mysql-session": "^3.0.3",
+    "helmet": "^8.1.0",
+    "dotenv": "^17.2.3"
   }
 }

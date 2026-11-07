@@ -26,11 +26,14 @@ export default [
                         "^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$"
                     ],
                     depConstraints: [
+                        { sourceTag: "type:server", onlyDependOnLibsWithTags: ["type:server", "type:contracts"] },
                         {
-                            sourceTag: "*",
-                            onlyDependOnLibsWithTags: [
-                                "*"
-                            ]
+                            sourceTag: "type:browser",
+                            onlyDependOnLibsWithTags: ["type:browser", "type:contracts"]
+                        },
+                        {
+                            sourceTag: "type:contracts",
+                            onlyDependOnLibsWithTags: ["type:contracts"]
                         }
                     ]
                 }

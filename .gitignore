@@ -45,3 +45,15 @@ Thumbs.db
 .claude/settings.local.json
 
 .angular
+
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# Private migration evidence and database backups
+sldc/phase-0/evidence/
+sldc/phase-0/__pycache__/
+*.sql.gz
+*.sql.enc
