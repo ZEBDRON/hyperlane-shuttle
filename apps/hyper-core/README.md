@@ -86,7 +86,7 @@ Working directory: `/Users/sebinalbert/repos/hyperlane-shuttle`.
 4. Create the infrastructure tables in your development database:
 
    ```sh
-   ENV_FILE_ENABLED=true node apps/hyper-core/scripts/run.cjs migrate development
+   node apps/hyper-core/scripts/run.cjs migrate development
    ```
 
    This creates session, command/idempotency and outbox infrastructure, along with TypeORM migration bookkeeping. It does not migrate the 15 legacy shuttle tables or create the database itself. The HTTP app never creates tables automatically. Back up and verify restoration before running migrations against an existing environment.
@@ -94,7 +94,7 @@ Working directory: `/Users/sebinalbert/repos/hyperlane-shuttle`.
 5. Start the development API:
 
    ```sh
-   ENV_FILE_ENABLED=true npm run hyper-core:dev
+   npm run hyper-core:dev
    ```
 
    The default API base URL is `http://localhost:3000/api/v1`.
@@ -128,10 +128,10 @@ Run these from `/Users/sebinalbert/repos/hyperlane-shuttle` after `cd` into that
 | Lint backend and contracts | `npx eslint apps/hyper-core libs --max-warnings 0` |
 | Type check | `npx tsc --project apps/hyper-core/tsconfig.app.json --noEmit` |
 | Build compiled entry points | `npm run hyper-core:build` |
-| Start compiled development API | `ENV_FILE_ENABLED=true node apps/hyper-core/scripts/run.cjs start development` |
+| Start compiled development API | `node apps/hyper-core/scripts/run.cjs start development` |
 | Start compiled staging API | `npm run hyper-core:staging` |
 | Start compiled production API | `npm run hyper-core:start` |
-| Run development worker | `ENV_FILE_ENABLED=true node apps/hyper-core/scripts/run.cjs worker development` |
+| Run development worker | `node apps/hyper-core/scripts/run.cjs worker development` |
 
 The worker exits when `WORKER_ENABLED=false`. Notification transports are not implemented, so keep it disabled during initial setup. Enabling it does not enable booking reminders.
 
@@ -139,9 +139,9 @@ The worker exits when `WORKER_ENABLED=false`. Notification transports are not im
 
 Use `scripts/run.cjs` or the npm commands above. The launcher selects `APP_ENV`, sets `NODE_ENV` and disables Nx automatic dotenv loading before starting Nx. Avoid bare `nx serve` for environment-specific runs.
 
-With `ENV_FILE_ENABLED=true`, configuration reads exactly `apps/hyper-core/.env.<environment>`; externally supplied variables take precedence. Without it, settings come from the process environment. Setting `ENV_FILE_ENABLED=true` only inside the file will not enable file loading.
+HyperCore loads `apps/hyper-core/.env.<environment>` by default. Variables supplied by the process environment take precedence. For a deployment that supplies all settings through environment variables, set `ENV_FILE_ENABLED=false` in the process environment.
 
-Staging and production use `NODE_ENV=production`. Inject separate credentials, HTTPS URLs, exact frontend origins and `SESSION_COOKIE_SECURE=true` through the deployment environment. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Keep migration credentials out of API/worker environments. Build first, then start compiled JavaScript; do not use a development server for hosting.
+Staging and production use `NODE_ENV=production`. Use separate credentials, HTTPS URLs, exact frontend origins and `SESSION_COOKIE_SECURE=true` in the selected environment file or through the deployment environment. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Keep migration credentials out of API/worker environments. Build first, then start compiled JavaScript; do not use a development server for hosting.
 
 Local verification used Node 26.7.0, Nx 24.0.3, NestJS 11.2.8, TypeScript 6.0.3 and disposable MariaDB 11.8.8. Type checking, lint, the production build, repeated infrastructure migration, compiled API startup, session/CSRF/CORS checks, protected Swagger routes and worker failure/lease handling passed. The Nx development serve target could not open its readiness socket in the sandbox. Use the compiled development start command above if your environment has the same restriction.
 

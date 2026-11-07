@@ -6,8 +6,9 @@ export function configuration(role: 'runtime' | 'migration' = 'runtime') {
   let env = process.env;
   const appEnv = env.APP_ENV;
   if (!['development', 'staging', 'production'].includes(appEnv ?? '')) throw new Error('APP_ENV must be injected explicitly');
-  if (!['true', 'false'].includes(env.ENV_FILE_ENABLED ?? 'false')) throw new Error('Invalid configuration: ENV_FILE_ENABLED');
-  if (env.ENV_FILE_ENABLED === 'true') {
+  const envFileEnabled = env.ENV_FILE_ENABLED ?? 'true';
+  if (!['true', 'false'].includes(envFileEnabled)) throw new Error('Invalid configuration: ENV_FILE_ENABLED');
+  if (envFileEnabled === 'true') {
     const appRoot = env.HYPER_CORE_APP_ROOT;
     if (!appRoot || !isAbsolute(appRoot)) throw new Error('HYPER_CORE_APP_ROOT must be absolute');
     const path = resolve(appRoot, `.env.${appEnv}`);

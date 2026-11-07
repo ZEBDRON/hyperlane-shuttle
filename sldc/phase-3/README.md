@@ -26,11 +26,13 @@ Run commands from the Hyperlane Shuttle repository root. First verify the Phase 
 ```sh
 cd /Users/sebinalbert/repos/hyperlane-shuttle
 npm run hyper-core:build
-# Inject staging settings and migration credentials first.
+# Configure .env.staging and supply migration credentials separately.
 HYPER_CORE_CATALOG_MIGRATION=true node apps/hyper-core/scripts/run.cjs migrate staging
 # With staging runtime credentials, save the result privately.
 node apps/hyper-core/scripts/run.cjs baseline staging
 ```
+
+Set `ENV_FILE_ENABLED=false` for a deployment that supplies all settings through process environment variables.
 
 The Phase 2 baseline command recognizes the projected schema after migration. Expect route and stop DDL hashes to change, with unchanged row counts, money and passenger aggregates. MySQL/MariaDB DDL commits separately. If the rollout is interrupted, inspect actual constraints and columns before retrying. Verify stored generated foreign keys and CHECK support on the deployed engine.
 

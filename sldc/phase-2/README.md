@@ -21,10 +21,10 @@ Run from the Hyperlane Shuttle repository root. Use a quiet staging copy and a S
 cd /Users/sebinalbert/repos/hyperlane-shuttle
 npm run hyper-core:build
 # Use a private directory outside the repository for reports.
-(umask 077; ENV_FILE_ENABLED=true node apps/hyper-core/scripts/run.cjs baseline development > /path/to/private/before.json)
+(umask 077; node apps/hyper-core/scripts/run.cjs baseline development > /path/to/private/before.json)
 ```
 
-For staging, select `baseline staging` and inject the staging runtime settings. Store the successful report with the database backup and release record. The report is the baseline checkpoint for the existing schema. Taking it performs no writes, repairs, seeding, or migration bookkeeping. Unexpected columns or constraints are review items. Update the mappings only after comparing the staging evidence with the actual legacy consumers.
+For staging, select `baseline staging` with staging runtime settings in `.env.staging` or supplied by the deployment environment. Set `ENV_FILE_ENABLED=false` for an environment-only run. Store the successful report with the database backup and release record. The report is the baseline checkpoint for the existing schema. Taking it performs no writes, repairs, seeding, or migration bookkeeping. Unexpected columns or constraints are review items. Update the mappings only after comparing the staging evidence with the actual legacy consumers.
 
 Apply additive infrastructure migrations with the separate migration account and deployment lock after the backup restore has been verified. Use `migrate staging` with the staging selectors and migration credentials. The existing infrastructure migration creates HyperCore tables and TypeORM bookkeeping separately from the shuttle tables. Capture a second baseline and compare the per-table counts, DDL hashes and reconciliation totals while writes are paused. Stop if the reports differ unexpectedly. Raw reports contain business aggregates and belong with private deployment evidence.
 
