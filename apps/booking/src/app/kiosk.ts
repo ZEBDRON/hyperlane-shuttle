@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { HYPER_CORE_API_BASE } from '@hyperlane-shuttle/shuttle-auth';
 
 interface RouteChoice { routeId: string; airportId: string; cityId: string; city: string }
 interface Stop { id: string; airportId: string | null; cityId: string | null; name: string }
@@ -70,6 +71,7 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
 })
 export class KioskPage implements OnInit, OnDestroy {
   private readonly http = inject(HttpClient);
+  private readonly apiBase = inject(HYPER_CORE_API_BASE);
   private csrfToken = '';
   private timer?: ReturnType<typeof setTimeout>;
   private requestKey = '';
@@ -218,11 +220,11 @@ export class KioskPage implements OnInit, OnDestroy {
   }
 
   private get<T>(path: string) {
-    return firstValueFrom(this.http.get<T>('/api/v1/kiosk/' + path, { withCredentials: true }));
+    return firstValueFrom(this.http.get<T>(this.apiBase + '/kiosk/' + path, { withCredentials: true }));
   }
 
   private post<T>(path: string, body: unknown, key?: string) {
-    return firstValueFrom(this.http.post<T>('/api/v1/kiosk/' + path, body, {
+    return firstValueFrom(this.http.post<T>(this.apiBase + '/kiosk/' + path, body, {
       withCredentials: true, headers: { 'X-CSRF-Token': this.csrfToken, ...(key ? { 'Idempotency-Key': key } : {}) },
     }));
   }

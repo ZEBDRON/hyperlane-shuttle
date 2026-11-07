@@ -118,11 +118,6 @@ export class BookingsService {
       ...bookerColumns(input.booker), Number(input.childSafetyAgreed), status, method, method === 'free' ? 'paid' : method === 'card' ? 'unpaid' : 'manual',
       money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
     const id = String(inserted.insertId);
-    if (input.serviceMode === 'private_charter') {
-      await tx.query(`INSERT INTO shuttle_private_charter_bookings
-        (booking_id,booking_number,route_id,trip_datetime,pickup_address,dropoff_address) VALUES (?,?,?,?,?,?)`,
-      [id, bookingNumber, input.routeId, input.requestedDeparture.replace('T', ' ') + ':00', input.charterPickup, input.charterDropoff]);
-    }
     for (const traveller of input.travellers) {
       await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,notes,checkin_status) VALUES (?,?,?,?,'pending')",
         [id, traveller.fullName, traveller.phone ?? null, traveller.notes ?? null]);

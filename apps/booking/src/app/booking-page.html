@@ -1,0 +1,359 @@
+<div class="booking-page">
+  <header class="shuttle-top">
+    <div class="shuttle-brand">
+      <a class="shuttle-brand-home" href="https://hyperlane.ca/">
+        <img src="hyperlane-logo.png" alt="">
+        <span class="shuttle-brand-name">Hyperlane Shuttle</span>
+      </a>
+      <span class="shuttle-brand-note">Please pre-book all scheduled shuttles.</span>
+    </div>
+    <nav class="shuttle-nav" aria-label="Account"><a routerLink="/account">{{ account() ? 'View Dashboard' : 'Sign in' }}</a></nav>
+  </header>
+
+  <main class="shuttle-main">
+    @if (returnId()) {
+      <section class="success-panel booking-shell" tabindex="-1" data-current-panel>
+        @if (result(); as booking) {
+          <h1>{{ booking.paymentStatus === 'paid' || booking.paymentMethod === 'free' ? 'Booking Request Submitted' :
+            booking.status === 'pending_payment' ? 'Payment Required' : 'Booking Status' }}</h1>
+          <p>Booking reference <strong>{{ booking.bookingNumber }}</strong></p>
+          @if (booking.status === 'pending_payment') {
+            @if (returned() === 'cancel') {
+              <p>You returned from checkout before paying. You can continue payment for this booking.</p>
+            } @else {
+              <p>{{ returned() === 'success' ? 'Payment verification is pending. Check the status again shortly.' : 'Continue to secure card checkout to pay for this booking.' }}</p>
+            }
+            <div class="actions">
+              <button class="btn primary" type="button" (click)="checkout(true)" [disabled]="busy()">Continue payment</button>
+              <button class="btn ghost" type="button" (click)="checkout(false)" [disabled]="busy()">Check payment status</button>
+            </div>
+          } @else if (booking.status === 'pending_confirmation') {
+            @if (booking.paymentStatus === 'paid') { <p>Payment verified.</p> }
+            <p>Your request is with dispatch. Wait for final confirmation by email or SMS before going to your pickup point.</p>
+          } @else {
+            @if (booking.paymentStatus === 'paid') { <p>Payment verified.</p> }
+            <p>Booking status: {{ statusLabel(booking.status) }}.</p>
+          }
+          <div class="actions">
+            <a class="btn ghost" routerLink="/account">View My Dashboard</a>
+            <a class="btn ghost" href="/">Book Another Shuttle</a>
+          </div>
+        } @else {
+          <h1>Booking Confirmation</h1>
+          @if (!account() && !loading()) {
+            <p>Sign in to check this booking.</p>
+            <shuttle-auth-page [checkoutSignIn]="true" (signedIn)="signedIn($event)" />
+          } @else if (errors().length) {
+            <button class="btn ghost" type="button" (click)="checkout(false)">Check booking status</button>
+          }
+        }
+        @if (busy() || loading()) { <p role="status">Checking your booking…</p> }
+        <ng-container *ngTemplateOutlet="apiErrors; context: { messages: errors() }" />
+      </section>
+    } @else if (loading()) {
+      <p class="booking-shell" role="status">Loading booking options…</p>
+    } @else if (catalogError().length) {
+      <div class="booking-shell">
+        <ng-container *ngTemplateOutlet="apiErrors; context: { messages: catalogError() }" />
+        <button class="btn primary" type="button" (click)="loadCatalog()">Try again</button>
+      </div>
+    } @else {
+      <nav class="booking-stepper" aria-label="Booking progress">
+        <div class="booking-progress" aria-hidden="true"><div class="booking-progress-fill" [style.width.%]="(step() + 1) * 25"></div></div>
+        @for (label of steps; track label; let index = $index) {
+          <button type="button" class="booking-step" [class.active]="index === step()" [class.completed]="index < step()"
+            [attr.aria-current]="index === step() ? 'step' : null" [disabled]="index >= step() || busy() || !!pending()" (click)="go(index)">
+            <span class="booking-step-number">{{ index + 1 }}</span><span class="booking-step-text"><strong>{{ label }}</strong></span>
+          </button>
+        }
+      </nav>
+
+      <div class="booking-form booking-form-v3">
+        @switch (step()) {
+          @case (0) {
+            <form class="form-card step-card active" tabindex="-1" data-current-panel [formGroup]="trip" (ngSubmit)="next()">
+              <span class="step-badge">Step 1</span><h1>Select Trip</h1>
+              <div class="grid two">
+                @for (direction of ['from', 'to']; track direction) {
+                  <label>{{ direction === 'from' ? 'From' : 'To' }}
+                    <select [formControlName]="direction" (change)="changeRoute()" required [attr.aria-invalid]="!!errorFor(trip.controls[direction === 'from' ? 'from' : 'to'])">
+                      <option value="">Select airport or city</option>
+                      @for (place of places(direction === 'from' ? 'from' : 'to'); track place.value) {
+                        <option [value]="place.value">{{ place.label }}</option>
+                      }
+                    </select>
+                    <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[direction === 'from' ? 'from' : 'to'] }" />
+                  </label>
+                }
+              </div>
+
+              <div class="grid two">
+                <label>Date (Pacific time)
+                  <input type="date" formControlName="date" [min]="today" (change)="loadTrips()" required>
+                  <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls.date }" />
+                </label>
+                <fieldset class="schedule">
+                  <legend class="field-label">Scheduled Time (Pacific time)</legend>
+                  @if (loadingTrips()) {
+                    <p class="muted" role="status">Loading shuttle times…</p>
+                  } @else if (scheduleError().length) {
+                    <ng-container *ngTemplateOutlet="apiErrors; context: { messages: scheduleError() }" />
+                    <button class="btn ghost" type="button" (click)="loadTrips()">Retry schedule</button>
+                  } @else if (trips().length) {
+                    <div class="time-list">
+                      @for (departure of trips(); track departure.id) {
+                        <label class="time-option">
+                          <input type="radio" formControlName="tripId" [value]="departure.id" (change)="clearQuote()">
+                          <span><strong>{{ formatTime(departure.departure_time) }}</strong>
+                          <small>{{ departure.fare_cents / 100 | currency:'CAD':'symbol' }} per passenger</small></span>
+                        </label>
+                      }
+                    </div>
+                  } @else if (selectedRoute && trip.controls.date.valid) {
+                    <p class="muted" role="status">No shuttle times are available on this date.</p>
+                  } @else {
+                    <p class="muted">Choose from, to, and date to see available shuttle times.</p>
+                  }
+                  @if (errorFor(trip.controls.tripId) && trips().length) {
+                    <p class="field-error" role="alert">Select a scheduled time.</p>
+                  }
+                </fieldset>
+              </div>
+
+              @if (selectedRoute) {
+                <div class="grid two point-grid">
+                  @for (side of sides; track side.key) {
+                    <div [formGroupName]="side.key">
+                      <label>{{ side.label }} Point
+                        <select formControlName="pointId" (change)="updateStop(side.key)" required>
+                          <option value="">Select {{ side.label.toLowerCase() }} point</option>
+                          @for (point of points(side.key); track point.id) {
+                            <option [value]="point.id">{{ point.name }}{{ point.address ? ' — ' + point.address : '' }}</option>
+                          }
+                          @if (canCustomize(side.key)) { <option value="custom">Add custom address</option> }
+                        </select>
+                        <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.pointId }" />
+                      </label>
+                      @if (trip.controls[side.key].controls.pointId.value === 'custom') {
+                        <fieldset class="custom-address">
+                          <legend>{{ side.label }} custom location</legend>
+                          <label>Address Line 1 <input formControlName="addressLine1" autocomplete="address-line1" maxlength="255" required>
+                            <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.addressLine1 }" />
+                          </label>
+                          <label>City <input formControlName="city" autocomplete="address-level2" maxlength="100" required>
+                            <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.city }" />
+                          </label>
+                          <label>Postal Code (optional) <input formControlName="postalCode" autocomplete="postal-code" maxlength="7">
+                            <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.postalCode }" />
+                          </label>
+                          <p class="muted">British Columbia, Canada. Custom locations may incur a fee.</p>
+                        </fieldset>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+              @if (trip.controls.from.value && trip.controls.to.value && !selectedRoute) {
+                <p class="field-error" role="alert">Choose an available route.</p>
+              }
+              <div class="step-actions single"><button class="btn primary" type="submit" [disabled]="loadingTrips()">Next →</button></div>
+            </form>
+          }
+          @case (1) {
+            <form class="form-card step-card active" tabindex="-1" data-current-panel (ngSubmit)="next()" [formGroup]="passengers">
+              <span class="step-badge">Step 2</span><h1>Passengers</h1>
+              <div class="passenger-counters">
+                @for (counter of counters; track counter.key) {
+                  <div class="counter-row">
+                    <div><strong>{{ counter.name }}</strong><span>{{ counter.hint }}</span></div>
+                    <div class="counter">
+                      <button type="button" [attr.aria-label]="'Remove ' + counter.name" (click)="adjust(counter.key, -1)"
+                        [disabled]="busy() || passengers.controls[counter.key].value <= counter.min">−</button>
+                      <input readonly [formControlName]="counter.key" [attr.aria-label]="counter.name + ' count'">
+                      <button type="button" [attr.aria-label]="'Add ' + counter.name" (click)="adjust(counter.key, 1)"
+                        [disabled]="busy() || total >= 100">+</button>
+                    </div>
+                  </div>
+                }
+              </div>
+              <p class="total-passengers" aria-live="polite">Total passengers: <strong>{{ total }}</strong></p>
+              <ng-container *ngTemplateOutlet="apiErrors; context: { messages: errors() }" />
+              <div class="step-actions">
+                <button class="btn secondary" type="button" (click)="go(0)" [disabled]="busy()">← Back</button>
+                <button class="btn primary" type="submit" [disabled]="busy()">{{ busy() ? 'Checking seats…' : 'Next →' }}</button>
+              </div>
+            </form>
+          }
+          @case (2) {
+            <form class="form-card step-card active" tabindex="-1" data-current-panel (ngSubmit)="next()" [formGroup]="booker">
+              <span class="step-badge">Step 3</span><h1>Passenger Details</h1>
+              <div class="grid two">
+                <label>Full Legal Name <input formControlName="name" autocomplete="name" (input)="syncTraveller()" required>
+                  <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.name }" />
+                </label>
+                <label>Email Address <input formControlName="email" type="email" autocomplete="email" required>
+                  <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.email }" />
+                </label>
+                <label>Phone Number <input formControlName="phone" type="tel" autocomplete="tel" placeholder="Include +country code if outside Canada" (input)="syncTraveller()" required>
+                  <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.phone, format: 'Enter a phone number with at least seven digits.' }" />
+                </label>
+                <label>Alternative Phone Number <input formControlName="altPhone" type="tel">
+                  <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.altPhone, format: 'Enter a phone number with at least seven digits.' }" />
+                </label>
+              </div>
+              <label>Address <textarea formControlName="address" rows="2" autocomplete="street-address" maxlength="4096"></textarea></label>
+              <label>Notes / Special Instructions <textarea formControlName="notes" rows="2" maxlength="4096"></textarea></label>
+              <label class="checkbox-line"><input type="checkbox" [formControl]="useBooker" (change)="syncTraveller()"> Use my information for Traveller 1</label>
+              <div class="traveller-fields">
+                @for (traveller of travellers.controls; track traveller; let i = $index) {
+                  <fieldset class="traveller-card" [formGroup]="traveller">
+                    <legend>Traveller {{ i + 1 }}</legend>
+                    <div class="grid three">
+                      <label>Full Legal Name <input formControlName="fullName" [readOnly]="i === 0 && useBooker.value" required>
+                        <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.fullName }" />
+                      </label>
+                      <label>Phone Number <input formControlName="phone" type="tel" [readOnly]="i === 0 && useBooker.value" required>
+                        <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.phone, format: 'Enter a phone number with at least seven digits.' }" />
+                      </label>
+                      <label>Notes <input formControlName="notes" maxlength="2000"></label>
+                    </div>
+                  </fieldset>
+                }
+              </div>
+              <div class="step-actions">
+                <button class="btn secondary" type="button" (click)="go(1)">← Back</button>
+                <button class="btn primary" type="submit">Next →</button>
+              </div>
+            </form>
+          }
+          @case (3) {
+            <section class="form-card step-card active checkout-card" tabindex="-1" data-current-panel>
+              <span class="step-badge">Step 4</span><h1>Checkout / Payment</h1>
+              @if (!account()) {
+                <p>Sign in or create an account to verify your fare and complete your booking. Your booking details will stay here.</p>
+                <shuttle-auth-page [checkoutSignIn]="true" (signedIn)="signedIn($event)" />
+              } @else if (pending()) {
+                @if (busy()) { <p role="status">Submitting your booking…</p> }
+                @else { <button class="btn primary" type="button" (click)="create()">Retry the same booking request</button> }
+              } @else {
+                <form (ngSubmit)="submit()" [formGroup]="checkoutForm">
+                  <div class="booking-review">
+                    <div class="booking-review-head"><h2>Review booking details</h2><p>Confirm everything before payment.</p></div>
+                    <div class="booking-review-list">
+                      <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Trip', value: location(trip.controls.from.value)?.label + ' → ' + location(trip.controls.to.value)?.label + ' · ' + dateLabel + ' Pacific time', index: 0 }" />
+                      <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Pickup & drop-off', value: stopLabel('pickup') + ' → ' + stopLabel('dropoff'), index: 0 }" />
+                      <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Passengers', value: passengers.controls.adults.value + ' adult · ' + passengers.controls.children.value + ' child · ' + passengers.controls.infants.value + ' infant', index: 1 }" />
+                      <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Contact', value: booker.controls.name.value + ' · ' + booker.controls.email.value + ' · ' + booker.controls.phone.value, index: 2 }" />
+                      <div class="booking-review-row">
+                        <div><span>Traveller details</span><ul>@for (traveller of travellers.controls; track traveller) {
+                          <li>{{ traveller.controls.fullName.value }} · {{ traveller.controls.phone.value }}</li>
+                        }</ul></div>
+                        <button class="booking-review-edit" type="button" aria-label="Edit traveller details" (click)="go(2)" [disabled]="busy()">Edit</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="policy-box">
+                    <h2>Refund Policy</h2>
+                    <ul class="refund-policy-list">
+                      <li>Cancel 24+ hours before departure → Full refund</li>
+                      <li>Cancel within 24 hours or no-show → No refund</li>
+                      <li>Hyperlane cancels → Full refund</li>
+                    </ul>
+                  </div>
+
+                  <div class="grid two">
+                    <div class="promo-code-field">
+                      <label>Promo / Medical Support Code <input [formControl]="promo" placeholder="Optional" maxlength="80" [readOnly]="busy()"></label>
+                      <button class="btn ghost" type="button" (click)="refreshQuote(true)" [disabled]="busy()">Apply</button>
+                    </div>
+                    @if (quote()?.totalCents !== 0 && (options()?.cardEnabled || options()?.manualEnabled)) {
+                      <label>Payment Method
+                        <select [formControl]="payment">
+                          @if (options()?.cardEnabled) { <option value="card">Card / Apple Pay through Stripe</option> }
+                          @if (options()?.manualEnabled) { <option value="manual">Cash / Manual Payment</option> }
+                        </select>
+                      </label>
+                    }
+                  </div>
+                  <ng-container *ngTemplateOutlet="apiErrors; context: { messages: promoErrors() }" />
+                  @if (promoNeedsApply) { <p class="muted">Apply the changed code before continuing. To remove an applied code, clear the field and select Apply.</p> }
+                  @if (busy()) { <p role="status">Checking fare and availability…</p> }
+
+                  @if (quote(); as fare) {
+                    <div class="price-summary fare-breakup" aria-live="polite">
+                      @if (fare.discountCents) {
+                        <div class="fare-deal-banner">Deal applied · <strong>{{ fare.discountCents / 100 | currency:'CAD':'symbol' }} saved</strong></div>
+                      }
+                      <div class="fare-breakup-body">
+                        <div class="fare-breakup-heading"><h2>Fare breakup</h2><p>{{ fare.passengerTotal }} passenger(s)</p></div>
+                        <div class="fare-line"><span>Base Fare</span><strong>{{ (fare.subtotalCents - fare.customFeeCents) / 100 | currency:'CAD':'symbol' }}</strong></div>
+                        @if (fare.customFeeCents) {
+                          <div class="fare-line"><span>Custom location fee</span><strong>{{ fare.customFeeCents / 100 | currency:'CAD':'symbol' }}</strong></div>
+                        }
+                        <div class="fare-line"><span>GST</span><strong>{{ fare.gstCents / 100 | currency:'CAD':'symbol' }}</strong></div>
+                        @if (fare.discountCents) {
+                          <div class="fare-line fare-discount"><span>Promo discount</span><strong>−{{ fare.discountCents / 100 | currency:'CAD':'symbol' }}</strong></div>
+                        }
+                      </div>
+                      <div class="fare-total-line"><span>Total (CAD)</span><strong>{{ fare.totalCents / 100 | currency:'CAD':'symbol' }}</strong></div>
+                    </div>
+                  } @else if (!busy()) {
+                    <button class="btn ghost" type="button" (click)="refreshQuote()">Refresh fare</button>
+                  }
+                  @if (needsSafety) {
+                    <div class="notice-panel">
+                      <h2>Child Safety Notice</h2>
+                      <label class="checkbox-line"><input type="checkbox" [formControl]="safety"> I am responsible for providing and correctly installing any required child car seat or booster seat.</label>
+                      @if (safety.touched && safety.invalid) { <p class="field-error" role="alert">Accept the child safety notice to continue.</p> }
+                    </div>
+                  }
+                  @if (!options()?.bookingEnabled || (quote() && !paymentAvailable)) {
+                    <p class="flash error" role="status">Online checkout is currently unavailable. Please contact dispatch.</p>
+                  }
+                  <div class="step-actions">
+                    <button class="btn secondary" type="button" (click)="go(2)" [disabled]="busy()">← Back</button>
+                    <button class="btn primary" type="submit" [disabled]="busy() || !quote() || promoNeedsApply || !paymentAvailable">
+                      @if (quote()?.totalCents && payment.value === 'card') { Pay {{ (quote()?.totalCents ?? 0) / 100 | currency:'CAD':'symbol' }} }
+                      @else { Submit booking request }
+                    </button>
+                  </div>
+                </form>
+              }
+              <ng-container *ngTemplateOutlet="apiErrors; context: { messages: errors() }" />
+            </section>
+          }
+        }
+      </div>
+      <section class="booking-hero">
+        <div class="booking-help-card">
+          <strong>Need help?</strong>
+          <a href="tel:+12509224620">Call/Text: +1 250-922-4620</a>
+          <a href="mailto:support@hyperlane.ca">Email: support@hyperlane.ca</a>
+          <span>Please be at your pickup point 10 minutes before your scheduled departure time.</span>
+        </div>
+      </section>
+    }
+  </main>
+  <footer class="shuttle-footer"><p>Hyperlane Solutions Ltd. · Terrace, BC</p></footer>
+</div>
+
+<ng-template #fieldError let-control="control" let-format="format">
+  @if (errorFor(control); as error) {
+    <small class="field-error" role="alert">{{ error === 'Check the format of this field.' && format ? format : error }}</small>
+  }
+</ng-template>
+
+<ng-template #apiErrors let-messages="messages">
+  @if (messages.length) {
+    <div class="flash error" role="alert">
+      @for (message of messages; track $index) { <p>{{ message }}</p> }
+    </div>
+  }
+</ng-template>
+
+<ng-template #reviewRow let-label="label" let-value="value" let-index="index">
+  <div class="booking-review-row">
+    <div><span>{{ label }}</span><strong>{{ value }}</strong></div>
+    <button class="booking-review-edit" type="button" [attr.aria-label]="'Edit ' + label" (click)="go(index)" [disabled]="busy()">Edit</button>
+  </div>
+</ng-template>

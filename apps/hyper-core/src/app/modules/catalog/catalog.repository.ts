@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { routeProjection } from '../../shared/database/catalog.migration';
 import { CatalogQuery } from './catalog.dto';
 
 export enum CatalogResource {
@@ -17,11 +18,9 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   stops: { name: 'shuttle_pickup_points', columns: 'id,point_type,airport_id,city_id,name,address,is_default,active' },
   routes: {
     name: 'shuttle_routes',
-    columns: `id,airport_id,city_id,direction,route_name,active,
-      COALESCE(CASE direction WHEN 'airport_to_city' THEN 'airport' WHEN 'city_to_airport' THEN 'city' END, from_type) AS from_type,
-      COALESCE(CASE direction WHEN 'airport_to_city' THEN airport_id WHEN 'city_to_airport' THEN city_id END, from_id) AS from_id,
-      COALESCE(CASE direction WHEN 'airport_to_city' THEN 'city' WHEN 'city_to_airport' THEN 'airport' END, to_type) AS to_type,
-      COALESCE(CASE direction WHEN 'airport_to_city' THEN city_id WHEN 'city_to_airport' THEN airport_id END, to_id) AS to_id`,
+    // The stored columns use these same expressions after the Phase 3 migration.
+    columns: `id,${routeProjection.airport_id} AS airport_id,${routeProjection.city_id} AS city_id,
+      ${routeProjection.direction} AS direction,route_name,active,from_type,from_id,to_type,to_id`,
   },
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {

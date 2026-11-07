@@ -30,26 +30,12 @@ export class BookingPricing {
   async quote(tx: EntityManager, input: QuoteInput, accountType: string, lock = false) {
     const total = input.adults + input.children + input.infants;
     if (total > 100) throw new BadRequestException('Maximum 100 travellers');
-    let base: number;
-    let customFee = 0;
-    if (input.serviceMode === 'shuttle') {
-      if (!input.tripId || !input.pickup || !input.dropoff || input.routeId || input.requestedDeparture ||
-          input.charterPickup || input.charterDropoff) throw new BadRequestException('Choose a trip and two shuttle stops');
-      const trip = await this.trip(tx, input.tripId, lock);
-      await this.requireSeats(tx, trip, total);
-      customFee = await this.stop(tx, trip, 'from', input.pickup) + await this.stop(tx, trip, 'to', input.dropoff);
-      base = cents(trip.fare) * total;
-    } else {
-      if (!input.routeId || input.tripId || input.pickup || input.dropoff || !input.requestedDeparture ||
-          !input.charterPickup || !input.charterDropoff || total > 4) throw new BadRequestException('Choose a charter route, time and addresses for up to four travellers');
-      this.requireCharterTime(input.requestedDeparture);
-      const [route]: Route[] = await tx.query('SELECT id,active,from_type,from_id,to_type,to_id FROM shuttle_routes WHERE id=?' + (lock ? ' FOR UPDATE' : ''), [input.routeId]);
-      if (!route?.active || route.from_type === route.to_type) throw new BadRequestException('Choose an active airport–city charter route');
-      const city = await this.city(tx, route.from_type === 'city' ? route.from_id : route.to_id);
-      base = city === 'kitimat' ? 15000 : city === 'prince rupert' ? 30000 : 0;
-      if (!base) throw new BadRequestException('Charter pricing is unavailable for this city');
-    }
-    const subtotal = base + customFee;
+    if (input.serviceMode !== 'shuttle') throw new BadRequestException('Only scheduled shuttle bookings are available');
+    if (!input.tripId || !input.pickup || !input.dropoff) throw new BadRequestException('Choose a trip and two shuttle stops');
+    const trip = await this.trip(tx, input.tripId, lock);
+    await this.requireSeats(tx, trip, total);
+    const customFee = await this.stop(tx, trip, 'from', input.pickup) + await this.stop(tx, trip, 'to', input.dropoff);
+    const subtotal = cents(trip.fare) * total + customFee;
     if (subtotal < 0 || subtotal > 9523809522) throw new ConflictException('Fare exceeds supported limits');
     const promo = input.promoCode ? await this.promo(tx, input.promoCode, lock) : null;
     let discount = 0;

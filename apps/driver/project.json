@@ -58,7 +58,7 @@
         "signal": true
       },
       "executor": "@angular/build:dev-server",
-      "options": { "proxyConfig": "apps/hyper-core/proxy.conf.json", "port": 4202 },
+      "options": { "port": 4202 },
       "defaultConfiguration": "development",
       "configurations": {
         "production": {

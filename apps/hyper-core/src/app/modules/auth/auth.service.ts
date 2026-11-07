@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, HttpException, Injectable, NotFoundException, UnauthorizedException,
+  BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { compare, hash } from 'bcryptjs';
@@ -44,6 +44,7 @@ function profile(user: Account): AccountProfile {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly secret: string;
   private readonly otp: Configuration['otp'];
 
@@ -113,7 +114,7 @@ export class AuthService {
     });
     if (issued) {
       try { await this.delivery.send(channel, contact, code); }
-      catch { console.error(JSON.stringify({ event: 'otp_delivery_failed', channel })); }
+      catch { this.logger.warn('otp_delivery_failed'); }
     }
     return result;
   }

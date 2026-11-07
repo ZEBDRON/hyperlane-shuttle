@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 
-export function configuration(role: 'runtime' | 'migration' = 'runtime') {
+export function loadEnvironment() {
   let env = process.env;
   const appEnv = env.APP_ENV;
   if (!['development', 'staging', 'production'].includes(appEnv ?? '')) throw new Error('APP_ENV must be injected explicitly');
@@ -16,6 +16,12 @@ export function configuration(role: 'runtime' | 'migration' = 'runtime') {
     try { values = parse(readFileSync(path)); } catch { throw new Error('Selected environment file cannot be loaded'); }
     env = { ...values, ...env, NODE_ENV: env.NODE_ENV };
   }
+  return env;
+}
+
+export function configuration(role: 'runtime' | 'migration' = 'runtime') {
+  const env = loadEnvironment();
+  const appEnv = env.APP_ENV;
   const required = (key: string) => {
     const value = env[key];
     if (!value?.trim()) throw new Error(`Missing configuration: ${key}`);

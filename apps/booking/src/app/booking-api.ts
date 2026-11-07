@@ -1,0 +1,95 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import type { Page } from '@hyperlane-shuttle/api-contracts';
+import { ShuttleAuthClient } from '@hyperlane-shuttle/shuttle-auth';
+
+export type LocationType = 'airport' | 'city';
+export type PaymentMethod = 'card' | 'manual' | 'free';
+export interface Place { id: string; name: string; code?: string }
+export interface Stop { id: string; name: string; address: string | null; point_type: LocationType; airport_id: string | null; city_id: string | null; is_default: boolean }
+export interface RouteOption { id: string; from_type: LocationType; from_id: string; to_type: LocationType; to_id: string }
+export interface Departure { id: string; departure_time: string; fare_cents: number }
+export interface StopChoice {
+  pointId?: string;
+  address?: { addressLine1: string; city: string; province: 'BC'; postalCode?: string };
+}
+export interface QuoteInput {
+  serviceMode: 'shuttle';
+  adults: number;
+  children: number;
+  infants: number;
+  promoCode?: string;
+  tripId: string;
+  pickup: StopChoice;
+  dropoff: StopChoice;
+}
+export interface Quote {
+  subtotalCents: number;
+  customFeeCents: number;
+  discountCents: number;
+  gstCents: number;
+  totalCents: number;
+  passengerTotal: number;
+  promoCode: string | null;
+}
+export interface Traveller { fullName: string; phone: string; notes: string }
+export interface CreateBooking extends QuoteInput {
+  booker: { name: string; email: string; phone: string; altPhone: string; address: string; notes: string };
+  travellers: Traveller[];
+  childSafetyAgreed: boolean;
+  paymentMethod: PaymentMethod;
+  quotedTotalCents: number;
+}
+export interface BookingResult {
+  id: string;
+  bookingNumber: string;
+  status: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus?: string;
+  checkoutUrl?: string;
+}
+export interface BookingOptions { bookingEnabled: boolean; cardEnabled: boolean; manualEnabled: boolean }
+
+@Injectable({ providedIn: 'root' })
+export class BookingApi {
+  private readonly http = inject(HttpClient);
+  private readonly auth = inject(ShuttleAuthClient);
+
+  async list<T>(path: string, filters: Record<string, string> = {}) {
+    const items: T[] = [];
+    let page = 1;
+    while (true) {
+      const result = await firstValueFrom(this.http.get<Page<T>>(this.auth.url(path), {
+        params: { ...filters, page, pageSize: 100 },
+      }));
+      items.push(...result.items);
+      if (items.length >= result.total || result.items.length === 0) return items;
+      page++;
+    }
+  }
+
+  options() {
+    return firstValueFrom(this.http.get<BookingOptions>(this.auth.url('/catalog/booking-options')));
+  }
+
+  quote(input: QuoteInput) {
+    return this.auth.write<Quote>('/bookings/quote', input, 'POST');
+  }
+
+  create(input: CreateBooking, key: string) {
+    return this.auth.write<BookingResult>('/bookings', input, 'POST', { 'Idempotency-Key': key });
+  }
+
+  checkout(id: string, start: boolean) {
+    const action = start ? 'checkout' : 'checkout/reconcile';
+    return this.auth.write<BookingResult>('/bookings/' + encodeURIComponent(id) + '/' + action, {}, 'POST');
+  }
+}
+
+export function bookingError(error: unknown, fallback: string): string[] {
+  if (!(error instanceof HttpErrorResponse) || error.status >= 500 || !error.status) return [fallback];
+  const message: unknown = error.error?.message;
+  if (Array.isArray(message)) return message.filter((item): item is string => typeof item === 'string');
+  return [typeof message === 'string' ? message : fallback];
+}

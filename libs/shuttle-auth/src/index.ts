@@ -1,9 +1,23 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, Injectable, OnInit, inject, signal } from '@angular/core';
+import { Component, DOCUMENT, Injectable, InjectionToken, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import type { AccountProfile, AuthSession, Page, UserRole } from '@hyperlane-shuttle/api-contracts';
+
+export const HYPER_CORE_API_BASE = new InjectionToken<string>('HyperCore API base URL', {
+  providedIn: 'root',
+  factory: () => {
+    const document = inject(DOCUMENT);
+    const configured = document.querySelector<HTMLMetaElement>('meta[name="hyper-core-api-origin"]')?.content;
+    const url = new URL(configured ?? 'http://localhost:3000');
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+        url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('hyper-core-api-origin must be an HTTP(S) origin');
+    }
+    return url.origin + '/api/v1';
+  },
+});
 
 interface BookingSummary {
   id: string;
@@ -15,32 +29,37 @@ interface BookingSummary {
 @Injectable({ providedIn: 'root' })
 export class ShuttleAuthClient {
   private readonly http = inject(HttpClient);
+  private readonly apiBase = inject(HYPER_CORE_API_BASE);
   private readonly options = { withCredentials: true };
   private csrfToken?: string;
 
+  url(path: string) {
+    return this.apiBase + path;
+  }
+
   me() {
-    return firstValueFrom(this.http.get<AccountProfile>('/api/v1/auth/me', this.options));
+    return firstValueFrom(this.http.get<AccountProfile>(this.url('/auth/me'), this.options));
   }
 
   bookings() {
-    return firstValueFrom(this.http.get<Page<BookingSummary>>('/api/v1/bookings', this.options));
+    return firstValueFrom(this.http.get<Page<BookingSummary>>(this.url('/bookings'), this.options));
   }
 
   mutate<T>(path: string, body: unknown, method: 'POST' | 'PUT' = 'POST') {
-    return this.write<T>('/api/v1/auth/' + path, body, method);
+    return this.write<T>('/auth/' + path, body, method);
   }
 
   checkout(id: string, start: boolean) {
     return this.write<{ checkoutUrl?: string; paymentStatus: string }>(
-      '/api/v1/bookings/' + encodeURIComponent(id) + '/checkout' + (start ? '' : '/reconcile'), {}, 'POST',
+      '/bookings/' + encodeURIComponent(id) + '/checkout' + (start ? '' : '/reconcile'), {}, 'POST',
     );
   }
 
-  private async write<T>(url: string, body: unknown, method: 'POST' | 'PUT'): Promise<T> {
-    this.csrfToken ??= (await firstValueFrom(this.http.get<{ csrfToken: string }>('/api/v1/auth/csrf', this.options))).csrfToken;
+  async write<T>(path: string, body: unknown, method: 'POST' | 'PUT', headers: Record<string, string> = {}): Promise<T> {
+    this.csrfToken ??= (await firstValueFrom(this.http.get<{ csrfToken: string }>(this.url('/auth/csrf'), this.options))).csrfToken;
     try {
-      return await firstValueFrom(this.http.request<T>(method, url, {
-        ...this.options, body, headers: { 'X-CSRF-Token': this.csrfToken },
+      return await firstValueFrom(this.http.request<T>(method, this.url(path), {
+        ...this.options, body, headers: { ...headers, 'X-CSRF-Token': this.csrfToken },
       }));
     } catch (error) {
       this.csrfToken = undefined;
@@ -62,10 +81,11 @@ export class ShuttleAuthClient {
 
 @Component({
   selector: 'shuttle-auth-page',
+  standalone: true,
   imports: [FormsModule],
   template: `
     <main>
-      <h1>Hyperlane Shuttle</h1>
+      @if (!checkoutSignIn()) { <h1>Hyperlane Shuttle</h1> }
       @if (profile(); as account) {
         <h2>Welcome, {{ account.fullName }}</h2>
         <button type="button" (click)="logout()" [disabled]="busy()">Sign out</button>
@@ -78,7 +98,7 @@ export class ShuttleAuthClient {
                 <button type="button" [disabled]="busy()" (click)="pay(booking.id)">Continue payment</button>
               }
               @if (booking.paymentStatus === 'paid') {
-                <a [href]="'/api/v1/bookings/' + booking.id + '/receipt.pdf'">PDF receipt</a>
+                <a [href]="receiptUrl(booking.id)">PDF receipt</a>
               }
             </li>
           } @empty {
@@ -134,7 +154,9 @@ export class ShuttleAuthPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly data = this.route.snapshot.data;
   private handledReturn = false;
-  readonly allowRegistration = this.data['register'] === true;
+  readonly checkoutSignIn = input(false);
+  readonly signedIn = output<AccountProfile>();
+  get allowRegistration() { return this.checkoutSignIn() || this.data['register'] === true; }
   readonly profile = signal<AccountProfile | null>(null);
   readonly bookings = signal<BookingSummary[]>([]);
   readonly message = signal('');
@@ -208,6 +230,10 @@ export class ShuttleAuthPage implements OnInit {
     }
   }
 
+  receiptUrl(id: string) {
+    return this.client.url('/bookings/' + encodeURIComponent(id) + '/receipt.pdf');
+  }
+
   async pay(id: string) {
     this.busy.set(true);
     this.message.set('');
@@ -226,10 +252,14 @@ export class ShuttleAuthPage implements OnInit {
   }
 
   private async show(account: AccountProfile) {
-    const roles = this.data['roles'] as UserRole[];
+    const roles: UserRole[] = this.checkoutSignIn() ? ['customer', 'hotel', 'corporate'] : this.data['roles'];
     if (!roles.includes(account.role)) {
       this.profile.set(null);
       this.message.set('This account does not have access to this app.');
+      return;
+    }
+    if (this.checkoutSignIn()) {
+      this.signedIn.emit(account);
       return;
     }
     this.profile.set(account);

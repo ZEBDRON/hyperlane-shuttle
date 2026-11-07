@@ -6,10 +6,19 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './app/app.module';
 import { Configuration } from './app/shared/configuration/configuration';
 import { Notification, NotificationProvider } from './app/modules/notifications/delivery';
+import { errorFields, FileLogger } from './app/shared/logging/file-logger';
+
+const logger = FileLogger.fromEnvironment('worker');
+
 async function worker() {
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
+  const app = await NestFactory.createApplicationContext(AppModule, { logger, abortOnError: false });
   const config = app.get(ConfigService).getOrThrow<Configuration['worker']>('worker');
-  if (!config.enabled) { await app.close(); return; }
+  if (!config.enabled) {
+    logger.event('info', 'worker_disabled');
+    await app.close();
+    return;
+  }
+  logger.event('info', 'worker_started');
   const db = app.get(DataSource), provider = app.get(NotificationProvider), owner = randomUUID();
   let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { stopping = true; });
@@ -29,17 +38,26 @@ async function worker() {
       });
       if (!row) { await setTimeout(config.pollMs); continue; }
       const heartbeat = setInterval(() => {
-        void db.query('UPDATE hyper_core_outbox SET lease_until=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)) WHERE id=? AND lease_owner=?', [config.leaseSeconds, row.id, owner]).catch(() => { stopping = true; });
+        void db.query('UPDATE hyper_core_outbox SET lease_until=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)) WHERE id=? AND lease_owner=?', [config.leaseSeconds, row.id, owner]).catch(error => {
+          logger.event('error', 'outbox_heartbeat_failed', { outboxId: String(row.id), ...errorFields(error) });
+          stopping = true;
+        });
       }, Math.floor(config.leaseSeconds * 1000 / 3));
       try {
         if (row.topic !== 'notification') throw new Error('Unknown outbox topic');
         await provider.send((typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload) as Notification, row.dedupe_key);
         await db.query('UPDATE hyper_core_outbox SET completed_at=UTC_TIMESTAMP(3),lease_until=NULL WHERE id=? AND lease_owner=?', [row.id, owner]);
-      } catch {
+      } catch (error) {
         await db.query('UPDATE hyper_core_outbox SET failed_at=IF(attempts>=?,UTC_TIMESTAMP(3),NULL),available_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),lease_until=NULL,lease_owner=NULL WHERE id=? AND lease_owner=?', [config.maxAttempts, Math.min(3600, 2 ** Math.min(row.attempts + 1, 12)), row.id, owner]);
-        console.error(JSON.stringify({ event: 'outbox_attempt_failed', id: String(row.id) }));
+        logger.event('error', 'outbox_attempt_failed', { outboxId: String(row.id), ...errorFields(error) });
       } finally { clearInterval(heartbeat); }
     }
-  } finally { await app.close(); }
+  } finally {
+    await app.close();
+    logger.event('info', 'worker_stopped');
+  }
 }
-worker().catch(() => { console.error('{"event":"worker_failed"}'); process.exitCode = 1; });
+worker().catch(error => {
+  logger.event('fatal', 'worker_failed', errorFields(error));
+  process.exitCode = 1;
+});

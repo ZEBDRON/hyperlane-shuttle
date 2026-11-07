@@ -29,12 +29,8 @@ export class StopChoice {
 }
 
 export class QuoteInput {
-  @IsIn(['shuttle', 'private_charter']) serviceMode: 'shuttle' | 'private_charter';
+  @IsIn(['shuttle'], { message: 'Only scheduled shuttle bookings are available' }) serviceMode: 'shuttle';
   @IsOptional() @Matches(bookingId) tripId?: string;
-  @IsOptional() @Matches(bookingId) routeId?: string;
-  @IsOptional() @Matches(/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/) requestedDeparture?: string;
-  @IsOptional() @IsString() @Matches(nonBlank) @MaxLength(4096) charterPickup?: string;
-  @IsOptional() @IsString() @Matches(nonBlank) @MaxLength(4096) charterDropoff?: string;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => StopChoice) pickup?: StopChoice;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => StopChoice) dropoff?: StopChoice;
   @IsInt() @Min(1) @Max(100) adults: number;

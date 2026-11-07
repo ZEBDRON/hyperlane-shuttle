@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import {
   BadRequestException, Body, Controller, Get, NotFoundException,
   Param, ParseEnumPipe, Post, Put, Query, UseGuards,
@@ -9,7 +10,16 @@ import { CatalogService } from './catalog.service';
 
 @Controller('catalog')
 export class PublicCatalogController {
-  constructor(private readonly repository: CatalogRepository) {}
+  constructor(private readonly repository: CatalogRepository, private readonly config: ConfigService) {}
+
+  @Get('booking-options')
+  bookingOptions() {
+    return {
+      bookingEnabled: this.config.get<boolean>('bookingWritesEnabled') === true,
+      cardEnabled: this.config.get<boolean>('stripe.enabled') === true,
+      manualEnabled: this.config.get<boolean>('publicManualPaymentEnabled') === true,
+    };
+  }
 
   @Get(':resource')
   list(@Param('resource', new ParseEnumPipe(CatalogResource)) resource: CatalogResource, @Query() query: CatalogQuery) {

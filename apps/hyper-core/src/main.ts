@@ -9,10 +9,13 @@ import helmet from 'helmet';
 import { createPool } from 'mysql2/promise';
 import { AppModule } from './app/app.module';
 import { Configuration } from './app/shared/configuration/configuration';
+import { errorFields, FileLogger, requestRoute } from './app/shared/logging/file-logger';
 import { JsonErrors } from './app/shared/http/errors';
 
+const logger = FileLogger.fromEnvironment('api');
+
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { rawBody: true, logger: false, abortOnError: false });
+  const app = await NestFactory.create(AppModule, { rawBody: true, logger, abortOnError: false });
   const config = app.get(ConfigService);
   const settings = { appEnv: config.get('appEnv'), release: config.get('release') };
   const cookie = config.getOrThrow<Configuration['session']>('session');
@@ -23,17 +26,25 @@ async function bootstrap() {
   app.enableShutdownHooks();
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
-  app.useGlobalFilters(new JsonErrors());
+  app.useGlobalFilters(new JsonErrors(logger));
   app.use(helmet());
-  app.enableCors({ origin: origins, credentials: true, allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key'], exposedHeaders: ['X-Request-ID'] });
   app.use((req, res, next) => {
     req.requestId = randomUUID();
     res.setHeader('X-Request-ID', req.requestId);
     res.setHeader('Cache-Control', 'private, no-store');
     const start = Date.now();
-    res.on('finish', () => console.log(JSON.stringify({ level: 'info', event: 'http', requestId: req.requestId, method: req.method, status: res.statusCode, durationMs: Date.now() - start })));
-    next();
+    const record = (event: 'http' | 'http_aborted', status?: number) => {
+      const level = status >= 500 ? 'error' : event === 'http_aborted' || status >= 400 ? 'warn' : 'info';
+      logger.event(level, event, {
+        requestId: req.requestId, method: req.method, route: requestRoute(req.route?.path),
+        status, durationMs: Date.now() - start,
+      });
+    };
+    res.once('finish', () => record('http', res.statusCode));
+    res.once('close', () => { if (!res.writableFinished) record('http_aborted'); });
+    logger.withRequest(req.requestId, next);
   });
+  app.enableCors({ origin: origins, credentials: true, allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key'], exposedHeaders: ['X-Request-ID'] });
   const Store = mysqlSession(session);
   const sessionPool = createPool({
     host: db.host, port: db.port, user: db.username, password: db.password,
@@ -52,10 +63,10 @@ async function bootstrap() {
   let sessionsClosed: Promise<void> | undefined;
   const closeSessionsOnce = () => sessionsClosed ??= closeSessions();
   app.getHttpServer().once('close', () => {
-    void closeSessionsOnce().catch(() => console.error('{"event":"session_store_close_failed"}'));
+    void closeSessionsOnce().catch(error => logger.event('error', 'session_store_close_failed', errorFields(error)));
   });
   try {
-    store.on('error', () => console.error(JSON.stringify({ level: 'error', event: 'session_store_error' })));
+    store.on('error', error => logger.event('error', 'session_store_error', errorFields(error)));
     const kiosk = config.getOrThrow<Configuration['kiosk']>('kiosk');
     const options = { secret: cookie.secret, store, resave: false, saveUninitialized: false,
       cookie: { httpOnly: true, secure: cookie.secure, sameSite: cookie.sameSite, maxAge: cookie.ttl * 1000 } };
@@ -84,7 +95,7 @@ async function bootstrap() {
       SwaggerModule.setup('api/v1/docs', app, SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('HyperCore').setVersion('1').build()));
     }
     await app.listen(config.getOrThrow<number>('port'));
-    console.log(JSON.stringify({ level: 'info', event: 'started', ...settings }));
+    logger.event('info', 'started', settings);
     if (process.env.NX_READY_SIGNAL_SOCKET) {
       const load = new Function('s', 'return import(s)') as (s: string) => Promise<{ emitReadySignal(server: unknown): boolean }>;
       (await load('@nx/js/ready-signal')).emitReadySignal(app.getHttpServer());
@@ -94,4 +105,7 @@ async function bootstrap() {
     throw error;
   }
 }
-bootstrap().catch(() => { console.error(JSON.stringify({ level: 'error', event: 'startup_failed' })); process.exitCode = 1; });
+bootstrap().catch(error => {
+  logger.event('fatal', 'startup_failed', errorFields(error));
+  process.exitCode = 1;
+});
