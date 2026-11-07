@@ -16,108 +16,89 @@ The current code provides the backend foundation:
 
 HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the migration and writer cutover gates. Reminder generation remains a later phase.
 
-## Prerequisites
+## Run HyperCore on your Mac
 
-- Node.js and npm compatible with the workspace's Nx 24, NestJS 11 and TypeScript 6 dependencies.
-- A separate local MySQL/MariaDB database.
-- A runtime database user with DML permissions, plus a separate migration user with the required DDL permissions.
+Run these commands from the repository root. HyperCore uses your local MariaDB database and listens on port 3000.
 
-Run every command below from the **repository root**:
+### 1. Start MariaDB and install dependencies
 
 ```sh
 cd /Users/sebinalbert/repos/hyperlane-shuttle
+brew services start mariadb
+npm install
 ```
 
-If you open a terminal inside the app directory, return to the repository root first:
+Use your existing development database with the legacy `shuttle_*` tables. For a fresh database, create it and restore a development copy of those tables before proceeding.
+
+### 2. Check the development settings
+
+Keep your existing `apps/hyper-core/.env.development`. Only create it from the example if it is missing.
 
 ```sh
-# From /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core
-cd ../..
+if [ ! -f apps/hyper-core/.env.development ]; then
+  (umask 077; cp apps/hyper-core/.env.example apps/hyper-core/.env.development)
+fi
 ```
 
-On another machine, replace `/Users/sebinalbert/repos/hyperlane-shuttle` with your checkout path. Do not run the npm or Nx commands from `apps/hyper-core`.
+Check `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `SESSION_SECRET`. Keep `PORT=3000`, `SESSION_COOKIE_SECURE=false`, and `CORS_ORIGINS=http://localhost:4200,http://localhost:4201,http://localhost:4202`. For initial setup, leave `DB_SYNCHRONIZE`, `BOOKING_WRITES_ENABLED`, `WORKER_ENABLED` and `REMINDERS_ENABLED` set to `false`.
 
-| Path | Purpose |
+### 3. Build and migrate
+
+```sh
+npm run hyper-core:build
+```
+
+Your development file leaves the migration credentials blank. In macOS zsh, this block prompts for your local migration database user and password and exports them only for the migration:
+
+```zsh
+(
+  read -r 'MIGRATION_DB_USER?Local migration DB user: '
+  read -rs 'MIGRATION_DB_PASSWORD?Local migration DB password: '
+  printf '\n'
+  export MIGRATION_DB_USER MIGRATION_DB_PASSWORD
+  node apps/hyper-core/scripts/run.cjs migrate development
+)
+```
+
+Use a local account with DDL permissions. This creates the session, authentication and other infrastructure tables, including `hyper_core_sessions`. Run it on first setup and when new migrations are added. For the opt-in catalog, booking and payment migrations, follow the phase runbooks below after verifying the target database and backup.
+
+### 4. Start HyperCore
+
+```sh
+node apps/hyper-core/scripts/run.cjs start development
+```
+
+Leave this terminal open. The launcher runs the compiled API and loads `apps/hyper-core/.env.development` automatically. After backend edits, rebuild and restart. For watch mode, use `npm run hyper-core:dev`.
+
+### 5. Verify the API and open the frontend
+
+In a second terminal:
+
+```sh
+cd /Users/sebinalbert/repos/hyperlane-shuttle
+curl -fsS http://localhost:3000/api/v1/health/live
+curl -fsS http://localhost:3000/api/v1/health/ready
+curl -fsS 'http://localhost:3000/api/v1/catalog/airports?page=1&pageSize=10'
+```
+
+Run each Angular app in its own terminal from the repository root.
+
+| App | Command | Browser URL |
+| --- | --- | --- |
+| Booking | `npx nx serve booking` | [localhost:4200](http://localhost:4200) |
+| Admin | `npx nx serve admin` | [localhost:4201](http://localhost:4201) |
+| Driver | `npx nx serve driver` | [localhost:4202](http://localhost:4202) |
+
+The three apps call `http://localhost:3000/api/v1` directly. Open them using `localhost` so their origins match the configured CORS allowlist.
+
+| Symptom | What to check |
 | --- | --- |
-| `/Users/sebinalbert/repos/hyperlane-shuttle` | Working directory for installation, build, migration, API, worker, lint and type-check commands |
-| `/Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core` | Application source and README |
-| `/Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/.env.development` | Local environment file to edit |
-| `/Users/sebinalbert/repos/hyperlane-shuttle/dist/apps/hyper-core` | Compiled output; launch it using the commands from the repository root |
+| The browser still calls port 4200 for an API request | Restart the Angular dev server and refresh. |
+| Port 3000 refuses connections | Start HyperCore and check `logs/hyper-core.log`. |
+| `health/ready` fails | Check MariaDB and the runtime database settings. |
+| Sign-in fails with `ER_NO_SUCH_TABLE` in the logs | Run the default migration in step 3. Readiness checks connectivity, so it can pass before the session tables exist. |
 
-## Local setup
-
-Working directory: `/Users/sebinalbert/repos/hyperlane-shuttle`.
-
-1. Install workspace dependencies:
-
-   ```sh
-   npm install
-   ```
-
-   Install from the workspace root so Nest and its integrations resolve from the same dependency tree. If you previously installed a separate `apps/hyper-core/node_modules`, move it aside before building.
-
-2. Create your local configuration:
-
-   ```sh
-   cp apps/hyper-core/.env.example apps/hyper-core/.env.development
-   ```
-
-   Edit `.env.development` with your local values:
-
-   | Variable | Local setting |
-   | --- | --- |
-   | `DB_HOST`, `DB_PORT` | Your local database host and port |
-   | `DB_NAME` | An existing, dedicated development database |
-   | `DB_USER`, `DB_PASSWORD` | Runtime database credentials; both must be nonempty |
-   | `SESSION_SECRET` | A random secret of at least 32 characters |
-   | `MIGRATION_DB_USER`, `MIGRATION_DB_PASSWORD` | Separate credentials used only by the migration command |
-   | `CORS_ORIGINS` | Exact frontend origins, separated by commas |
-
-   Keep the example's localhost URLs, `SESSION_COOKIE_SECURE=false`, `DB_SYNCHRONIZE=false`, `WORKER_ENABLED=false`, `REMINDERS_ENABLED=false` and `NOTIFICATION_SANDBOX_MODE=true` for initial local setup. Real environment files are ignored by Git. Remove migration credentials from the runtime environment after migration.
-
-3. Build the API, worker, migration and baseline entry points:
-
-   ```sh
-   npm run hyper-core:build
-   ```
-
-   Expected output: `dist/apps/hyper-core/main.js`, `worker.js`, `migrate.js` and `baseline.js`. A build does not start the app or connect to the database.
-
-4. Create the infrastructure tables in your development database:
-
-   ```sh
-   node apps/hyper-core/scripts/run.cjs migrate development
-   ```
-
-   This creates session, command/idempotency and outbox infrastructure, along with TypeORM migration bookkeeping. It does not migrate the 15 legacy shuttle tables or create the database itself. The HTTP app never creates tables automatically. Back up and verify restoration before running migrations against an existing environment.
-
-5. Start the development API:
-
-   ```sh
-   npm run hyper-core:dev
-   ```
-
-   The default API base URL is `http://localhost:3000/api/v1`.
-
-## Check the running API
-
-Open a second terminal while the API is running:
-
-```sh
-cd /Users/sebinalbert/repos/hyperlane-shuttle
-```
-
-The HTTP checks below work from any directory.
-
-```sh
-curl http://localhost:3000/api/v1/health/live
-curl http://localhost:3000/api/v1/health/ready
-curl -c /tmp/hyper-core-cookies.txt http://localhost:3000/api/v1/auth/csrf
-```
-
-`live` reports process health; `ready` checks the database with `SELECT 1`. The CSRF endpoint creates a session and returns a token. Browser mutations require that session cookie, an allowed `Origin` and the token in `X-CSRF-Token`. It does not authenticate a user.
-
-Swagger is disabled by default. If enabled with `DOCS_ENABLED=true`, `/api/v1/docs`, `/api/v1/docs-json` and `/api/v1/docs-yaml` require a Bearer token matching `DOCS_ACCESS_TOKEN` (at least 32 characters).
+For deployment, set the `hyper-core-api-origin` meta tag in each app's HTML to the API's HTTPS origin and list the frontend origins in `CORS_ORIGINS`. The default `SameSite=Lax` cookie expects the frontend and API to share a site.
 
 ## Other commands
 
@@ -145,10 +126,24 @@ Staging and production use `NODE_ENV=production`. Use separate credentials, HTTP
 
 Local verification used Node 26.7.0, Nx 24.0.3, NestJS 11.2.8, TypeScript 6.0.3 and disposable MariaDB 11.8.8. Type checking, lint, the production build, repeated infrastructure migration, compiled API startup, session/CSRF/CORS checks, protected Swagger routes and worker failure/lease handling passed. The Nx development serve target could not open its readiness socket in the sandbox. Use the compiled development start command above if your environment has the same restriction.
 
-Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification. The 15 legacy entities are mapped. The catalog and schedule APIs require the opt-in Phase 3 database migration. Deployed schema baselining, provider integrations and production readiness remain open.
+Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification. The 15 legacy entities are mapped. The Phase 3 runbook covers the opt-in catalog schema migration. Deployed schema baselining, provider integrations and production readiness remain open.
 
 See the [migration checklist](../../sldc/tasks.md) and [Phase 0 inventory and backup/restore runbook](../../sldc/phase-0/README.md) for migration scope and outstanding deployment evidence. The [Phase 2 runbook](../../sldc/phase-2/README.md) covers the read-only schema baseline. The [Phase 3 runbook](../../sldc/phase-3/README.md) covers catalog endpoints, the additive migration and PHP compatibility rollout.
 
 The [Phases 5–6 runbook](../../sldc/phase-5-6/README.md) covers booking, traveller, charter and promotion APIs, and the write cutover gates.
 
 The [Phase 7 runbook](../../sldc/phase-7/README.md) covers Stripe checkout, receipts and kiosk deployment.
+
+## Runtime logs
+
+The NestJS API and worker append one JSON entry per line to `logs/hyper-core.log` when launched from the workspace root. They also write the entries to the terminal. The default log directory is ignored by Git, and new log files are created with owner-only permissions.
+
+```sh
+cd /Users/sebinalbert/repos/hyperlane-shuttle
+tail -f logs/hyper-core.log
+rg -F 'YOUR_REQUEST_ID' logs/hyper-core.log
+```
+
+Use the `X-Request-ID` response header to find a request's route, status, duration and any server error entry. Entries use UTC timestamps. Request bodies, query strings, cookies, credentials and raw exception stacks are excluded.
+
+Set `LOG_FILE` in the selected environment file to change the destination. Relative paths are resolved from the workspace root when using the launcher. Set `LOG_LEVEL` to `verbose`, `debug`, `info`, `warn`, `error` or `fatal`. Hosted deployments can use a writable, persistent path and rotate the log with the host's log tooling. The app opens the file for each append, so a rename can rotate it while the process runs.

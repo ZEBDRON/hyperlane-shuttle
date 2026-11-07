@@ -57,3 +57,6 @@ sldc/phase-0/evidence/
 sldc/phase-0/__pycache__/
 *.sql.gz
 *.sql.enc
+
+# HyperCore runtime logs
+/logs/

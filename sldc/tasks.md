@@ -315,7 +315,6 @@ See the [Phase 7 runbook](phase-7/README.md). Local verification used simulated 
 - [ ] Keep additive schema and old fields during the rollback window; rollback routing/writer/job ownership together without overwriting newly paid bookings with stale backups.
 - [ ] After reconciliation and rollback expiry, drop duplicate time fields, legacy bus dependency, migrated private point wrappers/link, old charter linkage and the unused reminder flag/job.
 - [ ] Drop optional fields/tables only after an explicit feature retirement and archival decision. No active shuttle table is currently proven needless.
-- [ ] Update `model.md`, `plan.md`, OpenAPI, configuration examples, deployment/rollback instructions and the earlier migration specification to use `hyper-core`, NestJS and the modular monolith. Remove obsolete Next.js setup references; retain useful migration/business requirements.
 
 **Done:** all 15 models are accounted for, booking-related operations use the optimized model, historical records reconcile, and PHP is no longer required for the migrated shuttle workflows.
 
