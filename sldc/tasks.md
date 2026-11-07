@@ -233,28 +233,30 @@ See the [Phase 3 runbook](phase-3/README.md) for API and migration details. Loca
 
 ## Phase 5 — Booking, address and passenger optimization
 
-- [ ] Port quotes/create/list/detail/dashboard, booking edits and rescheduling, passenger edits/check-in and saved-passenger CRUD.
-- [ ] Backfill each custom `pickup_address_id`/`dropoff_address_id` from private pickup-point wrappers; resolve conflicting direct/indirect IDs before proceeding.
-- [ ] Read custom address snapshots directly. Store either a standard point ID or a custom address ID per side for scheduled bookings; preserve charter-specific handling.
-- [ ] Update admin, driver, receipt, notifications and API joins before retiring private point rows or `pickup_points.user_address_id`.
-- [ ] Preserve address snapshot ownership, BC/city validation and optional Places/manual-entry support. Do not mutate another booking's historical snapshot.
-- [ ] Keep booker contact separate from traveller identity and saved traveller profiles. Do not merge the three merely to reduce tables.
-- [ ] Reconcile adult + child + infant counts with `passenger_total`; choose a generated total only if the deployed engine and all writers support it. Otherwise retain a consistently maintained total.
-- [ ] Remove payment state from passenger attendance: backfill `checkin_status='pending_payment'` to attendance `pending`, then update all insert/update paths before changing the enum.
-- [ ] Centralize transactional inventory checks for public/kiosk/staff creation, reschedule and reactivation; lock old/new trips in stable order and reject capacity conflicts.
-- [ ] Keep booking/price/contact snapshots, safety agreement and separate booking/payment statuses. Do not recalculate historical totals from current fares or profiles.
-- [ ] Add conflict detection for concurrent edits and validate allowed state transitions; dispatch corrections require explicit authorization/audit.
+See the [Phases 5–6 runbook](phase-5-6/README.md). Booking writes default to disabled pending legacy writer cutover.
+
+- [x] Port quotes/create/list/detail/dashboard, booking edits and rescheduling, passenger edits/check-in and saved-passenger CRUD.
+- [x] Backfill each custom `pickup_address_id`/`dropoff_address_id` from private pickup-point wrappers; resolve conflicting direct/indirect IDs before proceeding.
+- [x] Read custom address snapshots directly. Store either a standard point ID or a custom address ID per side for scheduled bookings; preserve charter-specific handling.
+- [ ] Apply and smoke-test the prepared PHP compatibility patch for admin, driver, receipt, notification and API reads. Retain wrappers until every consumer has switched.
+- [x] Preserve address snapshot ownership, BC/city validation and optional Places/manual-entry support. Do not mutate another booking's historical snapshot.
+- [x] Keep booker contact separate from traveller identity and saved traveller profiles. Do not merge the three merely to reduce tables.
+- [x] Reconcile adult + child + infant counts with `passenger_total`; choose a generated total only if the deployed engine and all writers support it. Otherwise retain a consistently maintained total.
+- [ ] Remove the legacy attendance enum value after PHP booking and kiosk writers retire. The migration backfills it to `pending`, which HyperCore uses for new passengers.
+- [ ] Connect Phase 7 kiosk checkout to the transactional reservation logic. HyperCore customer/staff creation, reschedule and reactivation already lock affected trips and reject capacity conflicts.
+- [x] Keep booking/price/contact snapshots, safety agreement and separate booking/payment statuses. Do not recalculate historical totals from current fares or profiles.
+- [x] Add conflict detection for concurrent edits and validate allowed state transitions; dispatch corrections require explicit authorization/audit.
 
 **Exit:** one address reference path per booking side, consistent seat totals and working manifests without private stop wrappers.
 
 ## Phase 6 — Charters and promotions
 
-- [ ] Keep `shuttle_private_charter_bookings` while charters are offered; add/backfill `booking_id` using unique booking numbers and verify no orphan/duplicate extension rows.
-- [ ] Switch charter joins to `booking_id`; make it the extension PK/FK after all readers/writers switch. Keep `bookings.booking_number` as the public reference.
-- [ ] Preserve requested departure, route, addresses, four-passenger limit and existing city-based charter pricing; define amendments separately from scheduled rescheduling.
-- [ ] Port promo eligibility/discount calculations with active/expiry/usage limits and correct tax rounding.
-- [ ] Keep historical promo text/discount amounts. Add a nullable promo FK only if stable catalog linkage is needed; do not introduce it purely for normalization.
-- [ ] Maintain/reconcile `used_count` transactionally across creation, cancellation/rejection and reactivation. Prevent double release or limit bypass.
+- [x] Keep `shuttle_private_charter_bookings` while charters are offered; add/backfill `booking_id` using unique booking numbers and verify no orphan/duplicate extension rows.
+- [ ] Apply the separate charter primary-key migration after all readers and writers switch. HyperCore reads by `booking_id` with a legacy fallback and both current writer implementations populate the key after the PHP patch.
+- [x] Preserve requested departure, route, addresses, four-passenger limit and existing city-based charter pricing; define amendments separately from scheduled rescheduling.
+- [x] Port promo eligibility/discount calculations with active/expiry/usage limits and correct tax rounding.
+- [x] Keep historical promo text/discount amounts. Add a nullable promo FK only if stable catalog linkage is needed; do not introduce it purely for normalization.
+- [x] Maintain/reconcile `used_count` transactionally across creation, cancellation/rejection and reactivation. Prevent double release or limit bypass.
 
 **Exit:** charter history remains accessible by existing references and promo usage/totals reconcile.
 

@@ -2,10 +2,15 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { DataSource, MigrationExecutor } from 'typeorm';
 import { configuration } from '../configuration/configuration';
+import { Bookings1794000003000, CharterPrimary1794000004000 } from './bookings.migration';
+import { Auth1794000002000 } from './auth.migration';
 import { Catalog1794000001000 } from './catalog.migration';
 import { Infrastructure1794000000000 } from './infrastructure.migration';
 
 async function migrate() {
+  if (process.env.HYPER_CORE_CHARTER_PRIMARY_MIGRATION === 'true' && process.env.HYPER_CORE_BOOKINGS_MIGRATION !== 'true') {
+    throw new Error('Phases 5–6: charter key switch requires HYPER_CORE_BOOKINGS_MIGRATION=true');
+  }
   const { db: settings } = configuration('migration');
   const db = new DataSource({
     type: 'mysql',
@@ -14,9 +19,13 @@ async function migrate() {
     synchronize: false,
     migrationsRun: false,
     // Phase 1 infrastructure still supports a blank development database.
-    migrations: process.env.HYPER_CORE_CATALOG_MIGRATION === 'true'
-      ? [Infrastructure1794000000000, Catalog1794000001000]
-      : [Infrastructure1794000000000],
+    migrations: [
+      Infrastructure1794000000000,
+      ...(process.env.HYPER_CORE_CATALOG_MIGRATION === 'true' ? [Catalog1794000001000] : []),
+      Auth1794000002000,
+      ...(process.env.HYPER_CORE_BOOKINGS_MIGRATION === 'true' ? [Bookings1794000003000] : []),
+      ...(process.env.HYPER_CORE_CHARTER_PRIMARY_MIGRATION === 'true' ? [CharterPrimary1794000004000] : []),
+    ],
   });
   await db.initialize();
   try {
@@ -42,7 +51,7 @@ async function migrate() {
 }
 
 migrate().catch((error: unknown) => {
-  if (error instanceof Error && error.message.startsWith('Phase 3: ')) console.error(error.message);
+  if (error instanceof Error && (error.message.startsWith('Phase 3: ') || error.message.startsWith('Phases 5–6: '))) console.error(error.message);
   console.error('{"event":"migration_failed"}');
   process.exitCode = 1;
 });

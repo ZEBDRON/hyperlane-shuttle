@@ -460,3 +460,35 @@ const catalogRoute = new EntitySchema<Record<string, unknown>>({
 });
 
 export const catalogEntities = legacyEntities.map(entity => entity === legacyRoute ? catalogRoute : entity);
+
+
+export function bookingEntities<T extends { options: EntitySchemaOptions<object> }>(entities: T[], charterPrimary = false) {
+  return entities.map(entity => {
+    const options = entity.options;
+    const common = { name: options.name, tableName: options.tableName, synchronize: false,
+      indices: options.indices, foreignKeys: options.foreignKeys };
+    if (options.tableName === 'shuttle_bookings') {
+      return new EntitySchema<Record<string, unknown>>({
+        ...common, columns: { ...options.columns, hyper_core_revision: { type: 'int', unsigned: true } },
+      });
+    }
+    if (options.tableName === 'shuttle_private_charter_bookings') {
+      return new EntitySchema<Record<string, unknown>>({
+        ...common,
+        columns: {
+          ...options.columns,
+          ...(charterPrimary ? { id: { type: 'int', generated: 'increment' } } : {}),
+          booking_id: { type: 'int', nullable: !charterPrimary, primary: charterPrimary },
+        },
+        indices: [...options.indices, charterPrimary
+          ? { name: 'uq_shuttle_charter_legacy_id', columns: ['id'], unique: true }
+          : { name: 'uq_shuttle_charter_booking_id', columns: ['booking_id'], unique: true }],
+        foreignKeys: [...options.foreignKeys, {
+          name: charterPrimary ? 'fk_shuttle_charter_primary_booking' : 'fk_shuttle_charter_booking_id', target: 'shuttle_bookings', columnNames: ['booking_id'],
+          referencedColumnNames: ['id'], onDelete: 'CASCADE', onUpdate: 'RESTRICT',
+        }],
+      });
+    }
+    return entity;
+  });
+}

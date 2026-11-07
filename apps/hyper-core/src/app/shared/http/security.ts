@@ -1,18 +1,41 @@
-import { CanActivate, ExecutionContext, Injectable, SetMetadata } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
-export const Roles = (...roles: string[]) => SetMetadata('roles', roles);
-// Authentication is default-deny until Phase 4 provides a persisted principal loader.
+import { AccountProfile, UserRole } from '@hyperlane-shuttle/api-contracts';
+import { AuthService } from '../../modules/auth/auth.service';
+
+declare module 'express-session' {
+  interface SessionData {
+    userId?: string;
+    authVersion?: string;
+    csrfToken?: string;
+  }
+}
+
+export type AuthenticatedRequest = Request & { principal: AccountProfile };
+
+export const Roles = (...roles: UserRole[]) => SetMetadata('roles', roles);
+
 @Injectable()
 export class SessionGuard implements CanActivate {
-  canActivate(context: ExecutionContext) { return Boolean((context.switchToHttp().getRequest<Request>().session as unknown as { userId?: string })?.userId); }
+  constructor(private readonly auth: AuthService) {}
+
+  async canActivate(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const user = await this.auth.principal(request);
+    if (!user) throw new UnauthorizedException();
+    request.principal = user;
+    return true;
+  }
 }
+
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
+
   canActivate(context: ExecutionContext) {
-    const roles = this.reflector.getAllAndOverride<string[]>('roles', [context.getHandler(), context.getClass()]);
-    const principal = context.switchToHttp().getRequest().principal;
-    return !roles?.length || roles.some(role => principal?.roles?.includes(role));
+    const roles = this.reflector.getAllAndOverride<UserRole[]>('roles', [context.getHandler(), context.getClass()]);
+    const user = context.switchToHttp().getRequest<AuthenticatedRequest>().principal;
+    return !!user && (!roles?.length || roles.includes(user.role));
   }
 }

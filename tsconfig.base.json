@@ -20,7 +20,8 @@
     "paths": {
       "@hyperlane-shuttle/api-contracts": [
         "./libs/api-contracts/src/index.ts"
-      ]
+      ],
+      "@hyperlane-shuttle/shuttle-auth": ["./libs/shuttle-auth/src/index.ts"]
     }
   },
   "exclude": [

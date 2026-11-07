@@ -55,16 +55,31 @@ export function configuration(role: 'runtime' | 'migration' = 'runtime') {
   if (boolean('REMINDERS_ENABLED')) throw new Error('Reminder scheduling is unavailable until Phase 8 cutover');
   if (boolean('WHATSAPP_ENABLED')) throw new Error('WhatsApp transport is unavailable until Phase 8');
   if (env.SMTP_ENCRYPTION && !['none', 'starttls', 'tls'].includes(env.SMTP_ENCRYPTION)) throw new Error('Invalid SMTP_ENCRYPTION');
-  integer('SMTP_TIMEOUT_SECONDS', 20);
-  integer('OTP_TTL_SECONDS', 300);
-  integer('OTP_MAX_ATTEMPTS', 5, 1, 20);
+
   if (appEnv !== 'production' && env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) throw new Error('Live Stripe credentials prohibited outside production');
   return {
+    bookingWritesEnabled: boolean('BOOKING_WRITES_ENABLED'),
+    publicManualPaymentEnabled: boolean('PUBLIC_MANUAL_PAYMENT_ENABLED'),
+    trustProxyHops: integer('TRUST_PROXY_HOPS', 0, 0, 5),
     appEnv, port: integer('PORT', 3000, 1, 65535), release: env.RELEASE_ID ?? 'unknown', origins,
     publicApiUrl: url('PUBLIC_API_URL'), docs: boolean('DOCS_ENABLED'), docsToken: env.DOCS_ACCESS_TOKEN,
     session: { secret, secure, sameSite: sameSite as 'lax' | 'strict' | 'none', name: env.SESSION_COOKIE_NAME ?? 'hyper_core_session', ttl: integer('SESSION_TTL_SECONDS', 28800) },
     db: { host: required('DB_HOST'), port: integer('DB_PORT', 3306, 1, 65535), database: required('DB_NAME'), username: required(role === 'migration' ? 'MIGRATION_DB_USER' : 'DB_USER'), password: required(role === 'migration' ? 'MIGRATION_DB_PASSWORD' : 'DB_PASSWORD'), poolSize: integer('DB_POOL_MAX', 10, 1, 50), connectTimeout: integer('DB_CONNECT_TIMEOUT_MS', 10000), ssl: tls ? { rejectUnauthorized: true, ...(env.DB_TLS_CA_PATH ? { ca: readFileSync(env.DB_TLS_CA_PATH, 'utf8') } : {}) } : undefined },
     worker: { enabled: boolean('WORKER_ENABLED'), pollMs: integer('WORKER_POLL_MS', 2000, 100), leaseSeconds: integer('WORKER_LEASE_SECONDS', 60, 10), maxAttempts: integer('WORKER_MAX_ATTEMPTS', 8, 1, 30) },
+    otp: {
+      ttl: integer('OTP_TTL_SECONDS', 300, 60, 900),
+      attempts: integer('OTP_MAX_ATTEMPTS', 5, 1, 10),
+      smtp: {
+        host: env.SMTP_HOST, port: integer('SMTP_PORT', 587, 1, 65535),
+        username: env.SMTP_USERNAME, password: env.SMTP_PASSWORD,
+        encryption: env.SMTP_ENCRYPTION ?? 'starttls', timeoutMs: integer('SMTP_TIMEOUT_SECONDS', 20, 1, 60) * 1000,
+        from: env.MAIL_FROM_EMAIL, fromName: env.MAIL_FROM_NAME,
+      },
+      twilio: {
+        sid: env.TWILIO_ACCOUNT_SID, token: env.TWILIO_AUTH_TOKEN,
+        sender: env.TWILIO_FROM_NUMBER, service: env.TWILIO_MESSAGING_SERVICE_SID,
+      },
+    },
     notifications: { sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
   };
 }

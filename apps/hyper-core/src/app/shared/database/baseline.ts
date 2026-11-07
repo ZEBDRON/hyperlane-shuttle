@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { DataSource, EntitySchemaColumnOptions, QueryRunner } from 'typeorm';
 import { configuration } from '../configuration/configuration';
-import { catalogEntities, legacyEntities } from './legacy-entities';
+import { bookingEntities, catalogEntities, legacyEntities } from './legacy-entities';
 
 type Column = {
   COLUMN_NAME: string;
@@ -34,7 +34,14 @@ async function inspect(runner: QueryRunner) {
   const [projection] = await runner.query(`
     SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_routes'
       AND COLUMN_NAME IN ('airport_id','city_id','direction') LIMIT 1`);
-  const entities = projection ? catalogEntities : legacyEntities;
+  const [bookingProjection] = await runner.query(`SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND ((TABLE_NAME='shuttle_bookings' AND COLUMN_NAME='hyper_core_revision')
+      OR (TABLE_NAME='shuttle_private_charter_bookings' AND COLUMN_NAME='booking_id')) LIMIT 1`);
+  const base = projection ? catalogEntities : legacyEntities;
+  const [charterPrimary] = await runner.query(`SELECT 1 FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_private_charter_bookings'
+      AND CONSTRAINT_NAME='PRIMARY' AND COLUMN_NAME='booking_id'`);
+  const entities = bookingProjection ? bookingEntities(base, !!charterPrimary) : base;
   for (const { options: mapping } of entities) {
     const table = mapping.tableName;
     const columns: Column[] = await runner.query(

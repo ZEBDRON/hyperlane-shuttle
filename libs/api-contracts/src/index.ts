@@ -8,3 +8,19 @@ export enum PaymentStatus { Unpaid = 'unpaid', Pending = 'pending', Manual = 'ma
 export enum TripStatus { Open = 'open', Scheduled = 'scheduled', Cancelled = 'cancelled', Completed = 'completed' }
 export interface Page<T> { items: T[]; page: number; pageSize: number; total: number }
 export interface ApiError { statusCode: number; message: string | string[]; requestId: string }
+
+export type UserRole = 'super_admin' | 'airport_admin' | 'dispatcher' | 'read_only' | 'driver' | 'customer' | 'hotel' | 'corporate';
+export interface AccountProfile {
+  id: Id;
+  role: UserRole;
+  accountType: 'individual' | 'hotel' | 'corporate' | 'admin';
+  fullName: string;
+  companyName: string | null;
+  email: string;
+  phone: string | null;
+  altPhone: string | null;
+  address: string | null;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+}
+export interface AuthSession { profile: AccountProfile; csrfToken: string }

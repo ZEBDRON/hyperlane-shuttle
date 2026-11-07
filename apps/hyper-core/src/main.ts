@@ -18,6 +18,8 @@ async function bootstrap() {
   const cookie = config.getOrThrow<Configuration['session']>('session');
   const db = config.getOrThrow<Configuration['db']>('db');
   const origins = config.getOrThrow<string[]>('origins');
+  const proxyHops = config.getOrThrow<number>('trustProxyHops');
+  if (proxyHops) app.getHttpAdapter().getInstance().set('trust proxy', proxyHops);
   app.enableShutdownHooks();
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));

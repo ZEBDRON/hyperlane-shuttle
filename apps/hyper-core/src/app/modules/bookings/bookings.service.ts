@@ -1,0 +1,280 @@
+import {
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { randomBytes } from 'node:crypto';
+import { DataSource, EntityManager } from 'typeorm';
+import { AccountProfile, BookingStatus } from '@hyperlane-shuttle/api-contracts';
+import { idempotent } from '../../shared/database/commands';
+import { assertTransition } from '../../shared/database/transitions';
+import {
+  AmendCharterInput, AttendanceInput, BookerInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
+  QuoteInput, RescheduleInput, StatusInput, bookingId,
+} from './booking.dto';
+import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
+
+const dispatchRoles = ['super_admin','airport_admin','dispatcher'];
+interface Booking {
+  id: number; user_id: number; account_type: string; service_mode: string; trip_id: number | null;
+  passenger_total: number; status: BookingStatus; payment_status: string; payment_method: string;
+  stripe_session_id: string | null; stripe_payment_intent: string | null;
+  pickup_address_id: string | null; dropoff_address_id: string | null;
+  pickup_point_id: number | null; dropoff_point_id: number | null;
+  booker_name: string; promo_code: string | null; discount_amount: string; hyper_core_revision: number;
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => [key, canonical(item)]));
+  }
+  return value;
+}
+
+const bookerColumns = (booker: BookerInput) => [
+  booker.name, booker.email, booker.phone, booker.altPhone ?? null, booker.address ?? null, booker.notes ?? null,
+];
+
+@Injectable()
+export class BookingsService {
+  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly pricing: BookingPricing) {}
+
+  requireWrites() {
+    if (!this.config.get<boolean>('bookingWritesEnabled')) {
+      throw new ServiceUnavailableException('HyperCore booking writes are disabled');
+    }
+  }
+
+  quote(actor: AccountProfile, input: QuoteInput) {
+    return this.db.transaction('REPEATABLE READ', tx => this.pricing.quote(tx, input, actor.accountType));
+  }
+
+  create(actor: AccountProfile, key: string, input: CreateBookingInput) {
+    this.requireWrites();
+    const staff = dispatchRoles.includes(actor.role);
+    if (!staff && !['customer','hotel','corporate'].includes(actor.role)) throw new ForbiddenException();
+    if (input.ownerId && input.ownerId !== actor.id && !staff) throw new ForbiddenException();
+    if (input.paymentMethod === 'invoice' && !staff) throw new ForbiddenException('Dispatch must arrange invoice bookings');
+    if (input.paymentMethod === 'manual' && !staff && !this.config.get<boolean>('publicManualPaymentEnabled')) {
+      throw new ForbiddenException('Manual payment is unavailable');
+    }
+    const ownerId = input.ownerId ?? actor.id;
+    return this.db.transaction('READ COMMITTED', tx => idempotent(tx, actor.id + ':booking-create', key ?? '', JSON.stringify(canonical(input)), async () => {
+      const [owner] = await tx.query('SELECT account_type,is_active FROM shuttle_users WHERE id=?', [ownerId]);
+      if (!owner?.is_active) throw new BadRequestException('Booking account is unavailable');
+      await this.pricing.lockTrips(tx, input.tripId);
+      const quote = await this.pricing.quote(tx, input, owner.account_type, true);
+      if (input.travellers.length !== quote.passengerTotal) throw new BadRequestException('Traveller details must match the passenger count');
+      if ((input.children || input.infants) && !input.childSafetyAgreed) throw new BadRequestException('Child safety acknowledgement is required');
+      if (input.paymentMethod === 'free' && quote.totalCents > 0) throw new BadRequestException('This booking requires payment');
+      const method = quote.totalCents === 0 ? 'free' : input.paymentMethod;
+      const bookingNumber = 'HC' + randomBytes(12).toString('hex').toUpperCase();
+      const pickupAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.pickup?.address);
+      const dropoffAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.dropoff?.address);
+      const inserted = await tx.query(`INSERT INTO shuttle_bookings
+        (booking_number,user_id,account_type,service_mode,trip_id,pickup_point_id,dropoff_point_id,pickup_address_id,dropoff_address_id,
+         passenger_adult,passenger_child,passenger_infant,passenger_total,booker_name,booker_email,booker_phone,alt_phone,address,customer_notes,
+         child_safety_agreed,status,payment_method,payment_status,custom_location_fee,subtotal_amount,discount_amount,total_amount,promo_code)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_confirmation',?,?,?,?,?,?,?)`,
+      [bookingNumber, ownerId, owner.account_type, input.serviceMode, input.tripId ?? null, input.pickup?.pointId ?? null,
+        input.dropoff?.pointId ?? null, pickupAddress, dropoffAddress, input.adults, input.children, input.infants, quote.passengerTotal,
+        ...bookerColumns(input.booker), Number(input.childSafetyAgreed), method, method === 'free' ? 'paid' : 'manual',
+        money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
+      const id = String(inserted.insertId);
+      if (input.serviceMode === 'private_charter') {
+        await tx.query(`INSERT INTO shuttle_private_charter_bookings
+          (booking_id,booking_number,route_id,trip_datetime,pickup_address,dropoff_address) VALUES (?,?,?,?,?,?)`,
+        [id, bookingNumber, input.routeId, input.requestedDeparture.replace('T', ' ') + ':00', input.charterPickup, input.charterDropoff]);
+      }
+      for (const traveller of input.travellers) {
+        await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,notes,checkin_status) VALUES (?,?,?,?,'pending')",
+          [id, traveller.fullName, traveller.phone ?? null, traveller.notes ?? null]);
+      }
+      await tx.query('INSERT INTO shuttle_payments (booking_id,method,amount,status,reference) VALUES (?,?,?,?,?)',
+        [id, method, money(quote.totalCents), method === 'free' ? 'paid' : 'pending', bookingNumber]);
+      if (quote.promoCode) await this.pricing.reconcilePromo(tx, await this.pricing.promo(tx, quote.promoCode, true));
+      await this.audit(tx, id, actor.id, 'create', { serviceMode: input.serviceMode, passengerTotal: quote.passengerTotal });
+      return { id, bookingNumber, totalCents: quote.totalCents, revision: 0, status: 'pending_confirmation' };
+    }));
+  }
+
+  edit(actor: AccountProfile, id: string, input: EditBookingInput) {
+    return this.mutate(actor, id, input.revision, async (tx, booking) => {
+      await this.requireEditable(tx, booking);
+      await tx.query(`UPDATE shuttle_bookings SET booker_name=?,booker_email=?,booker_phone=?,alt_phone=?,address=?,customer_notes=?
+        WHERE id=?`, [...bookerColumns(input.booker), id]);
+      await this.audit(tx, id, actor.id, 'edit_contact', {});
+    });
+  }
+
+  reschedule(actor: AccountProfile, id: string, input: RescheduleInput) {
+    return this.mutate(actor, id, input.revision, async (tx, booking) => {
+      if (booking.service_mode !== 'shuttle' || !booking.trip_id) throw new ConflictException('Charters need a separate amendment');
+      await this.pricing.lockTrips(tx, booking.trip_id, input.tripId);
+      await this.requireEditable(tx, booking);
+      const oldTrip = await this.pricing.trip(tx, booking.trip_id);
+      const newTrip = await this.pricing.trip(tx, input.tripId, true);
+      if (oldTrip.route_id !== newTrip.route_id) throw new ConflictException('Rescheduling must stay on the same route');
+      await this.pricing.requireSeats(tx, newTrip, booking.passenger_total, booking.id);
+      let pickupAddress = booking.pickup_address_id;
+      let dropoffAddress = booking.dropoff_address_id;
+      let pickupPoint = booking.pickup_point_id;
+      let dropoffPoint = booking.dropoff_point_id;
+      if (input.pickup) {
+        if (!!pickupAddress !== !!input.pickup.address) throw new ConflictException('Pickup type must stay the same');
+        await this.pricing.stop(tx, newTrip, 'from', input.pickup);
+        pickupAddress = await this.pricing.snapshot(tx, String(booking.user_id), booking.booker_name, input.pickup.address);
+        pickupPoint = input.pickup.pointId ? Number(input.pickup.pointId) : null;
+      }
+      if (input.dropoff) {
+        if (!!dropoffAddress !== !!input.dropoff.address) throw new ConflictException('Drop-off type must stay the same');
+        await this.pricing.stop(tx, newTrip, 'to', input.dropoff);
+        dropoffAddress = await this.pricing.snapshot(tx, String(booking.user_id), booking.booker_name, input.dropoff.address);
+        dropoffPoint = input.dropoff.pointId ? Number(input.dropoff.pointId) : null;
+      }
+      if (pickupAddress) pickupPoint = null;
+      if (dropoffAddress) dropoffPoint = null;
+      if (!pickupAddress) await this.pricing.stop(tx, newTrip, 'from', { pointId: pickupPoint ? String(pickupPoint) : undefined });
+      if (!dropoffAddress) await this.pricing.stop(tx, newTrip, 'to', { pointId: dropoffPoint ? String(dropoffPoint) : undefined });
+      const reminders = String(booking.trip_id) !== input.tripId ? ',reminder_24_sent=0,reminder_1_sent=0,reminder_2_sent=0' : '';
+      await tx.query(`UPDATE shuttle_bookings SET trip_id=?,pickup_point_id=?,dropoff_point_id=?,pickup_address_id=?,
+        dropoff_address_id=?${reminders} WHERE id=?`,
+      [input.tripId,pickupPoint,dropoffPoint,pickupAddress,dropoffAddress,id]);
+      await this.audit(tx, id, actor.id, 'reschedule', { fromTripId: booking.trip_id, toTripId: input.tripId });
+    });
+  }
+
+  amendCharter(actor: AccountProfile, id: string, input: AmendCharterInput) {
+    this.requireDispatch(actor);
+    return this.mutate(actor, id, input.revision, async (tx, booking) => {
+      if (booking.service_mode !== 'private_charter') throw new ConflictException('Booking is not a charter');
+      await this.requireEditable(tx, booking);
+      this.pricing.requireCharterTime(input.requestedDeparture);
+      await tx.query('UPDATE shuttle_private_charter_bookings SET trip_datetime=?,pickup_address=?,dropoff_address=? WHERE booking_id=?',
+        [input.requestedDeparture.replace('T', ' ') + ':00', input.pickup, input.dropoff, id]);
+      await this.audit(tx, id, actor.id, 'amend_charter', { reason: input.reason, requestedDeparture: input.requestedDeparture });
+    });
+  }
+
+  status(actor: AccountProfile, id: string, input: StatusInput) {
+    this.requireDispatch(actor);
+    return this.mutate(actor, id, input.revision, async (tx, booking) => {
+      const next = input.status as BookingStatus;
+      if (next === BookingStatus.Confirmed && booking.payment_method === 'card' && booking.payment_status !== 'paid') {
+        throw new ConflictException('Card payment must be verified before confirmation');
+      }
+      if (booking.status === next) throw new ConflictException('Booking already has this status');
+      const reactivation = ['rejected','cancelled'].includes(booking.status) && next === BookingStatus.PendingConfirmation;
+      if (!reactivation) assertTransition('booking', booking.status, next);
+      await this.pricing.lockTrips(tx, booking.trip_id);
+      if ((booking.stripe_session_id || booking.stripe_payment_intent) &&
+          (reactivation || !holdsSeats(next)) && booking.payment_status !== 'paid') {
+        throw new ConflictException('Reconcile the card payment before changing this reservation');
+      }
+      if (reactivation) {
+        if (booking.payment_status === 'refunded') throw new ConflictException('Refunded bookings cannot be reactivated');
+        if (booking.trip_id) await this.pricing.requireSeats(tx, await this.pricing.trip(tx, booking.trip_id, true), booking.passenger_total, booking.id);
+        else if (booking.service_mode === 'private_charter') {
+          const [charter] = await tx.query('SELECT trip_datetime FROM shuttle_private_charter_bookings WHERE booking_id=?', [id]);
+          if (!charter || charter.trip_datetime <= localNow()) throw new ConflictException('Charter departure has passed');
+        } else throw new ConflictException('Booking has no trip to reactivate');
+      }
+      const promo = booking.promo_code && cents(booking.discount_amount) > 0
+        ? await this.pricing.promo(tx, booking.promo_code, true) : null;
+      if (reactivation && booking.promo_code && cents(booking.discount_amount) > 0) {
+        this.pricing.requirePromo(promo, booking.account_type);
+        if (promo.usage_limit !== null && await this.pricing.promoUsage(tx, promo.code) >= promo.usage_limit) {
+          throw new ConflictException('Promotion is fully used');
+        }
+      }
+      await tx.query('UPDATE shuttle_bookings SET status=?,cancellation_reason=? WHERE id=?',
+        [next, usesPromo(next) ? null : input.reason, id]);
+      if (promo) await this.pricing.reconcilePromo(tx, promo);
+      await this.audit(tx, id, actor.id, 'status', { from: booking.status, to: next, reason: input.reason });
+    });
+  }
+
+  editTraveller(actor: AccountProfile, passengerId: string, input: EditTravellerInput) {
+    return this.passengerMutation(actor, passengerId, input.revision, false, async (tx, booking) => {
+      await this.requireEditable(tx, booking);
+      await tx.query('UPDATE shuttle_booking_passengers SET full_name=?,phone=?,notes=? WHERE id=? AND booking_id=?',
+        [input.fullName, input.phone ?? null, input.notes ?? null, passengerId, booking.id]);
+      await this.audit(tx, String(booking.id), actor.id, 'edit_traveller', { passengerId });
+    });
+  }
+
+  attendance(actor: AccountProfile, passengerId: string, input: AttendanceInput) {
+    const dispatch = dispatchRoles.includes(actor.role);
+    if (!dispatch && actor.role !== 'driver') throw new ForbiddenException();
+    return this.passengerMutation(actor, passengerId, input.revision, true, async (tx, booking) => {
+      if (!booking.trip_id || booking.status !== 'confirmed') throw new ConflictException('Booking is not on a confirmed shuttle manifest');
+      const [trip] = await tx.query('SELECT driver_id FROM shuttle_trips WHERE id=? FOR UPDATE', [booking.trip_id]);
+      if (!dispatch && String(trip?.driver_id) !== actor.id) throw new NotFoundException('Passenger not found');
+      const [passenger] = await tx.query('SELECT checkin_status FROM shuttle_booking_passengers WHERE id=? AND booking_id=? FOR UPDATE', [passengerId, booking.id]);
+      if (!passenger) throw new NotFoundException('Passenger not found');
+      if (passenger.checkin_status === input.status) throw new ConflictException('Passenger already has this attendance status');
+      const regular = passenger.checkin_status === 'pending' && ['checked_in', 'no_show'].includes(input.status);
+      if (!regular && (!dispatch || !input.reason)) throw new ForbiddenException('Attendance corrections require dispatch and a reason');
+      await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status=?,checked_by_driver_id=?,
+        checked_at=IF(?='pending',NULL,UTC_TIMESTAMP()) WHERE id=? AND booking_id=?`,
+      [input.status, dispatch || input.status === 'pending' ? null : actor.id, input.status, passengerId, booking.id]);
+      await this.audit(tx, String(booking.id), actor.id, 'attendance', { passengerId, from: passenger.checkin_status, to: input.status, reason: input.reason });
+    });
+  }
+
+  private async passengerMutation(
+    actor: AccountProfile, id: string, revision: number, driverAllowed: boolean,
+    work: (tx: EntityManager, booking: Booking) => Promise<void>,
+  ) {
+    this.requireWrites();
+    if (!bookingId.test(id)) throw new NotFoundException('Passenger not found');
+    const [row] = await this.db.query('SELECT booking_id FROM shuttle_booking_passengers WHERE id=?', [id]);
+    if (!row) throw new NotFoundException('Passenger not found');
+    return this.mutate(actor, String(row.booking_id), revision, work, driverAllowed);
+  }
+
+  private mutate(actor: AccountProfile, id: string, revision: number, work: (tx: EntityManager, booking: Booking) => Promise<void>, driverAllowed = false) {
+    this.requireWrites();
+    if (!bookingId.test(id)) throw new NotFoundException('Booking not found');
+    return this.db.transaction('READ COMMITTED', async tx => {
+      const [booking]: Booking[] = await tx.query(`SELECT id,user_id,account_type,service_mode,trip_id,passenger_total,status,
+        payment_status,payment_method,stripe_session_id,stripe_payment_intent,pickup_address_id,dropoff_address_id,
+        pickup_point_id,dropoff_point_id,booker_name,promo_code,discount_amount,hyper_core_revision
+        FROM shuttle_bookings WHERE id=? FOR UPDATE`, [id]);
+      if (!booking) throw new NotFoundException('Booking not found');
+      const staff = dispatchRoles.includes(actor.role);
+      const owns = ['customer','hotel','corporate'].includes(actor.role) && String(booking.user_id) === actor.id;
+      if (!staff && !owns) {
+        if (!(driverAllowed && actor.role === 'driver' && booking.trip_id)) throw new NotFoundException('Booking not found');
+        const [trip] = await tx.query('SELECT driver_id FROM shuttle_trips WHERE id=? FOR UPDATE', [booking.trip_id]);
+        if (String(trip?.driver_id) !== actor.id) throw new NotFoundException('Booking not found');
+      }
+      if (booking.hyper_core_revision !== revision) throw new ConflictException('Booking changed. Reload it before editing');
+      await work(tx, booking);
+      await tx.query('UPDATE shuttle_bookings SET hyper_core_revision=hyper_core_revision+1 WHERE id=?', [id]);
+      return { id, revision: revision + 1 };
+    });
+  }
+
+  private async requireEditable(tx: EntityManager, booking: Booking) {
+    if (!holdsSeats(booking.status)) throw new ConflictException('Booking can no longer be edited');
+    if (booking.trip_id) {
+      const trip = await this.pricing.trip(tx, booking.trip_id);
+      if (!trip.departure_time || ['departed','completed','cancelled'].includes(trip.status) ||
+          `${trip.trip_date} ${trip.departure_time}` <= localNow()) throw new ConflictException('Trip can no longer be edited');
+    } else if (booking.service_mode === 'private_charter') {
+      const [charter] = await tx.query('SELECT trip_datetime FROM shuttle_private_charter_bookings WHERE booking_id=?', [booking.id]);
+      if (!charter || charter.trip_datetime <= localNow()) throw new ConflictException('Charter can no longer be edited');
+    } else throw new ConflictException('Booking has no editable trip');
+  }
+
+  private requireDispatch(actor: AccountProfile) {
+    if (!dispatchRoles.includes(actor.role)) throw new ForbiddenException();
+  }
+
+  private async audit(tx: EntityManager, bookingId: string, actorId: string, action: string, details: object) {
+    await tx.query('INSERT INTO hyper_core_booking_audit (booking_id,actor_id,action,details) VALUES (?,?,?,?)',
+      [bookingId, actorId, action, JSON.stringify(details)]);
+  }
+}

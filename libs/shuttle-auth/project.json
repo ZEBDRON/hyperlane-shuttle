@@ -1,0 +1,6 @@
+{
+  "name": "shuttle-auth",
+  "projectType": "library",
+  "sourceRoot": "libs/shuttle-auth/src",
+  "tags": ["type:browser"]
+}
