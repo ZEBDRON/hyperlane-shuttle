@@ -98,7 +98,9 @@ The three apps call `http://localhost:3000/api/v1` directly. Open them using `lo
 | `health/ready` fails | Check MariaDB and the runtime database settings. |
 | Sign-in fails with `ER_NO_SUCH_TABLE` in the logs | Run the default migration in step 3. Readiness checks connectivity, so it can pass before the session tables exist. |
 
-For deployment, set the `hyper-core-api-origin` meta tag in each app's HTML to the API's HTTPS origin and list the frontend origins in `CORS_ORIGINS`. The default `SameSite=Lax` cookie expects the frontend and API to share a site.
+For deployment, set the API's HTTPS URL in each app's [Angular environment file](../../README.md#angular-environments) before building and list the frontend origins in `CORS_ORIGINS`. The default `SameSite=Lax` cookie expects the frontend and API to share a site.
+
+For a file-based staging deployment, copy [`.env.staging.example`](.env.staging.example) to `.env.staging` and fill in the staging database credentials and session secret. With environment-only deployment, set the same values on the host and use `ENV_FILE_ENABLED=false`. Enable Stripe Checkout only after setting the staging Stripe test credentials and webhook secret.
 
 ## Other commands
 

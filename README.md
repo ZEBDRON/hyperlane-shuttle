@@ -24,6 +24,26 @@ These targets are either [inferred automatically](https://nx.dev/concepts/inferr
 
 [More about running tasks in the docs &raquo;](https://nx.dev/features/run-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
 
+## Angular environments
+
+Booking, admin, and driver each have build-time configuration in `apps/<app>/src/environments/`. The values are public and are bundled with the app.
+
+| Nx configuration | File | HyperCore API base URL |
+| --- | --- | --- |
+| `development` | `environment.ts` | `http://localhost:3000/api/v1` |
+| `staging` | `environment.staging.ts` | `https://api.staging.hyperlane.ca/api/v1` |
+| `production` | `environment.production.ts` | `https://api.hyperlane.ca/api/v1` (proposed deployment URL) |
+
+Staging uses [staging.hyperlane.ca](https://staging.hyperlane.ca) for booking, [admin.staging.hyperlane.ca](https://admin.staging.hyperlane.ca) for admin, and [driver.staging.hyperlane.ca](https://driver.staging.hyperlane.ca) for driver. The [HyperCore staging template](apps/hyper-core/.env.staging.example) sets the API origin, the frontend CORS allowlist, and the Stripe return URLs. Confirm the proposed production URL before deploying production.
+
+```sh
+npx nx serve booking --configuration=development
+npx nx run-many --target=build --projects=booking,admin,driver --configuration=staging
+npx nx run-many --target=build --projects=booking,admin,driver --configuration=production
+```
+
+`serve` defaults to development, and `build` defaults to production. The local ports are 4200 for booking, 4201 for admin, and 4202 for driver.
+
 ## Add new projects
 
 While you could add new projects to your workspace manually, you might want to leverage [Nx plugins](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) and their [code generation](https://nx.dev/features/generate-code?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) feature.

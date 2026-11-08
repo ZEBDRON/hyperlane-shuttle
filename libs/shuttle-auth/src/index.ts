@@ -1,23 +1,11 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, DOCUMENT, Injectable, InjectionToken, OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, Injectable, InjectionToken, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import type { AccountProfile, AuthSession, Page, UserRole } from '@hyperlane-shuttle/api-contracts';
 
-export const HYPER_CORE_API_BASE = new InjectionToken<string>('HyperCore API base URL', {
-  providedIn: 'root',
-  factory: () => {
-    const document = inject(DOCUMENT);
-    const configured = document.querySelector<HTMLMetaElement>('meta[name="hyper-core-api-origin"]')?.content;
-    const url = new URL(configured ?? 'http://localhost:3000');
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-        url.pathname !== '/' || url.search || url.hash) {
-      throw new Error('hyper-core-api-origin must be an HTTP(S) origin');
-    }
-    return url.origin + '/api/v1';
-  },
-});
+export const HYPER_CORE_API_BASE = new InjectionToken<string>('HyperCore API base URL');
 
 interface BookingSummary {
   id: string;

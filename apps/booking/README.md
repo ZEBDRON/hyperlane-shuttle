@@ -48,4 +48,4 @@ You can browse the catalog as a guest. Sign in or create an account to get a quo
 npx nx build booking
 ```
 
-The build writes static assets to `dist/apps/booking/browser`. Serve that directory with a fallback to `index.html` for Angular routes. Set the `hyper-core-api-origin` meta tag in the served HTML to the HyperCore HTTPS origin, add the booking site origin to `CORS_ORIGINS`, and set `BOOKING_APP_URL` to the deployed booking page for Stripe returns.
+The build writes static assets to `dist/apps/booking/browser`. Serve that directory with a fallback to `index.html` for Angular routes. Set the HyperCore API URL in the matching [Angular environment file](../../README.md#angular-environments) before building. Add the booking site origin to `CORS_ORIGINS` and set `BOOKING_APP_URL` to the deployed booking page for Stripe returns.

@@ -31,6 +31,33 @@
       },
       "configurations": {
         "production": {
+          "fileReplacements": [
+            {
+              "replace": "apps/admin/src/environments/environment.ts",
+              "with": "apps/admin/src/environments/environment.production.ts"
+            }
+          ],
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "500kb",
+              "maximumError": "1mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all"
+        },
+        "staging": {
+          "fileReplacements": [
+            {
+              "replace": "apps/admin/src/environments/environment.ts",
+              "with": "apps/admin/src/environments/environment.staging.ts"
+            }
+          ],
           "budgets": [
             {
               "type": "initial",
@@ -63,6 +90,9 @@
       "configurations": {
         "production": {
           "buildTarget": "admin:build:production"
+        },
+        "staging": {
+          "buildTarget": "admin:build:staging"
         },
         "development": {
           "buildTarget": "admin:build:development"

@@ -51,6 +51,7 @@ Thumbs.db
 **/.env
 **/.env.*
 !**/.env.example
+!/apps/hyper-core/.env.staging.example
 
 # Private migration evidence and database backups
 sldc/phase-0/evidence/
