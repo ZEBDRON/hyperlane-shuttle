@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { DataSource, EntitySchemaColumnOptions, QueryRunner } from 'typeorm';
 import { configuration } from '../configuration/configuration';
-import { bookingEntities, catalogEntities, legacyEntities } from './legacy-entities';
+import { bookingEntities, catalogEntities, legacyEntities } from './baseline-entities';
 
 type Column = {
   COLUMN_NAME: string;

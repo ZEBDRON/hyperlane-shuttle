@@ -1,5 +1,6 @@
+// Historical mappings for the schema baseline. Runtime entities live in the feature modules.
 import { EntitySchema, EntitySchemaColumnOptions, EntitySchemaOptions } from 'typeorm';
-import { routeProjection } from './catalog.migration';
+import { routeProjection } from '../../modules/catalog/route-projection';
 
 type Columns = Record<string, EntitySchemaColumnOptions>;
 type Row<C extends Columns> = {

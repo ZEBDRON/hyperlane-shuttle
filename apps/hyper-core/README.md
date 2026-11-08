@@ -4,6 +4,8 @@ HyperCore (`apps/hyper-core`, Nx project `hyper-core`) is the NestJS backend for
 
 The app is a modular monolith backed by MySQL/MariaDB. Controllers handle HTTP, services own business rules, and repositories handle SQL. Add feature modules when their behavior is implemented.
 
+The 15 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). The schema audit uses separate historical mappings in [baseline-entities.ts](src/app/shared/database/baseline-entities.ts). Apply database structure changes through migrations and update any affected raw SQL alongside the entity.
+
 ## What works today
 
 The current code provides the backend foundation:
@@ -128,7 +130,7 @@ Staging and production use `NODE_ENV=production`. Use separate credentials, HTTP
 
 Local verification used Node 26.7.0, Nx 24.0.3, NestJS 11.2.8, TypeScript 6.0.3 and disposable MariaDB 11.8.8. Type checking, lint, the production build, repeated infrastructure migration, compiled API startup, session/CSRF/CORS checks, protected Swagger routes and worker failure/lease handling passed. The Nx development serve target could not open its readiness socket in the sandbox. Use the compiled development start command above if your environment has the same restriction.
 
-Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification. The 15 legacy entities are mapped. The Phase 3 runbook covers the opt-in catalog schema migration. Deployed schema baselining, provider integrations and production readiness remain open.
+Use the [Phase 10 runbook](../../sldc/phase-10/README.md) for the standalone release, Hostinger configuration, staging acceptance, cutover and rollback. Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification. The 15 legacy entities are mapped. The Phase 3 runbook covers the opt-in catalog schema migration. Deployed schema baselining, provider integrations and production readiness remain open.
 
 See the [migration checklist](../../sldc/tasks.md) and [Phase 0 inventory and backup/restore runbook](../../sldc/phase-0/README.md) for migration scope and outstanding deployment evidence. The [Phase 2 runbook](../../sldc/phase-2/README.md) covers the read-only schema baseline. The [Phase 3 runbook](../../sldc/phase-3/README.md) covers catalog endpoints, the additive migration and PHP compatibility rollout.
 

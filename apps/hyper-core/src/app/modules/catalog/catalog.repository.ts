@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { routeProjection } from '../../shared/database/catalog.migration';
+import { routeProjection } from './route-projection';
 import { CatalogQuery } from './catalog.dto';
 
 export enum CatalogResource {

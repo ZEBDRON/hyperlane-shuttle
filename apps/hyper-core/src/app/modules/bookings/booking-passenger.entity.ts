@@ -1,0 +1,30 @@
+import { tableSchema } from '../../shared/database/table-schema';
+
+export const bookingPassengerEntity = tableSchema('shuttle_booking_passengers', {
+  id: { type: 'int', primary: true, generated: 'increment' },
+  booking_id: { type: 'int' },
+  full_name: { type: 'varchar', length: 255 },
+  phone: { type: 'varchar', length: 50, nullable: true },
+  notes: { type: 'text', nullable: true },
+  checkin_status: { type: 'enum', enum: ['pending','checked_in','no_show','cancelled'] },
+  checked_by_driver_id: { type: 'int', nullable: true },
+  checked_at: { type: 'datetime', nullable: true },
+  created_at: { type: 'timestamp', nullable: true },
+}, {
+  indices: [
+    { name: 'fk_shuttle_passengers_booking', columns: ['booking_id'] },
+    { name: 'fk_shuttle_passengers_driver', columns: ['checked_by_driver_id'] },
+  ],
+  foreignKeys: [
+    {
+      name: 'fk_shuttle_passengers_booking', target: 'shuttle_bookings',
+      columnNames: ['booking_id'], referencedColumnNames: ['id'],
+      onDelete: 'CASCADE', onUpdate: 'RESTRICT',
+    },
+    {
+      name: 'fk_shuttle_passengers_driver', target: 'shuttle_users',
+      columnNames: ['checked_by_driver_id'], referencedColumnNames: ['id'],
+      onDelete: 'SET NULL', onUpdate: 'RESTRICT',
+    },
+  ],
+});

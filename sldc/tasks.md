@@ -310,9 +310,12 @@ See the [Phase 9 runbook](phase-9/README.md) for observed plans, integrity chang
 
 ## Phase 10 — Cutover, retirement and documentation
 
+See the [Phase 10 runbook](phase-10/README.md) for the release commands, staging acceptance checks, writer handoff and rollback procedure.
+
 - [ ] Deploy `hyper-core` as a running NestJS Node application on Hostinger, independently from Angular static builds. Package the verified compiled entry point, runtime dependencies and assets; use a production Node start command rather than `nx serve`.
 - [ ] Verify Nx monorepo build root, app-specific output/start commands, runtime dependencies/assets, `PORT`, HTTPS, health/readiness checks and persistent storage.
-- [ ] Connect booking/admin/driver clients to the documented REST contract; adapt old PHP API routes only where actual consumers require compatibility.
+- [x] Connect booking/admin/driver client code to the HyperCore REST contract.
+- [ ] Verify all deployed clients against staging and adapt old PHP API routes only where actual consumers require compatibility.
 - [ ] Manually review authorized/unauthorized access, public/kiosk/charter booking, competing last-seat requests, edit conflicts, payments, receipts, dispatch, manifests and reminders using staging/sandbox recipients.
 - [ ] Assign one authoritative writer per workflow. Cut over legacy public/kiosk creation together unless PHP and Node share the same reservation/locking protocol; do not dual-write bookings/payments.
 - [ ] Drain/reconcile pending PHP-created Stripe sessions and transfer webhook/job ownership before disabling old handlers.

@@ -1,17 +1,10 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
+import { routeProjection } from '../../modules/catalog/route-projection';
 
 export const standardStopOwner = `(
   (point_type='airport' AND airport_id IS NOT NULL AND city_id IS NULL) OR
   (point_type='city' AND city_id IS NOT NULL AND airport_id IS NULL)
 )`;
-
-const airportToCity = "from_type='airport' AND to_type='city'";
-const cityToAirport = "from_type='city' AND to_type='airport'";
-export const routeProjection = {
-  airport_id: `CASE WHEN ${airportToCity} THEN from_id WHEN ${cityToAirport} THEN to_id END`,
-  city_id: `CASE WHEN ${airportToCity} THEN to_id WHEN ${cityToAirport} THEN from_id END`,
-  direction: `CASE WHEN ${airportToCity} THEN 'airport_to_city' WHEN ${cityToAirport} THEN 'city_to_airport' END`,
-};
 
 export class Catalog1794000001000 implements MigrationInterface {
   async up(runner: QueryRunner) {
