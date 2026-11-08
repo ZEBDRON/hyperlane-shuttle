@@ -1,4 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { enqueue } from '../../shared/database/commands';
 import { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { DataSource, EntityManager } from 'typeorm';
 import { BookingsService } from '../bookings/bookings.service';
@@ -23,7 +25,7 @@ const selectAttempt = `SELECT a.*,p.amount,p.status AS attempt_status,b.booking_
 
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly db: DataSource, private readonly stripe: Stripe, private readonly pricing: BookingPricing, private readonly bookings: BookingsService) {}
+  constructor(private readonly db: DataSource, private readonly stripe: Stripe, private readonly pricing: BookingPricing, private readonly bookings: BookingsService, private readonly config: ConfigService) {}
 
   async publicCheckout(actor: AccountProfile, id: string, start: boolean) {
     if (!bookingId.test(id) || (!staff.includes(actor.role) && !['customer','hotel','corporate'].includes(actor.role))) {
@@ -84,6 +86,17 @@ export class PaymentsService {
       await tx.query('UPDATE hyper_core_card_attempts SET creation_started=1 WHERE payment_id=?', [attempt.payment_id]);
       return true;
     });
+  }
+
+  async reconcileAttempt(paymentId: string) {
+    const [attempt]: Attempt[] = await this.db.query(selectAttempt + ' WHERE a.payment_id=?', [paymentId]);
+    if (!attempt || attempt.attempt_status !== 'pending') return;
+    if (!attempt.session_id) {
+      await this.prepare(attempt, false);
+      return;
+    }
+    const session = await this.stripe.retrieve(attempt.session_id);
+    await this.apply(attempt.token, session);
   }
 
   async manual(actorId: string, id: string, paymentId: string) {
@@ -178,6 +191,9 @@ export class PaymentsService {
       await tx.query(`UPDATE shuttle_bookings SET payment_status='paid',stripe_session_id=?,stripe_payment_intent=?,
         status=IF(status='pending_payment','pending_confirmation',status),hyper_core_revision=hyper_core_revision+1 WHERE id=?`,
       [session.id, session.payment_intent, a.booking_id]);
+      if (a.booking_status === 'pending_payment' && this.config.get<boolean>('notifications.enabled')) {
+        await enqueue(tx, 'booking-notice', `booking-paid:${a.payment_id}`, { bookingId: String(a.booking_id), status: 'pending_confirmation' });
+      }
     }
     await this.audit(tx, a, differentPayment || ['cancelled','rejected'].includes(a.booking_status)
       ? 'stripe_reconcile_required' : 'stripe_paid');

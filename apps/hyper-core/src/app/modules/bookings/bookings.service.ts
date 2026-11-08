@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { AccountProfile, BookingStatus } from '@hyperlane-shuttle/api-contracts';
-import { idempotent } from '../../shared/database/commands';
+import { enqueue, idempotent } from '../../shared/database/commands';
 import { assertTransition } from '../../shared/database/transitions';
 import {
   AmendCharterInput, AttendanceInput, BookerInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
@@ -129,6 +129,9 @@ export class BookingsService {
       await tx.query(`INSERT INTO hyper_core_card_attempts (payment_id,booking_id,token,channel,expires_at)
         VALUES (?,?,?,?,?)`, [payment.insertId, id, randomBytes(24).toString('hex'), channel, Math.floor(Date.now() / 1000) + 3600]);
     }
+    if (method !== 'card' && this.config.get<boolean>('notifications.enabled')) {
+      await enqueue(tx, 'booking-notice', `booking-created:${id}`, { bookingId: id, status });
+    }
     await this.audit(tx, id, actorId, 'create', { serviceMode: input.serviceMode, passengerTotal: quote.passengerTotal, channel });
     return { id, bookingNumber, totalCents: quote.totalCents, revision: 0, status, paymentMethod: method };
   }
@@ -228,6 +231,9 @@ export class BookingsService {
       await tx.query('UPDATE shuttle_bookings SET status=?,cancellation_reason=? WHERE id=?',
         [next, usesPromo(next) ? null : input.reason, id]);
       if (promo) await this.pricing.reconcilePromo(tx, promo);
+      if (this.config.get<boolean>('notifications.enabled')) {
+        await enqueue(tx, 'booking-notice', `booking-status:${id}:${input.revision + 1}`, { bookingId: id, status: next });
+      }
       await this.audit(tx, id, actor.id, 'status', { from: booking.status, to: next, reason: input.reason });
     });
   }

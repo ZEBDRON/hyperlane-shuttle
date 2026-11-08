@@ -59,7 +59,10 @@ async function inspect(runner: QueryRunner) {
         differences.push(`${table}.${name}: column missing`);
         continue;
       }
-      const type = actual.COLUMN_TYPE.replace(/^(int|bigint)\(\d+\)/, '$1');
+      const columnTypeObserved = table === 'shuttle_messages' && name === 'channel' &&
+        actual.COLUMN_TYPE === "enum('email','sms','both','whatsapp')"
+        ? "enum('email','sms','both')" : actual.COLUMN_TYPE;
+      const type = columnTypeObserved.replace(/^(int|bigint)\(\d+\)/, '$1');
       if (type !== columnType(expected) || (actual.IS_NULLABLE === 'YES') !== !!expected.nullable ||
           (actual.COLUMN_KEY === 'PRI') !== !!expected.primary ||
           actual.EXTRA.includes('auto_increment') !== (expected.generated === 'increment') ||

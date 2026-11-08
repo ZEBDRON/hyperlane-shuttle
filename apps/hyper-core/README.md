@@ -12,9 +12,9 @@ The current code provides the backend foundation:
 - Health endpoints under `/api/v1`, request IDs and sanitized JSON errors.
 - Persistent session configuration, CSRF tokens and exact-origin CORS.
 - Separate migration and outbox worker entry points.
-- A notification provider that enforces sandbox recipients; delivery transports are still pending.
+- A notification provider with SMTP, Twilio and WhatsApp transports and a sandbox recipient allowlist.
 
-HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the migration and writer cutover gates. Reminder generation remains a later phase.
+HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the migration and writer cutover gates. The worker supports dispatch notices, reminders and payment reconciliation.
 
 ## Run HyperCore on your Mac
 
@@ -116,7 +116,7 @@ Run these from `/Users/sebinalbert/repos/hyperlane-shuttle` after `cd` into that
 | Start compiled production API | `npm run hyper-core:start` |
 | Run development worker | `node apps/hyper-core/scripts/run.cjs worker development` |
 
-The worker exits when `WORKER_ENABLED=false`. Notification transports are not implemented, so keep it disabled during initial setup. Enabling it does not enable booking reminders.
+The worker exits when `WORKER_ENABLED=false`. Keep it disabled during initial setup. Enable individual background workflows and configure providers using the [Phase 8 runbook](../../sldc/phase-8/README.md).
 
 ## Environment selection and deployment
 

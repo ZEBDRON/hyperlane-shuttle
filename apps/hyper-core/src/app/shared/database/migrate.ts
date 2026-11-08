@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { DataSource, MigrationExecutor } from 'typeorm';
 import { configuration } from '../configuration/configuration';
+import { Messages1794000006000 } from './messages.migration';
 import { Payments1794000005000 } from './payments.migration';
 import { Bookings1794000003000, CharterPrimary1794000004000 } from './bookings.migration';
 import { Auth1794000002000 } from './auth.migration';
@@ -27,6 +28,7 @@ async function migrate() {
       ...(process.env.HYPER_CORE_BOOKINGS_MIGRATION === 'true' ? [Bookings1794000003000] : []),
       ...(process.env.HYPER_CORE_PAYMENTS_MIGRATION === 'true' ? [Payments1794000005000] : []),
       ...(process.env.HYPER_CORE_CHARTER_PRIMARY_MIGRATION === 'true' ? [CharterPrimary1794000004000] : []),
+      ...(process.env.HYPER_CORE_MESSAGES_MIGRATION === 'true' ? [Messages1794000006000] : []),
     ],
   });
   await db.initialize();

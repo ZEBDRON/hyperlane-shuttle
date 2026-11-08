@@ -11,5 +11,6 @@ import { Stripe } from './stripe';
   imports: [AuthModule, BookingsModule],
   controllers: [CheckoutController, StripeWebhookController, KioskController, ReceiptsController],
   providers: [PaymentsService, Stripe],
+  exports: [PaymentsService],
 })
 export class PaymentsModule {}

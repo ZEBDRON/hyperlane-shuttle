@@ -58,8 +58,16 @@ export function configuration(role: 'runtime' | 'migration' = 'runtime') {
   const sandbox = boolean('NOTIFICATION_SANDBOX_MODE', true);
   if (appEnv !== 'production' && !sandbox) throw new Error('Sandbox notifications required outside production');
   const tls = boolean('DB_TLS_ENABLED');
-  if (boolean('REMINDERS_ENABLED')) throw new Error('Reminder scheduling is unavailable until Phase 8 cutover');
-  if (boolean('WHATSAPP_ENABLED')) throw new Error('WhatsApp transport is unavailable until Phase 8');
+  const reminderShort = integer('REMINDER_SHORT_INTERVAL_MINUTES', 120, 60, 120);
+  if (![60, 120].includes(reminderShort)) throw new Error('REMINDER_SHORT_INTERVAL_MINUTES must be 60 or 120');
+  const whatsapp = boolean('WHATSAPP_ENABLED') ? {
+    version: required('WHATSAPP_GRAPH_VERSION'), numberId: required('WHATSAPP_PHONE_NUMBER_ID'),
+    token: required('WHATSAPP_ACCESS_TOKEN'), template: required('WHATSAPP_TEMPLATE_NAME'),
+    language: env.WHATSAPP_TEMPLATE_LANGUAGE || 'en_US',
+  } : null;
+  if (whatsapp && (!/^v\d+\.\d+$/.test(whatsapp.version) || !/^\d+$/.test(whatsapp.numberId))) {
+    throw new Error('Invalid WhatsApp endpoint configuration');
+  }
   if (env.SMTP_ENCRYPTION && !['none', 'starttls', 'tls'].includes(env.SMTP_ENCRYPTION)) throw new Error('Invalid SMTP_ENCRYPTION');
 
   if (appEnv !== 'production' && env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) throw new Error('Live Stripe credentials prohibited outside production');
@@ -103,7 +111,9 @@ export function configuration(role: 'runtime' | 'migration' = 'runtime') {
         sender: env.TWILIO_FROM_NUMBER, service: env.TWILIO_MESSAGING_SERVICE_SID,
       },
     },
-    notifications: { sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
+    reminders: { enabled: boolean('REMINDERS_ENABLED'), short: reminderShort },
+    paymentReconciliationEnabled: boolean('PAYMENT_RECONCILIATION_ENABLED'),
+    notifications: { enabled: boolean('NOTIFICATIONS_ENABLED'), whatsapp, sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
   };
 }
 export type Configuration = ReturnType<typeof configuration>;

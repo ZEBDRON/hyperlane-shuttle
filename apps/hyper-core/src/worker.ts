@@ -5,7 +5,9 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { AppModule } from './app/app.module';
 import { Configuration } from './app/shared/configuration/configuration';
-import { Notification, NotificationProvider } from './app/modules/notifications/delivery';
+import { BackgroundWork } from './app/modules/notifications/background-work';
+import { PaymentsService } from './app/modules/payments/payments.service';
+import { NotificationProvider } from './app/modules/notifications/delivery';
 import { errorFields, FileLogger } from './app/shared/logging/file-logger';
 
 const logger = FileLogger.fromEnvironment('worker');
@@ -20,10 +22,21 @@ async function worker() {
   }
   logger.event('info', 'worker_started');
   const db = app.get(DataSource), provider = app.get(NotificationProvider), owner = randomUUID();
+  const settings = app.get(ConfigService);
+  const reminders = settings.getOrThrow<Configuration['reminders']>('reminders');
+  const paymentEnabled = settings.get<boolean>('paymentReconciliationEnabled') === true;
+  const notificationsEnabled = settings.get<boolean>('notifications.enabled') === true;
+  const work = new BackgroundWork(db, provider, app.get(PaymentsService), reminders, paymentEnabled);
+  let nextSchedule = 0;
   let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { stopping = true; });
   try {
     while (!stopping) {
+      if (Date.now() >= nextSchedule) {
+        nextSchedule = Date.now() + 30000;
+        try { await work.schedule(); }
+        catch (error) { logger.event('error', 'outbox_schedule_failed', errorFields(error)); }
+      }
       const row = await db.transaction(async tx => {
         await tx.query(
           `UPDATE hyper_core_outbox SET failed_at=UTC_TIMESTAMP(3),lease_owner=NULL,lease_until=NULL
@@ -31,7 +44,12 @@ async function worker() {
              AND (lease_until IS NULL OR lease_until<UTC_TIMESTAMP(3))`,
           [config.maxAttempts],
         );
-        const [job] = await tx.query('SELECT * FROM hyper_core_outbox WHERE completed_at IS NULL AND failed_at IS NULL AND available_at<=UTC_TIMESTAMP(3) AND (lease_until IS NULL OR lease_until<UTC_TIMESTAMP(3)) ORDER BY id LIMIT 1 FOR UPDATE');
+        const [job] = await tx.query(`SELECT id,topic,payload,dedupe_key,attempts FROM hyper_core_outbox
+          WHERE completed_at IS NULL AND failed_at IS NULL AND available_at<=UTC_TIMESTAMP(3)
+            AND (lease_until IS NULL OR lease_until<UTC_TIMESTAMP(3))
+            AND (? OR topic NOT IN ('notification','booking-notice')) AND (? OR topic<>'reminder')
+            AND (? OR topic<>'payment-reconcile') ORDER BY id LIMIT 1 FOR UPDATE`,
+        [notificationsEnabled,reminders.enabled,paymentEnabled]);
         if (!job) return undefined;
         await tx.query('UPDATE hyper_core_outbox SET lease_owner=?,lease_until=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),attempts=attempts+1 WHERE id=?', [owner, config.leaseSeconds, job.id]);
         return job;
@@ -44,8 +62,7 @@ async function worker() {
         });
       }, Math.floor(config.leaseSeconds * 1000 / 3));
       try {
-        if (row.topic !== 'notification') throw new Error('Unknown outbox topic');
-        await provider.send((typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload) as Notification, row.dedupe_key);
+        await work.run(row.topic, typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload, row.dedupe_key);
         await db.query('UPDATE hyper_core_outbox SET completed_at=UTC_TIMESTAMP(3),lease_until=NULL WHERE id=? AND lease_owner=?', [row.id, owner]);
       } catch (error) {
         await db.query('UPDATE hyper_core_outbox SET failed_at=IF(attempts>=?,UTC_TIMESTAMP(3),NULL),available_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),lease_until=NULL,lease_owner=NULL WHERE id=? AND lease_owner=?', [config.maxAttempts, Math.min(3600, 2 ** Math.min(row.attempts + 1, 12)), row.id, owner]);

@@ -281,14 +281,16 @@ See the [Phase 7 runbook](phase-7/README.md). Local verification used simulated 
 
 ## Phase 8 — Messages, reminders and background work
 
-- [ ] Port dispatch message targeting/history and email/SMS/WhatsApp adapters; retain `shuttle_messages` for existing group-send history.
-- [ ] Review `messages.booking_id` and address `is_default` against all consumers and actual data; retire only confirmed-unused fields after the compatibility window.
-- [ ] Run essential delivery/reconciliation work through a transactional outbox and independently invoked worker/CLI. Persist business changes and outbox records in one transaction; do not send providers inline as a substitute for durable work.
-- [ ] Add only infrastructure storage justified by durable sessions, webhook processing, idempotency and reliable delivery; do not create a generic table per event type.
+See the [Phase 8 runbook](phase-8/README.md). Local verification used mocked providers and disposable MariaDB. Provider and scheduler cutover checks remain open.
+
+- [x] Port dispatch message targeting/history and email/SMS/WhatsApp adapters; retain `shuttle_messages` for existing group-send history.
+- [ ] Repeat the local field review against deployed data after the compatibility window. Retain both fields for now.
+- [x] Run essential delivery/reconciliation work through a transactional outbox and independently invoked worker/CLI. Persist business changes and outbox records in one transaction; do not send providers inline as a substitute for durable work.
+- [x] Add only infrastructure storage justified by durable sessions, webhook processing, idempotency and reliable delivery; do not create a generic table per event type.
 - [ ] Consolidate reminder execution to 24h plus the selected 1h/2h interval, preserve already-sent history and recompute schedules after rescheduling.
-- [ ] Add job leases, bounded retries, recovery after restart, cancellation checks and missed-run handling. Disable PHP jobs when Node assumes ownership.
-- [ ] Schedule hold expiry/provider reconciliation separately from GET availability side effects; never expire an unsettled payment blindly.
-- [ ] Treat delivery as retryable with deduplication; do not claim exactly-once email/SMS delivery.
+- [ ] Disable the PHP jobs at cutover and verify one scheduler owner. Leases, bounded retries, restart recovery, cancellation checks and missed-run handling are implemented.
+- [x] Schedule hold expiry/provider reconciliation separately from GET availability side effects; never expire an unsettled payment blindly.
+- [x] Treat delivery as retryable with deduplication; do not claim exactly-once email/SMS delivery.
 
 **Exit:** restart-safe reminders/payments cleanup and no duplicate PHP/Node job ownership.
 
