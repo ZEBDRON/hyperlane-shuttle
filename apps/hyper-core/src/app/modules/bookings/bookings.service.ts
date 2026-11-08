@@ -1,3 +1,4 @@
+import { writeTransaction } from '../../shared/database/transaction-retry';
 import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
@@ -60,7 +61,7 @@ export class BookingsService {
       throw new ForbiddenException('Manual payment is unavailable');
     }
     const ownerId = input.ownerId ?? actor.id;
-    return this.db.transaction('READ COMMITTED', tx => idempotent(tx, actor.id + ':booking-create', key ?? '',
+    return writeTransaction(this.db, tx => idempotent(tx, actor.id + ':booking-create', key ?? '',
       JSON.stringify(canonical(input)), () => this.reserve(tx, ownerId, actor.id, input, 'public')));
   }
 
@@ -71,7 +72,7 @@ export class BookingsService {
     if (input.paymentMethod === 'manual' && !this.config.get<boolean>('publicManualPaymentEnabled')) {
       throw new ForbiddenException('Manual payment is unavailable');
     }
-    return this.db.transaction('READ COMMITTED', async tx => {
+    return writeTransaction(this.db, async tx => {
       await tx.query(`INSERT INTO hyper_core_kiosk_checkout (session_hash,expires_at)
         VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 2 HOUR) ON DUPLICATE KEY UPDATE session_hash=session_hash`, [sessionHash]);
       return idempotent(tx, sessionHash.toString('hex') + ':kiosk-booking', key ?? '', JSON.stringify(canonical(input)), async () => {
@@ -280,7 +281,7 @@ export class BookingsService {
   private mutate(actor: AccountProfile, id: string, revision: number, work: (tx: EntityManager, booking: Booking) => Promise<void>, driverAllowed = false) {
     this.requireWrites();
     if (!bookingId.test(id)) throw new NotFoundException('Booking not found');
-    return this.db.transaction('READ COMMITTED', async tx => {
+    return writeTransaction(this.db, async tx => {
       const [booking]: Booking[] = await tx.query(`SELECT id,user_id,account_type,service_mode,trip_id,passenger_total,status,
         payment_status,payment_method,stripe_session_id,stripe_payment_intent,pickup_address_id,dropoff_address_id,
         pickup_point_id,dropoff_point_id,booker_name,promo_code,discount_amount,hyper_core_revision

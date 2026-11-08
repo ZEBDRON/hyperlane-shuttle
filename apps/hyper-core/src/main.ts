@@ -48,7 +48,7 @@ async function bootstrap() {
   const Store = mysqlSession(session);
   const sessionPool = createPool({
     host: db.host, port: db.port, user: db.username, password: db.password,
-    database: db.database, ssl: db.ssl, connectTimeout: db.connectTimeout, connectionLimit: 2,
+    database: db.database, ssl: db.ssl, connectTimeout: db.connectTimeout, connectionLimit: config.getOrThrow<number>('sessionPoolMax'), queueLimit: db.extra.queueLimit,
   });
   const store = new Store({
     createDatabaseTable: false,

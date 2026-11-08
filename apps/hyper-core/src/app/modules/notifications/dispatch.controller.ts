@@ -1,3 +1,4 @@
+import { writeTransaction } from '../../shared/database/transaction-retry';
 import { BadRequestException, Body, Controller, Get, Headers, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
@@ -50,7 +51,7 @@ export class DispatchController {
       : input.target === 'booking' ? 'id=?' : 'status=?';
     const channels: Notification['channel'][] = input.channel === 'both' ? ['email','sms'] : [input.channel];
     const actor = req.principal.id;
-    return this.db.transaction(tx => idempotent(tx, actor + ':dispatch', key ?? '',
+    return writeTransaction(this.db, tx => idempotent(tx, actor + ':dispatch', key ?? '',
       JSON.stringify([input.target,target,input.channel,input.subject,input.message]), async () => {
         const bookings = await tx.query(`SELECT booker_email,booker_phone FROM shuttle_bookings
           WHERE ${condition} ORDER BY id LIMIT 1001`, [target]);

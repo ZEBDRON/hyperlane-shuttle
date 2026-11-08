@@ -296,13 +296,15 @@ See the [Phase 8 runbook](phase-8/README.md). Local verification used mocked pro
 
 ## Phase 9 — Query performance and integrity review
 
-- [ ] Collect representative dashboard, schedule, driver and reminder query plans before and after changes; record actual results rather than assumed speedups.
-- [ ] Evaluate existing indexes before adding `trips(route_id,active,status,trip_date,departure_time)`, `trips(driver_id,trip_date)`, `bookings(user_id,created_at)` and `bookings(trip_id,status)`.
-- [ ] Use range date filters, normalized comparisons and bounded pagination; avoid functions on common indexed filters, `SELECT *` responses and per-booking query loops.
-- [ ] Size DB pools for all API/worker instances and use bounded transaction/deadlock retry; reuse connections without relying on process memory for business state.
-- [ ] Validate FK ownership/service-mode constraints and change destructive parent cascades to restrictive/deactivation workflows where booking/financial history must survive.
-- [ ] Preserve necessary child cleanup semantics; do not blanket-remove every cascade or FK.
-- [ ] Confirm no performance cleanup removes account/price/address snapshots, charter details, attendance, payment history or required messaging functionality.
+See the [Phase 9 runbook](phase-9/README.md) for observed plans, integrity changes and staging checks.
+
+- [x] Collect representative dashboard, schedule, driver and reminder query plans before and after changes; record actual results rather than assumed speedups.
+- [x] Evaluate existing indexes before adding `trips(route_id,active,status,trip_date,departure_time)`, `trips(driver_id,trip_date)`, `bookings(user_id,created_at)` and `bookings(trip_id,status)`.
+- [x] Use range date filters, normalized comparisons and bounded pagination; avoid functions on common indexed filters, `SELECT *` responses and per-booking query loops.
+- [ ] Size deployed DB pools across all API/worker instances. Bounded connection queues and deadlock retry are implemented.
+- [ ] Apply and verify the opt-in integrity migration in staging. It passed disposable checks for ownership/service-mode and restricts user/trip deletes that would erase booking history.
+- [x] Preserve necessary child cleanup semantics; do not blanket-remove every cascade or FK.
+- [x] Confirm no performance cleanup removes account/price/address snapshots, charter details, attendance, payment history or required messaging functionality.
 
 **Exit:** valid constraints, query-plan evidence and reconciled data without unnecessary indexes/relationships.
 

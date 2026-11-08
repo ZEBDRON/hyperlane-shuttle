@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { DataSource, MigrationExecutor } from 'typeorm';
 import { configuration } from '../configuration/configuration';
+import { Integrity1794000007000 } from './integrity.migration';
 import { Messages1794000006000 } from './messages.migration';
 import { Payments1794000005000 } from './payments.migration';
 import { Bookings1794000003000, CharterPrimary1794000004000 } from './bookings.migration';
@@ -29,6 +30,7 @@ async function migrate() {
       ...(process.env.HYPER_CORE_PAYMENTS_MIGRATION === 'true' ? [Payments1794000005000] : []),
       ...(process.env.HYPER_CORE_CHARTER_PRIMARY_MIGRATION === 'true' ? [CharterPrimary1794000004000] : []),
       ...(process.env.HYPER_CORE_MESSAGES_MIGRATION === 'true' ? [Messages1794000006000] : []),
+      ...(process.env.HYPER_CORE_INTEGRITY_MIGRATION === 'true' ? [Integrity1794000007000] : []),
     ],
   });
   await db.initialize();
@@ -55,7 +57,7 @@ async function migrate() {
 }
 
 migrate().catch((error: unknown) => {
-  if (error instanceof Error && (error.message.startsWith('Phase 3: ') || error.message.startsWith('Phases 5–6: '))) console.error(error.message);
+  if (error instanceof Error && (error.message.startsWith('Phase 3: ') || error.message.startsWith('Phase 9: ') || error.message.startsWith('Phases 5–6: '))) console.error(error.message);
   console.error('{"event":"migration_failed"}');
   process.exitCode = 1;
 });

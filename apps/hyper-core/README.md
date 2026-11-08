@@ -149,3 +149,5 @@ rg -F 'YOUR_REQUEST_ID' logs/hyper-core.log
 Use the `X-Request-ID` response header to find a request's route, status, duration and any server error entry. Entries use UTC timestamps. Request bodies, query strings, cookies, credentials and raw exception stacks are excluded.
 
 Set `LOG_FILE` in the selected environment file to change the destination. Relative paths are resolved from the workspace root when using the launcher. Set `LOG_LEVEL` to `verbose`, `debug`, `info`, `warn`, `error` or `fatal`. Hosted deployments can use a writable, persistent path and rotate the log with the host's log tooling. The app opens the file for each append, so a rename can rotate it while the process runs.
+
+The [Phase 9 runbook](../../sldc/phase-9/README.md) covers query review, database pool sizing and booking integrity.

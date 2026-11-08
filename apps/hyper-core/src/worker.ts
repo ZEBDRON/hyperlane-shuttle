@@ -1,3 +1,4 @@
+import { writeTransaction } from './app/shared/database/transaction-retry';
 import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { NestFactory } from '@nestjs/core';
@@ -37,7 +38,7 @@ async function worker() {
         try { await work.schedule(); }
         catch (error) { logger.event('error', 'outbox_schedule_failed', errorFields(error)); }
       }
-      const row = await db.transaction(async tx => {
+      const row = await writeTransaction(db, async tx => {
         await tx.query(
           `UPDATE hyper_core_outbox SET failed_at=UTC_TIMESTAMP(3),lease_owner=NULL,lease_until=NULL
            WHERE completed_at IS NULL AND failed_at IS NULL AND attempts>=?

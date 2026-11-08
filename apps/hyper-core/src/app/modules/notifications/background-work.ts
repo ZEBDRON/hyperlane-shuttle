@@ -39,17 +39,21 @@ export class BackgroundWork {
     const from = localNow(minutes === 1440 ? this.reminders.short : 0);
     const to = localNow(minutes);
     const key = reminderKey(minutes);
+    const [fromDate, fromTime] = from.split(' ');
+    const [toDate, toTime] = to.split(' ');
     await this.db.query(`
       INSERT INTO hyper_core_outbox (topic,dedupe_key,payload,available_at)
       SELECT 'reminder',${key},JSON_OBJECT('bookingId',CAST(b.id AS CHAR),'tripId',CAST(t.id AS CHAR),
         'departure',${departure},'minutes',?),UTC_TIMESTAMP(3)
       FROM shuttle_trips t JOIN shuttle_bookings b ON b.trip_id=t.id
       LEFT JOIN hyper_core_outbox o ON o.dedupe_key=${key}
-      WHERE t.trip_date BETWEEN ? AND ? AND ${departure}>? AND ${departure}<=?
+      WHERE t.trip_date BETWEEN ? AND ?
+        AND (t.trip_date>? OR (t.trip_date=? AND t.departure_time>?))
+        AND (t.trip_date<? OR (t.trip_date=? AND t.departure_time<=?))
         AND b.status='confirmed' AND t.active=1 AND t.status IN ('open','scheduled','full','delayed')
         AND ${notSent(minutes)} AND o.id IS NULL
       ORDER BY t.trip_date,t.departure_time,b.id LIMIT 200
-      ON DUPLICATE KEY UPDATE dedupe_key=VALUES(dedupe_key)`, [minutes, from.slice(0,10), to.slice(0,10), from, to]);
+      ON DUPLICATE KEY UPDATE dedupe_key=VALUES(dedupe_key)`, [minutes, fromDate, toDate, fromDate, fromDate, fromTime, toDate, toDate, toTime]);
   }
 
   private async schedulePayments() {

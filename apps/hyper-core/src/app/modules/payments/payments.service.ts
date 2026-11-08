@@ -1,3 +1,4 @@
+import { writeTransaction } from '../../shared/database/transaction-retry';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { enqueue } from '../../shared/database/commands';
@@ -73,7 +74,7 @@ export class PaymentsService {
   }
 
   private async prepare(original: Attempt, start: boolean) {
-    return this.db.transaction('READ COMMITTED', async tx => {
+    return writeTransaction(this.db, async tx => {
       await tx.query('SELECT id FROM shuttle_bookings WHERE id=? FOR UPDATE', [original.booking_id]);
       const [attempt]: Attempt[] = await tx.query(selectAttempt + ' WHERE a.payment_id=? FOR UPDATE', [original.payment_id]);
       if (!attempt || attempt.session_id || attempt.attempt_status !== 'pending' || attempt.booking_status !== 'pending_payment') return false;
@@ -102,7 +103,7 @@ export class PaymentsService {
   async manual(actorId: string, id: string, paymentId: string) {
     this.bookings.requireWrites();
     if (!bookingId.test(id) || !bookingId.test(paymentId)) throw new NotFoundException('Payment attempt not found');
-    return this.db.transaction('READ COMMITTED', async tx => {
+    return writeTransaction(this.db, async tx => {
       const [booking] = await tx.query('SELECT payment_method,payment_status,total_amount,status FROM shuttle_bookings WHERE id=? FOR UPDATE', [id]);
       const [payment] = await tx.query('SELECT method,status,amount FROM shuttle_payments WHERE id=? AND booking_id=? FOR UPDATE', [paymentId, id]);
       if (!booking || !payment) throw new NotFoundException('Payment attempt not found');
@@ -135,7 +136,7 @@ export class PaymentsService {
   }
 
   private async apply(token: string, session: StripeSession, eventId?: string) {
-    await this.db.transaction('READ COMMITTED', async tx => {
+    await writeTransaction(this.db, async tx => {
       const [link] = await tx.query('SELECT booking_id FROM hyper_core_card_attempts WHERE token=?', [token]);
       if (!link) throw new ConflictException('Unknown Checkout attempt');
       // Serialize with booking mutations before locking attempt/payment rows.

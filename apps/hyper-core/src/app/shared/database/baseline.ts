@@ -75,7 +75,11 @@ async function inspect(runner: QueryRunner) {
     }
 
     const indexes: Index[] = await runner.query(`SHOW INDEX FROM \`${table}\``);
-    for (const index of mapping.indices ?? []) {
+    const expectedIndexes = [...(mapping.indices ?? [])];
+    if (table === 'shuttle_trips' && indexes.some(index => index.Key_name === 'idx_shuttle_trips_reminder_departure')) {
+      expectedIndexes.push({ name: 'idx_shuttle_trips_reminder_departure', columns: ['trip_date','departure_time'] });
+    }
+    for (const index of expectedIndexes) {
       const parts = indexes.filter(part => part.Key_name === index.name)
         .sort((a, b) => Number(a.Seq_in_index) - Number(b.Seq_in_index));
       const expected = index.columns as string[];
@@ -84,7 +88,7 @@ async function inspect(runner: QueryRunner) {
       )) differences.push(`${table}.${index.name}: index differs from mapping`);
     }
     for (const name of new Set(indexes.map(index => index.Key_name))) {
-      if (name !== 'PRIMARY' && !mapping.indices?.some(index => index.name === name)) {
+      if (name !== 'PRIMARY' && !expectedIndexes.some(index => index.name === name)) {
         differences.push(`${table}.${name}: unmapped index`);
       }
     }
@@ -99,7 +103,12 @@ async function inspect(runner: QueryRunner) {
        WHERE k.TABLE_SCHEMA=DATABASE() AND k.TABLE_NAME=? AND k.REFERENCED_TABLE_NAME IS NOT NULL`,
       [table],
     );
-    for (const key of mapping.foreignKeys ?? []) {
+    const expectedKeys = (mapping.foreignKeys ?? []).map(key => {
+      if (table !== 'shuttle_bookings' || !['fk_shuttle_bookings_user','fk_shuttle_bookings_trip'].includes(key.name)) return key;
+      const name = key.name.replace('fk_shuttle_bookings_', 'fk_shuttle_booking_history_');
+      return keys.some(row => row.CONSTRAINT_NAME === name) ? { ...key, name, onDelete: 'RESTRICT' } : key;
+    });
+    for (const key of expectedKeys) {
       const matches = keys.filter(row => row.CONSTRAINT_NAME === key.name);
       const [row] = matches;
       if (matches.length !== 1 || !row.local_reference || row.COLUMN_NAME !== key.columnNames[0] ||
@@ -109,7 +118,7 @@ async function inspect(runner: QueryRunner) {
       }
     }
     for (const name of new Set(keys.map(row => row.CONSTRAINT_NAME))) {
-      if (!mapping.foreignKeys?.some(key => key.name === name)) differences.push(`${table}.${name}: unmapped foreign key`);
+      if (!expectedKeys.some(key => key.name === name)) differences.push(`${table}.${name}: unmapped foreign key`);
     }
 
     const [definition] = await runner.query(`SHOW CREATE TABLE \`${table}\``);
