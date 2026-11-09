@@ -16,8 +16,6 @@ module.exports = {
       main: './src/main.ts',
       additionalEntryPoints: [
         { entryName: 'worker', entryPath: './src/worker.ts' },
-        { entryName: 'migrate', entryPath: './src/app/shared/database/migrate.ts' },
-        { entryName: 'baseline', entryPath: './src/app/shared/database/baseline.ts' },
       ],
       tsConfig: './tsconfig.app.json',
       assets: ["./src/assets"],

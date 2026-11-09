@@ -2,7 +2,7 @@
 const { spawn } = require('node:child_process');
 const { resolve } = require('node:path');
 const [mode, environment] = process.argv.slice(2);
-if (!['development', 'staging', 'production'].includes(environment) || !['serve', 'start', 'worker', 'migrate', 'baseline', 'build'].includes(mode)) throw new Error('Usage: node apps/hyper-core/scripts/run.cjs <serve|start|worker|migrate|baseline|build> <development|staging|production>');
+if (!['development', 'staging', 'production'].includes(environment) || !['serve', 'start', 'worker', 'build'].includes(mode)) throw new Error('Usage: node apps/hyper-core/scripts/run.cjs <serve|start|worker|build> <development|staging|production>');
 const env = { ...process.env, APP_ENV: environment, NODE_ENV: environment === 'development' ? 'development' : 'production', NX_LOAD_DOT_ENV_FILES: 'false', NX_DAEMON: 'false' };
 const root = resolve(__dirname, '../../..');
 env.HYPER_CORE_APP_ROOT = resolve(root, 'apps/hyper-core');

@@ -19,7 +19,7 @@ export function loadEnvironment() {
   return env;
 }
 
-export function configuration(role: 'runtime' | 'migration' = 'runtime') {
+export function configuration() {
   const env = loadEnvironment();
   const appEnv = env.APP_ENV;
   const required = (key: string) => {
@@ -96,7 +96,7 @@ export function configuration(role: 'runtime' | 'migration' = 'runtime') {
     appEnv, port: integer('PORT', 3000, 1, 65535), release: env.RELEASE_ID ?? 'unknown', origins,
     publicApiUrl: url('PUBLIC_API_URL'), docs: boolean('DOCS_ENABLED'), docsToken: env.DOCS_ACCESS_TOKEN,
     session: { secret, secure, sameSite: sameSite as 'lax' | 'strict' | 'none', name: env.SESSION_COOKIE_NAME ?? 'hyper_core_session', ttl: integer('SESSION_TTL_SECONDS', 28800) },
-    db: { host: required('DB_HOST'), port: integer('DB_PORT', 3306, 1, 65535), database: required('DB_NAME'), username: required(role === 'migration' ? 'MIGRATION_DB_USER' : 'DB_USER'), password: required(role === 'migration' ? 'MIGRATION_DB_PASSWORD' : 'DB_PASSWORD'), poolSize: integer('DB_POOL_MAX', 10, 1, 50), extra: { queueLimit: integer('DB_POOL_QUEUE_LIMIT', 50, 1, 500) }, connectTimeout: integer('DB_CONNECT_TIMEOUT_MS', 10000), ssl: tls ? { rejectUnauthorized: true, ...(env.DB_TLS_CA_PATH ? { ca: readFileSync(env.DB_TLS_CA_PATH, 'utf8') } : {}) } : undefined },
+    db: { host: required('DB_HOST'), port: integer('DB_PORT', 3306, 1, 65535), database: required('DB_NAME'), username: required('DB_USER'), password: required('DB_PASSWORD'), poolSize: integer('DB_POOL_MAX', 10, 1, 50), extra: { queueLimit: integer('DB_POOL_QUEUE_LIMIT', 50, 1, 500) }, connectTimeout: integer('DB_CONNECT_TIMEOUT_MS', 10000), ssl: tls ? { rejectUnauthorized: true, ...(env.DB_TLS_CA_PATH ? { ca: readFileSync(env.DB_TLS_CA_PATH, 'utf8') } : {}) } : undefined },
     worker: { enabled: boolean('WORKER_ENABLED'), pollMs: integer('WORKER_POLL_MS', 2000, 100), leaseSeconds: integer('WORKER_LEASE_SECONDS', 60, 10), maxAttempts: integer('WORKER_MAX_ATTEMPTS', 8, 1, 30) },
     otp: {
       ttl: integer('OTP_TTL_SECONDS', 300, 60, 900),

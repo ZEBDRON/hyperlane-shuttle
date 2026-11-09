@@ -4,7 +4,7 @@ HyperCore (`apps/hyper-core`, Nx project `hyper-core`) is the NestJS backend for
 
 The app is a modular monolith backed by MySQL/MariaDB. Controllers handle HTTP, services own business rules, and repositories handle SQL. Add feature modules when their behavior is implemented.
 
-The 15 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). The schema audit uses separate historical mappings in [baseline-entities.ts](src/app/shared/database/baseline-entities.ts). Apply database structure changes through migrations and update any affected raw SQL alongside the entity.
+The 15 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). [database/schema.sql](database/schema.sql) defines the initial MariaDB schema, including the infrastructure tables used by sessions, auth, payments and the worker. When changing the schema, update the SQL, the affected entity mappings and any affected raw queries. Apply the corresponding DDL separately to any existing database that needs to retain its data.
 
 ## What works today
 
@@ -13,10 +13,10 @@ The current code provides the backend foundation:
 - Environment validation and database connection configuration.
 - Health endpoints under `/api/v1`, request IDs and sanitized JSON errors.
 - Persistent session configuration, CSRF tokens and exact-origin CORS.
-- Separate migration and outbox worker entry points.
+- A separate outbox worker entry point.
 - A notification provider with SMTP, Twilio and WhatsApp transports and a sandbox recipient allowlist.
 
-HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the migration and writer cutover gates. The worker supports dispatch notices, reminders and payment reconciliation.
+HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the staging verification and writer cutover gates. The worker supports dispatch notices, reminders and payment reconciliation.
 
 ## Run HyperCore on your Mac
 
@@ -30,7 +30,7 @@ brew services start mariadb
 npm install
 ```
 
-Use your existing development database with the legacy `shuttle_*` tables. For a fresh database, create it and restore a development copy of those tables before proceeding.
+Use an initialized HyperCore database or create a new one in step 3.
 
 ### 2. Check the development settings
 
@@ -44,33 +44,24 @@ fi
 
 Check `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `SESSION_SECRET`. Keep `PORT=3000`, `SESSION_COOKIE_SECURE=false`, and `CORS_ORIGINS=http://localhost:4200,http://localhost:4201,http://localhost:4202`. For initial setup, leave `DB_SYNCHRONIZE`, `BOOKING_WRITES_ENABLED`, `WORKER_ENABLED` and `REMINDERS_ENABLED` set to `false`.
 
-### 3. Build and migrate
+### 3. Initialize an empty local database once
+
+Run from the repository root. Use a new database name and a local MariaDB account with schema creation permissions. Update `DB_NAME` to match and give your runtime account access.
 
 ```sh
-npm run hyper-core:build
+mariadb -u root -p -e 'CREATE DATABASE hypercore_local CHARACTER SET utf8mb4'
+mariadb -u root -p hypercore_local < apps/hyper-core/database/schema.sql
 ```
 
-Your development file leaves the migration credentials blank. In macOS zsh, this block prompts for your local migration database user and password and exports them only for the migration:
-
-```zsh
-(
-  read -r 'MIGRATION_DB_USER?Local migration DB user: '
-  read -rs 'MIGRATION_DB_PASSWORD?Local migration DB password: '
-  printf '\n'
-  export MIGRATION_DB_USER MIGRATION_DB_PASSWORD
-  node apps/hyper-core/scripts/run.cjs migrate development
-)
-```
-
-Use a local account with DDL permissions. This creates the session, authentication and other infrastructure tables, including `hyper_core_sessions`. Run it on first setup and when new migrations are added. For the opt-in catalog, booking and payment migrations, follow the phase runbooks below after verifying the target database and backup.
+The schema creates empty tables. Add development catalog data and test accounts for end-to-end workflows. For a populated database, preserve its data and verify compatibility separately before pointing HyperCore at it.
 
 ### 4. Start HyperCore
 
 ```sh
-node apps/hyper-core/scripts/run.cjs start development
+npm run hyper-core:dev
 ```
 
-Leave this terminal open. The launcher runs the compiled API and loads `apps/hyper-core/.env.development` automatically. After backend edits, rebuild and restart. For watch mode, use `npm run hyper-core:dev`.
+The launcher loads `apps/hyper-core/.env.development` and rebuilds on edits. To run the compiled app, use `npm run hyper-core:build` followed by `node apps/hyper-core/scripts/run.cjs start development`.
 
 ### 5. Verify the API and open the frontend
 
@@ -98,7 +89,7 @@ The three apps call `http://localhost:3000/api/v1` directly. Open them using `lo
 | The browser still calls port 4200 for an API request | Restart the Angular dev server and refresh. |
 | Port 3000 refuses connections | Start HyperCore and check `logs/hyper-core.log`. |
 | `health/ready` fails | Check MariaDB and the runtime database settings. |
-| Sign-in fails with `ER_NO_SUCH_TABLE` in the logs | Run the default migration in step 3. Readiness checks connectivity, so it can pass before the session tables exist. |
+| Startup logs `session_store_schema_check_failed` with `ER_NO_SUCH_TABLE` | Check `DB_NAME` and use the fresh database setup in step 3. HyperCore checks the session table before opening its HTTP port. |
 
 For deployment, set the API's HTTPS URL in each app's [Angular environment file](../../README.md#angular-environments) before building and list the frontend origins in `CORS_ORIGINS`. The default `SameSite=Lax` cookie expects the frontend and API to share a site.
 
@@ -126,17 +117,9 @@ Use `scripts/run.cjs` or the npm commands above. The launcher selects `APP_ENV`,
 
 HyperCore loads `apps/hyper-core/.env.<environment>` by default. Variables supplied by the process environment take precedence. For a deployment that supplies all settings through environment variables, set `ENV_FILE_ENABLED=false` in the process environment.
 
-Staging and production use `NODE_ENV=production`. Use separate credentials, HTTPS URLs, exact frontend origins and `SESSION_COOKIE_SECURE=true` in the selected environment file or through the deployment environment. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Keep migration credentials out of API/worker environments. Build first, then start compiled JavaScript; do not use a development server for hosting.
+Staging and production use `NODE_ENV=production`. Use separate credentials, HTTPS URLs, exact frontend origins and `SESSION_COOKIE_SECURE=true` in the selected environment file or through the deployment environment. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Use a separate schema setup account and give the API and worker runtime permissions. Build first, then start compiled JavaScript; do not use a development server for hosting.
 
-Local verification used Node 26.7.0, Nx 24.0.3, NestJS 11.2.8, TypeScript 6.0.3 and disposable MariaDB 11.8.8. Type checking, lint, the production build, repeated infrastructure migration, compiled API startup, session/CSRF/CORS checks, protected Swagger routes and worker failure/lease handling passed. The Nx development serve target could not open its readiness socket in the sandbox. Use the compiled development start command above if your environment has the same restriction.
-
-Use the [Phase 10 runbook](../../sldc/phase-10/README.md) for the standalone release, Hostinger configuration, staging acceptance, cutover and rollback. Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification. The 15 legacy entities are mapped. The Phase 3 runbook covers the opt-in catalog schema migration. Deployed schema baselining, provider integrations and production readiness remain open.
-
-See the [migration checklist](../../sldc/tasks.md) and [Phase 0 inventory and backup/restore runbook](../../sldc/phase-0/README.md) for migration scope and outstanding deployment evidence. The [Phase 2 runbook](../../sldc/phase-2/README.md) covers the read-only schema baseline. The [Phase 3 runbook](../../sldc/phase-3/README.md) covers catalog endpoints, the additive migration and PHP compatibility rollout.
-
-The [Phases 5–6 runbook](../../sldc/phase-5-6/README.md) covers booking, traveller, charter and promotion APIs, and the write cutover gates.
-
-The [Phase 7 runbook](../../sldc/phase-7/README.md) covers Stripe checkout, receipts and kiosk deployment.
+Use the [Phase 10 runbook](../../sldc/phase-10/README.md) for the standalone release, Hostinger configuration, staging acceptance, cutover and rollback. Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification.
 
 ## Runtime logs
 

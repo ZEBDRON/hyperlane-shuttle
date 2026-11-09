@@ -7,8 +7,7 @@
     "hyper-core:build": "node apps/hyper-core/scripts/run.cjs build production",
     "hyper-core:start": "node apps/hyper-core/scripts/run.cjs start production",
     "hyper-core:staging": "node apps/hyper-core/scripts/run.cjs start staging",
-    "hyper-core:worker": "node apps/hyper-core/scripts/run.cjs worker production",
-    "hyper-core:migrate": "node apps/hyper-core/scripts/run.cjs migrate production"
+    "hyper-core:worker": "node apps/hyper-core/scripts/run.cjs worker production"
   },
   "private": true,
   "devDependencies": {

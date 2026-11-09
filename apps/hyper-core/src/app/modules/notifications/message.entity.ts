@@ -5,7 +5,7 @@ export const messageEntity = tableSchema('shuttle_messages', {
   trip_id: { type: 'int', nullable: true },
   booking_id: { type: 'int', nullable: true },
   sent_by_user_id: { type: 'int', nullable: true },
-  channel: { type: 'enum', enum: ['email','sms','both'] },
+  channel: { type: 'enum', enum: ['email','sms','both','whatsapp'] },
   target_type: { type: 'varchar', length: 80, nullable: true },
   subject: { type: 'varchar', length: 255, nullable: true },
   message: { type: 'text' },

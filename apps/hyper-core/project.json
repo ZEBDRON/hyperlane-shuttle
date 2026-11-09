@@ -30,13 +30,6 @@
         }
       }
     },
-    "migrate": {
-      "executor": "nx:run-commands",
-      "cache": false,
-      "options": {
-        "command": "node apps/hyper-core/scripts/run.cjs migrate production"
-      }
-    },
     "worker": {
       "executor": "nx:run-commands",
       "cache": false,

@@ -1,4 +1,4 @@
-// Projection installed by the Phase 3 catalog migration.
+// Generated route columns defined in database/schema.sql.
 const airportToCity = "from_type='airport' AND to_type='city'";
 const cityToAirport = "from_type='city' AND to_type='airport'";
 export const routeProjection = {

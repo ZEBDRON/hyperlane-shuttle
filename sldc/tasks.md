@@ -1,5 +1,7 @@
 # HyperCore: shuttle models → NestJS backend phased tasks
 
+> This checklist records the legacy rollout. The current HyperCore app uses the [fresh schema setup](../apps/hyper-core/README.md#3-initialize-an-empty-local-database-once). The earlier migration and baseline commands are available in Git history for legacy cutover work.
+
 Target: `/Users/sebinalbert/repos/hyperlane-shuttle`
 Sources: `/Users/sebinalbert/repos/hyperlane-ca/shuttle/sql/model.md` and `plan.md`.
 

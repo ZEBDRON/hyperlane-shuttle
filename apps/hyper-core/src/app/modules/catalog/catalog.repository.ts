@@ -18,7 +18,7 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   stops: { name: 'shuttle_pickup_points', columns: 'id,point_type,airport_id,city_id,name,address,is_default,active' },
   routes: {
     name: 'shuttle_routes',
-    // The stored columns use these same expressions after the Phase 3 migration.
+    // The stored route columns use these same expressions.
     columns: `id,${routeProjection.airport_id} AS airport_id,${routeProjection.city_id} AS city_id,
       ${routeProjection.direction} AS direction,route_name,active,from_type,from_id,to_type,to_id`,
   },
