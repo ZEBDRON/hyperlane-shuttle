@@ -111,28 +111,35 @@ export class CatalogService {
         };
       }
       case CatalogResource.Trips: {
-        const { route_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, booking_cutoff_minutes, status } = input as TripInput;
-        if (id) {
-          const trip = await this.repository.find(tx, resource, id);
-          if (String(trip.route_id) !== route_id || (status === 'completed' && trip.status !== 'completed')) {
+        const { route_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, booking_cutoff_minutes, status, seat_capacity } = input as TripInput;
+        const existing = id ? await this.repository.find(tx, resource, id) : undefined;
+        if (existing) {
+          if (String(existing.route_id) !== route_id || (status === 'completed' && existing.status !== 'completed')) {
             const [booking] = await tx.query('SELECT id FROM shuttle_bookings WHERE trip_id=? LIMIT 1 FOR UPDATE', [id]);
             if (booking) throw new ConflictException('Use the existing trip workflow for route changes or completion with attached bookings');
           }
         }
         if (!await this.repository.find(tx, CatalogResource.Routes, route_id, true)) throw new BadRequestException('Unknown route');
-        if (vehicle_id && !await this.repository.find(tx, CatalogResource.Vehicles, vehicle_id, true)) {
-          throw new BadRequestException('Unknown vehicle');
+        const vehicle = vehicle_id ? await this.repository.find(tx, CatalogResource.Vehicles, vehicle_id, true) : undefined;
+        if (vehicle_id && !vehicle) throw new BadRequestException('Unknown vehicle');
+        const capacity = seat_capacity ?? (existing ? Number(existing.seat_capacity) : Number(vehicle?.passenger_capacity));
+        if (!Number.isInteger(capacity) || capacity < 1) throw new BadRequestException('Seat capacity is required');
+        if (vehicle && capacity > Number(vehicle.passenger_capacity)) {
+          throw new BadRequestException('Seat capacity exceeds vehicle capacity');
+        }
+        if (id) {
+          const [seats] = await tx.query(`SELECT COALESCE(SUM(passenger_total),0) AS reserved
+            FROM shuttle_bookings WHERE trip_id=? AND status IN ('pending_payment','pending_confirmation','confirmed')`, [id]);
+          if (Number(seats.reserved) > capacity) throw new ConflictException('Seat capacity is below reserved seats');
         }
         if (driver_id) {
           const [driver] = await tx.query("SELECT id FROM shuttle_users WHERE id=? AND role='driver' FOR UPDATE", [driver_id]);
           if (!driver) throw new BadRequestException('Unknown driver');
         }
-        const [hour, minute] = departure_time.split(':').map(Number);
         const fare = `${Math.floor(fare_cents / 100)}.${String(fare_cents % 100).padStart(2, '0')}`;
         return {
           route_id, trip_date, departure_time: `${departure_time}:00`,
-          // Legacy readers still rely on the mirrors during the compatibility window.
-          departure_minutes: hour * 60 + minute, departure_time_text: departure_time,
+          seat_capacity: capacity,
           driver_id: driver_id ?? null, vehicle_id: vehicle_id ?? null, fare,
           booking_cutoff_minutes, status, active,
         };

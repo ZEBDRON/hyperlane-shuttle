@@ -65,7 +65,7 @@ export class KioskController {
     const routeIds = await this.db.query(`SELECT r.id ${routes}`);
     if (!routeIds.length) return { items: [] };
     const items = await this.db.query(`SELECT t.id,t.route_id AS routeId,t.trip_date AS date,t.departure_time AS departureTime,t.fare,
-      GREATEST(0,v.passenger_capacity-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b
+      GREATEST(0,LEAST(t.seat_capacity,v.passenger_capacity)-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b
         WHERE b.trip_id=t.id AND b.status IN ('pending_payment','pending_confirmation','confirmed')),0)) AS remaining
       FROM shuttle_trips t JOIN shuttle_vehicles v ON v.id=t.vehicle_id AND v.active=1
       WHERE t.active=1 AND t.status IN ('open','scheduled') AND t.trip_date=?

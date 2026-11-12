@@ -88,12 +88,12 @@
               </div>
 
               <div class="grid two">
-                <label>Date (Pacific time)
+                <label>Date
                   <input type="date" formControlName="date" [min]="today" (change)="loadTrips()" required>
                   <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls.date }" />
                 </label>
                 <fieldset class="schedule">
-                  <legend class="field-label">Scheduled Time (Pacific time)</legend>
+                  <legend class="field-label">Scheduled Time</legend>
                   @if (loadingTrips()) {
                     <p class="muted" role="status">Loading shuttle times…</p>
                   } @else if (scheduleError().length) {
@@ -240,7 +240,7 @@
                   <div class="booking-review">
                     <div class="booking-review-head"><h2>Review booking details</h2><p>Confirm everything before payment.</p></div>
                     <div class="booking-review-list">
-                      <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Trip', value: location(trip.controls.from.value)?.label + ' → ' + location(trip.controls.to.value)?.label + ' · ' + dateLabel + ' Pacific time', index: 0 }" />
+                      <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Trip', value: location(trip.controls.from.value)?.label + ' → ' + location(trip.controls.to.value)?.label + ' · ' + dateLabel, index: 0 }" />
                       <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Pickup & drop-off', value: stopLabel('pickup') + ' → ' + stopLabel('dropoff'), index: 0 }" />
                       <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Passengers', value: passengers.controls.adults.value + ' adult · ' + passengers.controls.children.value + ' child · ' + passengers.controls.infants.value + ' infant', index: 1 }" />
                       <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Contact', value: booker.controls.name.value + ' · ' + booker.controls.email.value + ' · ' + booker.controls.phone.value, index: 2 }" />

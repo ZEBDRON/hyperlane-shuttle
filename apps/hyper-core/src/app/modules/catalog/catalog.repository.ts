@@ -25,7 +25,7 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
-    columns: 'id,route_id,trip_date,departure_time,driver_id,vehicle_id,fare,booking_cutoff_minutes,status,active',
+    columns: 'id,route_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,booking_cutoff_minutes,status,active',
   },
 };
 

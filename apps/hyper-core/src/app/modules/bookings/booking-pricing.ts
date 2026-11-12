@@ -18,7 +18,7 @@ interface Route {
 }
 export interface Trip extends Route {
   route_id: number; trip_date: string; departure_time: string; booking_cutoff_minutes: number;
-  status: string; fare: string; passenger_capacity: number | null; vehicle_active: number | null;
+  status: string; fare: string; seat_capacity: number | null; vehicle_active: number | null;
 }
 interface Promo {
   id: number; code: string; active: number; expires_at: string | null; code_type: string;
@@ -77,7 +77,7 @@ export class BookingPricing {
   async trip(tx: EntityManager, id: string | number, lock = false): Promise<Trip> {
     const [trip] = await tx.query(`SELECT t.id,t.route_id,t.trip_date,t.departure_time,t.booking_cutoff_minutes,t.status,t.fare,
       (t.active=1 AND r.active=1) AS active,r.from_type,r.from_id,r.to_type,r.to_id,
-      v.passenger_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id
+      LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id
       LEFT JOIN shuttle_vehicles v ON v.id=t.vehicle_id WHERE t.id=?` + (lock ? ' FOR UPDATE' : ''), [id]);
     if (!trip) throw new BadRequestException('Trip not found');
     return trip;
@@ -85,12 +85,12 @@ export class BookingPricing {
 
   async requireSeats(tx: EntityManager, trip: Trip, total: number, exclude: number | null = null) {
     if (!trip.active || !['open','scheduled'].includes(trip.status) || !trip.vehicle_active ||
-      !trip.passenger_capacity || !trip.departure_time || trip.booking_cutoff_minutes < 0 ||
+      !(trip.seat_capacity > 0) || !trip.departure_time || trip.booking_cutoff_minutes < 0 ||
       `${trip.trip_date} ${trip.departure_time}` <= localNow(trip.booking_cutoff_minutes)) throw new ConflictException('Trip is not accepting bookings');
     const [row] = await tx.query(`SELECT COALESCE(SUM(passenger_total),0) AS reserved FROM shuttle_bookings
       WHERE trip_id=? AND status IN ('pending_payment','pending_confirmation','confirmed') AND (? IS NULL OR id<>?)`,
     [trip.id, exclude, exclude]);
-    if (Number(row.reserved) + total > trip.passenger_capacity) throw new ConflictException('Insufficient seats');
+    if (Number(row.reserved) + total > trip.seat_capacity) throw new ConflictException('Insufficient seats');
   }
 
   async stop(tx: EntityManager, route: Route, side: 'from' | 'to', choice: StopChoice) {

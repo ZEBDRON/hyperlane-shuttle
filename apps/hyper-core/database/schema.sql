@@ -235,8 +235,7 @@ CREATE TABLE `shuttle_trips` (
   `route_id` int(11) NOT NULL,
   `trip_date` date NOT NULL,
   `departure_time` time DEFAULT NULL,
-  `departure_minutes` int(11) DEFAULT NULL,
-  `departure_time_text` varchar(10) DEFAULT NULL,
+  `seat_capacity` int(11) NOT NULL,
   `driver_id` int(11) DEFAULT NULL,
   `vehicle_id` int(11) DEFAULT NULL,
   `fare` decimal(10,2) NOT NULL DEFAULT 0.00,
@@ -251,6 +250,7 @@ CREATE TABLE `shuttle_trips` (
   KEY `fk_shuttle_trips_vehicle` (`vehicle_id`),
   KEY `idx_shuttle_trips_route_date` (`route_id`,`trip_date`),
   KEY `idx_shuttle_trips_reminder_departure` (`trip_date`,`departure_time`),
+  CONSTRAINT `chk_shuttle_trip_capacity` CHECK (`seat_capacity` > 0),
   CONSTRAINT `fk_shuttle_trips_driver` FOREIGN KEY (`driver_id`) REFERENCES `shuttle_users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_shuttle_trips_route` FOREIGN KEY (`route_id`) REFERENCES `shuttle_routes` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_shuttle_trips_vehicle` FOREIGN KEY (`vehicle_id`) REFERENCES `shuttle_vehicles` (`id`) ON DELETE SET NULL

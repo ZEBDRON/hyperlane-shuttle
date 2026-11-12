@@ -264,7 +264,7 @@ export class BookingPage implements OnInit {
   protected errorFor(control: AbstractControl) {
     if (!control.touched || !control.errors) return '';
     if (control.hasError('cityMismatch')) return 'Enter the city selected for this trip.';
-    if (control.hasError('past')) return 'Choose a future date or departure in Pacific time.';
+    if (control.hasError('past')) return 'Choose a future date or departure.';
     if (control.hasError('required')) return 'This field is required.';
     if (control.hasError('email')) return 'Enter a valid email address.';
     if (control.hasError('phoneCountry') && !control.hasError('pattern')) return 'Enter a valid Canadian number or include the international calling code.';
