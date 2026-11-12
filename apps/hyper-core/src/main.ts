@@ -45,19 +45,26 @@ async function bootstrap() {
     logger.withRequest(req.requestId, next);
   });
   app.enableCors({ origin: origins, credentials: true, allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key'], exposedHeaders: ['X-Request-ID'] });
+  const kiosk = config.getOrThrow<Configuration['kiosk']>('kiosk');
   const Store = mysqlSession(session);
   const sessionPool = createPool({
     host: db.host, port: db.port, user: db.username, password: db.password,
     database: db.database, ssl: db.ssl, connectTimeout: db.connectTimeout, connectionLimit: config.getOrThrow<number>('sessionPoolMax'), queueLimit: db.extra.queueLimit,
   });
-  const store = new Store({
+  const storeOptions = {
     createDatabaseTable: false,
+    endConnectionOnClose: false,
     expiration: cookie.ttl * 1000,
     schema: { tableName: 'hyper_core_sessions' },
+  };
   // The store supports promise pools at runtime, but its types declare callback pools only.
-  }, sessionPool as unknown as NonNullable<ConstructorParameters<typeof Store>[1]>);
+  const storePool = sessionPool as unknown as NonNullable<ConstructorParameters<typeof Store>[1]>;
+  const store = new Store(storeOptions, storePool);
+  // express-session installs a cookie-specific generator on each store instance.
+  // Separate stores prevent the kiosk cookie path/lifetime from overriding account sessions.
+  const kioskStore = new Store({ ...storeOptions, expiration: kiosk.idleMs }, storePool);
   async function closeSessions() {
-    await store.close();
+    await Promise.all([store.close(), kioskStore.close()]);
     await sessionPool.end();
   }
   let sessionsClosed: Promise<void> | undefined;
@@ -67,11 +74,11 @@ async function bootstrap() {
   });
   try {
     store.on('error', error => logger.event('error', 'session_store_error', errorFields(error)));
-    const kiosk = config.getOrThrow<Configuration['kiosk']>('kiosk');
+    kioskStore.on('error', error => logger.event('error', 'kiosk_session_store_error', errorFields(error)));
     const options = { secret: cookie.secret, store, resave: false, saveUninitialized: false,
-      cookie: { httpOnly: true, secure: cookie.secure, sameSite: cookie.sameSite, maxAge: cookie.ttl * 1000 } };
+      cookie: { path: '/', httpOnly: true, secure: cookie.secure, sameSite: cookie.sameSite, maxAge: cookie.ttl * 1000 } };
     const accountSession = session({ ...options, name: cookie.name });
-    const kioskSession = session({ ...options, name: kiosk.cookieName,
+    const kioskSession = session({ ...options, store: kioskStore, name: kiosk.cookieName,
       cookie: { ...options.cookie, path: '/api/v1/kiosk', sameSite: 'lax', maxAge: kiosk.idleMs } });
     app.use((req, res, next) => {
       const useKiosk = req.path === '/api/v1/kiosk' || req.path.startsWith('/api/v1/kiosk/');
@@ -83,7 +90,7 @@ async function bootstrap() {
       if (req.method === 'POST' && req.path === '/api/v1/payments/stripe/webhook') return next();
       const supplied = req.headers['x-csrf-token'];
       const expected = req.session.csrfToken;
-      if (!origins.includes(req.headers.origin) || typeof supplied !== 'string' || !expected || Buffer.byteLength(supplied) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return res.status(403).json({ statusCode: 403, message: 'Invalid CSRF token or origin', requestId: req.requestId });
+      if (!origins.includes(req.headers.origin) || typeof supplied !== 'string' || !expected || Buffer.byteLength(supplied) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return res.status(403).json({ statusCode: 403, code: 'CSRF_INVALID', message: 'Invalid CSRF token or origin', requestId: req.requestId });
       next();
     });
     const express = app.getHttpAdapter().getInstance();

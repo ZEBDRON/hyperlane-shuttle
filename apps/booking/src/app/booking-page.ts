@@ -1,11 +1,11 @@
 import { CurrencyPipe, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, OnInit, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, effect, inject, signal, untracked } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
-import { ShuttleAuthClient, ShuttleAuthPage, ShuttlePhoneInput } from '@hyperlane-shuttle/shuttle-auth';
+import { ShuttleAuthClient, ShuttleAuthPage, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 import {
   BookingApi, BookingOptions, BookingResult, CreateBooking, Departure, Place, Quote, QuoteInput,
   RouteOption, Stop, StopChoice, bookingError,
@@ -35,6 +35,7 @@ type Side = 'pickup' | 'dropoff';
   templateUrl: './booking-page.html',
 })
 export class BookingPage implements OnInit {
+  private readonly toast = inject(ToastService);
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly api = inject(BookingApi);
   private readonly auth = inject(ShuttleAuthClient);
@@ -95,6 +96,20 @@ export class BookingPage implements OnInit {
   private readonly stops = signal<Stop[]>([]);
   private scheduleVersion = 0;
   private appliedPromo = '';
+
+  constructor() {
+    for (const errors of [this.errors, this.promoErrors, this.scheduleError, this.catalogError]) {
+      effect(() => {
+        const messages = errors();
+        untracked(() => this.toast.error(messages.join('\n')));
+      });
+    }
+    effect(() => {
+      if (this.step() === 3 && this.options() && (!this.options()?.bookingEnabled || (this.quote() && !this.paymentAvailable))) {
+        untracked(() => this.toast.warning('Online checkout is currently unavailable. Please contact dispatch.'));
+      }
+    });
+  }
 
   async ngOnInit() {
     const params = this.route.snapshot.queryParamMap;
@@ -455,6 +470,7 @@ export class BookingPage implements OnInit {
     if (!result) return;
     this.pending.set(null);
     this.result.set(result);
+    this.toast.success('Your booking request was saved. Reference ' + result.bookingNumber + '.');
     this.returnId.set(result.id);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { booking: result.id }, replaceUrl: true });
     this.focusPanel();

@@ -18,6 +18,21 @@ The current code provides the backend foundation:
 
 HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the staging verification and writer cutover gates. The worker supports dispatch notices, reminders and payment reconciliation.
 
+## Authentication tables
+
+The authentication flow uses four infrastructure tables. Each stores a different part of the login lifecycle.
+
+| Table | Purpose | Actions performed |
+| --- | --- | --- |
+| `hyper_core_sessions` | Stores browser sessions, including the CSRF token, signed-in user ID, and authentication version. | Creates an anonymous session when requesting a CSRF token, regenerates the session after login or a password change, reads it on later requests, and destroys it on logout. Kiosk sessions use a separate cookie and store instance backed by this same table. |
+| `hyper_core_auth_accounts` | Stores an account revision used to invalidate existing sessions when account access changes. | Reads the revision when loading an account. Inserts or updates it when an admin disables or re-enables the account, preventing older sessions from becoming valid again after reactivation. |
+| `hyper_core_auth_challenges` | Stores pending OTP challenges with a hashed proof, contact and browser-session hashes, expiry, and remaining verification attempts. | Creates or replaces a challenge when requesting or resending a code. Checks the proof, expiry, contact, and browser session during verification. Decrements remaining attempts for incorrect codes. Deletes challenges after successful verification, cancellation, failed delivery, password changes, or account activation changes. |
+| `hyper_core_auth_limits` | Stores rate-limit counters keyed by operation and hashed IP address or account/contact identity. | Creates, increments, and checks counters during password login, registration, OTP requests, OTP verification, and password changes. Expired counters reset on the next attempt. Registration also uses a phone-identity row to serialize duplicate-phone checks. |
+
+These tables are actively used by [AuthService](src/app/modules/auth/auth.service.ts) and the [session middleware](src/main.ts). Keep all four in the current schema.
+
+Expired challenge and rate-limit rows are cleaned up opportunistically during rate-limit checks. Each check has a 1-in-64 chance of deleting up to 500 expired rows from each table. OTP verification checks expiry directly, so expired codes are rejected even before cleanup runs.
+
 ## Run HyperCore on your Mac
 
 Run these commands from the repository root. HyperCore uses your local MariaDB database and listens on port 3000.
@@ -42,7 +57,9 @@ if [ ! -f apps/hyper-core/.env.development ]; then
 fi
 ```
 
-Check `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `SESSION_SECRET`. Keep `PORT=3000`, `SESSION_COOKIE_SECURE=false`, and `CORS_ORIGINS=http://localhost:4200,http://localhost:4201,http://localhost:4202`. For initial setup, leave `DB_SYNCHRONIZE`, `BOOKING_WRITES_ENABLED`, `WORKER_ENABLED` and `REMINDERS_ENABLED` set to `false`.
+Check `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SESSION_SECRET`, and `CORS_ORIGINS`. The launcher supplies the environment selectors. Configuration defaults provide port 3000, database port 3306, and development cookies over HTTP. Schema synchronization, booking writes, workers, and reminders default to disabled. The environment templates contain settings consumed by HyperCore and omit redundant defaults.
+
+OTP delivery uses the Twilio or SMTP settings migrated from PHP and sends to the eligible account's contact when sign-in is requested. Login attempts and resends are rate-limited. Background notifications use the separate sandbox recipient policy.
 
 ### 3. Initialize an empty local database once
 
@@ -117,7 +134,7 @@ Use `scripts/run.cjs` or the npm commands above. The launcher selects `APP_ENV`,
 
 HyperCore loads `apps/hyper-core/.env.<environment>` by default. Variables supplied by the process environment take precedence. For a deployment that supplies all settings through environment variables, set `ENV_FILE_ENABLED=false` in the process environment.
 
-Staging and production use `NODE_ENV=production`. Use separate credentials, HTTPS URLs, exact frontend origins and `SESSION_COOKIE_SECURE=true` in the selected environment file or through the deployment environment. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Use a separate schema setup account and give the API and worker runtime permissions. Build first, then start compiled JavaScript; do not use a development server for hosting.
+Staging and production use `NODE_ENV=production`. Use separate credentials, HTTPS URLs, and exact frontend origins. Session cookies default to secure in these environments. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Use a separate schema setup account and give the API and worker runtime permissions. Build first, then start compiled JavaScript; do not use a development server for hosting.
 
 Use the [Phase 10 runbook](../../sldc/phase-10/README.md) for the standalone release, Hostinger configuration, staging acceptance, cutover and rollback. Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification.
 

@@ -48,13 +48,11 @@
           }
         }
         @if (busy() || loading()) { <p role="status">Checking your booking…</p> }
-        <ng-container *ngTemplateOutlet="apiErrors; context: { messages: errors() }" />
       </section>
     } @else if (loading()) {
       <p class="booking-shell" role="status">Loading booking options…</p>
     } @else if (catalogError().length) {
       <div class="booking-shell">
-        <ng-container *ngTemplateOutlet="apiErrors; context: { messages: catalogError() }" />
         <button class="btn primary" type="button" (click)="loadCatalog()">Try again</button>
       </div>
     } @else {
@@ -97,7 +95,6 @@
                   @if (loadingTrips()) {
                     <p class="muted" role="status">Loading shuttle times…</p>
                   } @else if (scheduleError().length) {
-                    <ng-container *ngTemplateOutlet="apiErrors; context: { messages: scheduleError() }" />
                     <button class="btn ghost" type="button" (click)="loadTrips()">Retry schedule</button>
                   } @else if (trips().length) {
                     <div class="time-list">
@@ -177,7 +174,6 @@
                 }
               </div>
               <p class="total-passengers" aria-live="polite">Total passengers: <strong>{{ total }}</strong></p>
-              <ng-container *ngTemplateOutlet="apiErrors; context: { messages: errors() }" />
               <div class="step-actions">
                 <button class="btn secondary" type="button" (click)="go(0)" [disabled]="busy()">← Back</button>
                 <button class="btn primary" type="submit" [disabled]="busy()">{{ busy() ? 'Checking seats…' : 'Next →' }}</button>
@@ -275,7 +271,6 @@
                       </label>
                     }
                   </div>
-                  <ng-container *ngTemplateOutlet="apiErrors; context: { messages: promoErrors() }" />
                   @if (promoNeedsApply) { <p class="muted">Apply the changed code before continuing. To remove an applied code, clear the field and select Apply.</p> }
                   @if (busy()) { <p role="status">Checking fare and availability…</p> }
 
@@ -307,9 +302,6 @@
                       @if (safety.touched && safety.invalid) { <p class="field-error" role="alert">Accept the child safety notice to continue.</p> }
                     </div>
                   }
-                  @if (!options()?.bookingEnabled || (quote() && !paymentAvailable)) {
-                    <p class="flash error" role="status">Online checkout is currently unavailable. Please contact dispatch.</p>
-                  }
                   <div class="step-actions">
                     <button class="btn secondary" type="button" (click)="go(2)" [disabled]="busy()">← Back</button>
                     <button class="btn primary" type="submit" [disabled]="busy() || !quote() || promoNeedsApply || !paymentAvailable">
@@ -319,7 +311,6 @@
                   </div>
                 </form>
               }
-              <ng-container *ngTemplateOutlet="apiErrors; context: { messages: errors() }" />
             </section>
           }
         }
@@ -343,13 +334,6 @@
   }
 </ng-template>
 
-<ng-template #apiErrors let-messages="messages">
-  @if (messages.length) {
-    <div class="flash error" role="alert">
-      @for (message of messages; track $index) { <p>{{ message }}</p> }
-    </div>
-  }
-</ng-template>
 
 <ng-template #reviewRow let-label="label" let-value="value" let-index="index">
   <div class="booking-review-row">

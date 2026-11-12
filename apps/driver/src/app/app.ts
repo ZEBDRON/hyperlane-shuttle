@@ -1,8 +1,9 @@
 import { Component } from '@angular/core';
+import { ToastHost } from '@hyperlane-shuttle/shuttle-auth';
 import { RouterModule } from '@angular/router';
 
 @Component({
-  imports: [RouterModule],
+  imports: [RouterModule, ToastHost],
   selector: 'app-root',
   templateUrl: './app.html',
   styleUrl: './app.scss',

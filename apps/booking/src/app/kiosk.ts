@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { HYPER_CORE_API_BASE, ShuttlePhoneInput } from '@hyperlane-shuttle/shuttle-auth';
+import { HYPER_CORE_API_BASE, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 
 interface RouteChoice { routeId: string; airportId: string; cityId: string; city: string }
 interface Stop { id: string; airportId: string | null; cityId: string | null; name: string }
@@ -64,7 +64,6 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
       } @else {
         <button type="button" (click)="initialize()" [disabled]="busy()">Start booking</button>
       }
-      @if (message()) { <p role="status">{{ message() }}</p> }
     </main>
   `,
   styles: [`main { max-width: 34rem; margin: 2rem auto; padding: 1rem; } form, label { display: grid; gap: .4rem; margin: .65rem 0; } button { margin-right: .5rem; }`],
@@ -78,7 +77,7 @@ export class KioskPage implements OnInit, OnDestroy {
   private epoch = 0;
   readonly ready = signal(false);
   readonly busy = signal(false);
-  readonly message = signal('');
+  private readonly toast = inject(ToastService);
   readonly total = signal<number | null>(null);
   readonly checkout = signal<Checkout | null>(null);
   readonly trips = signal<Trip[]>([]);
@@ -110,7 +109,7 @@ export class KioskPage implements OnInit, OnDestroy {
       if (this.timer) clearTimeout(this.timer);
       this.timer = setTimeout(() => {
         this.clear();
-        this.message.set('Kiosk session ended. Start again for a new booking.');
+        this.toast.warning('Kiosk session ended. Start again for a new booking.');
       }, bootstrap.idleSeconds * 1000);
       try {
         const checkout = await this.post<Checkout>('resume', {});
@@ -195,10 +194,10 @@ export class KioskPage implements OnInit, OnDestroy {
     if (this.busy()) return;
     const epoch = this.epoch;
     this.busy.set(true);
-    this.message.set('');
+    this.toast.clear();
     try { await action(epoch); }
     catch {
-      if (epoch === this.epoch) this.message.set('Kiosk request unavailable. Check your selection or ask dispatch for help.');
+      if (epoch === this.epoch) this.toast.error('Kiosk request unavailable. Check your selection or ask dispatch for help.');
     } finally {
       if (epoch === this.epoch) this.busy.set(false);
     }

@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, UnauthorizedException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { compare, hash } from 'bcryptjs';
@@ -99,15 +99,19 @@ export class AuthService {
     const contact = channel === 'email' ? input.identifier.toLowerCase() : normalizedPhone(input.identifier);
     const id = randomBytes(16);
     const result = { challengeId: id.toString('hex') };
-    if (!contact || (channel === 'email' && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact))) return result;
+    if (!contact || (channel === 'email' && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact))) {
+      throw new BadRequestException('Enter a valid phone number or email address');
+    }
     await this.limit('otp-contact', channel + ':' + contact, 3);
     const code = String(randomInt(0, 1000000)).padStart(6, '0');
-    const issued = await this.db.transaction(async tx => {
+    await this.db.transaction(async tx => {
       const users = await this.findByContact(tx, channel, contact);
-      if (users.length !== 1 || users[0].is_active !== 1) return false;
+      if (!users.length) throw new NotFoundException({ code: 'OTP_ACCOUNT_NOT_FOUND', message: 'No Account Found. Please create an account or use a different phone number.' });
+      if (users.length !== 1) throw new ConflictException({ code: 'OTP_ACCOUNT_AMBIGUOUS', message: 'Multiple accounts match these details. Please contact support.' });
+      if (users[0].is_active !== 1) throw new ForbiddenException({ code: 'OTP_ACCOUNT_INACTIVE', message: 'Your account is inactive. Please contact support.' });
       const user = await this.loadAccount(tx, String(users[0].id), true);
-      if (!user?.is_active || this.contact(user, channel) !== contact) return false;
-      if (!this.otpAllowed(user, channel)) return false;
+      if (!user?.is_active || this.contact(user, channel) !== contact) throw new ConflictException({ code: 'OTP_ACCOUNT_CHANGED', message: 'Your account details changed. Please request a new code.' });
+      if (!this.otpAllowed(user, channel)) throw new ForbiddenException({ code: 'OTP_NOT_ALLOWED', message: 'This account requires a verified contact for code sign-in. Please sign in with your password.' });
       await tx.query(`INSERT INTO hyper_core_auth_challenges
         (user_id,channel,id,proof,contact_hash,session_hash,expires_at,remaining)
         VALUES (?,?,?,?,?,?,TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),?)
@@ -115,13 +119,22 @@ export class AuthService {
           session_hash=VALUES(session_hash),expires_at=VALUES(expires_at),remaining=VALUES(remaining)`,
       [user.id, channel, id, this.digest('otp', result.challengeId, code), this.digest('contact', contact),
         this.digest('session', request.sessionID), this.otp.ttl, this.otp.attempts]);
-      return true;
     });
-    if (issued) {
-      try { await this.delivery.send(channel, contact, code); }
-      catch { this.logger.warn('otp_delivery_failed'); }
+    let accepted = false;
+    try { accepted = await this.delivery.send(channel, contact, code); }
+    catch { this.logger.warn('otp_delivery_failed'); }
+    if (!accepted) {
+      // Match the exact challenge so a failed send cannot delete a concurrent resend.
+      await this.db.query('DELETE FROM hyper_core_auth_challenges WHERE id=?', [id]);
+      throw new HttpException({ code: 'OTP_DELIVERY_FAILED', message: 'We could not send your login code. Please try again or contact support.' }, 503);
     }
     return result;
+  }
+
+  async cancelOtp(request: Request) {
+    await this.db.query('DELETE FROM hyper_core_auth_challenges WHERE session_hash=?', [
+      this.digest('session', request.sessionID),
+    ]);
   }
 
   async verifyOtp(request: Request, input: OtpVerifyInput) {

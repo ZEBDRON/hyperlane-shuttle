@@ -33,6 +33,12 @@ export class AuthController {
     return this.auth.requestOtp(request, input);
   }
 
+  @Post('otp/cancel')
+  @HttpCode(204)
+  cancelOtp(@Req() request: Request) {
+    return this.auth.cancelOtp(request);
+  }
+
   @Post('otp/verify')
   @HttpCode(200)
   verifyOtp(@Req() request: Request, @Body() input: OtpVerifyInput) {

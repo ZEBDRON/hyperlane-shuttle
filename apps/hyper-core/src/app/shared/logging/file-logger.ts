@@ -20,6 +20,7 @@ const lifecycleMessages = [
   /^[A-Za-z0-9_]+Controller \{\/[A-Za-z0-9_/:.{}*-]*\}:$/,
   /^Mapped \{\/[A-Za-z0-9_/:.{}*-]*, [A-Z]+\} route$/,
   /^otp_delivery_failed$/,
+  /^otp_account_not_eligible$/,
 ];
 
 export function requestRoute(route: unknown) {

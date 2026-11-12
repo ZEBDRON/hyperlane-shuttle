@@ -20,6 +20,7 @@ export class JsonErrors implements ExceptionFilter {
       : typeof detail === 'string' ? detail : (detail as { message?: string | string[] })?.message;
     response.status(statusCode).json({
       statusCode,
+      ...(typeof (detail as { code?: unknown })?.code === 'string' ? { code: (detail as { code: string }).code } : {}),
       message: message ?? 'Request failed',
       requestId: request.requestId,
     });

@@ -27,8 +27,6 @@
           <p>{{ registering() && !pending() ? 'Enter your details below to start setting up your Hyperlane Shuttle account.' : 'Use your phone number to receive a one-time login code.' }}</p>
         }
 
-        @if (error()) { <div class="flash error" role="alert">{{ error() }}</div> }
-        @if (message()) { <div class="flash success" role="status">{{ message() }}</div> }
 
         @if (profile()) {
           @if (passengerAccount) {

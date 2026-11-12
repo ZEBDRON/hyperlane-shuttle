@@ -1,0 +1,87 @@
+shuttle-toast-host {
+  .p-toast {
+    width: 24rem;
+    max-width: calc(100vw - 2rem);
+    top: max(1rem, env(safe-area-inset-top));
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 1rem;
+    line-height: 1.5;
+    --p-toast-transition-duration: 150ms;
+  }
+
+  .p-toast-message {
+    margin-bottom: .75rem;
+    border: 1px solid #bfdbfe;
+    border-left-width: 4px;
+    border-radius: 14px;
+    background: #eff6ff;
+    color: #063970;
+    box-shadow: 0 8px 24px rgb(15 23 42 / 16%);
+    overflow-wrap: anywhere;
+  }
+
+  .p-toast-message-success {
+    border-color: #86efac;
+    background: #f0fdf4;
+    color: #166534;
+  }
+
+  .p-toast-message-error {
+    border-color: #fca5a5;
+    background: #fef2f2;
+    color: #991b1b;
+  }
+
+  .p-toast-message-warn {
+    border-color: #fdba74;
+    background: #fff7ed;
+    color: #9a3412;
+  }
+
+  .p-toast-message-content {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+    padding: .75rem;
+  }
+
+  .p-toast-message-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    margin-top: .6rem;
+  }
+
+  .p-toast-message-text {
+    flex: 1;
+    min-width: 0;
+    padding-top: .4rem;
+  }
+
+  .p-toast-summary { font-weight: 700; }
+
+  .p-toast-detail {
+    margin-top: .25rem;
+    white-space: pre-line;
+  }
+
+  .p-toast-close-button {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .p-toast-close-button:focus-visible {
+    outline: 3px solid #0a65a8;
+    outline-offset: 2px;
+  }
+
+  .p-toast-close-button:hover { background: rgb(15 23 42 / 8%); }
+}
