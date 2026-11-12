@@ -1,7 +1,7 @@
+import '@hyperlane-shuttle/shuttle-auth/ngx-bootstrap-compat';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { appConfig } from './app/app.config';
-import { App } from './app/app';
 
-bootstrapApplication(App, appConfig).catch((err) =>
-  console.error(err)
-);
+// Load phone-input dependencies only after the dropdown compatibility API is installed.
+Promise.all([import('./app/app.config'), import('./app/app')])
+  .then(([{ appConfig }, { App }]) => bootstrapApplication(App, appConfig))
+  .catch(console.error);

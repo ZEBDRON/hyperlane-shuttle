@@ -1,5 +1,8 @@
+@use 'intl-tel-input/build/css/intlTelInput.css';
+@use '../../../libs/shuttle-auth/src/phone-input';
 @use './booking';
 
-body:has(app-booking-page) {
+body:has(app-booking-page),
+body:has(app-account-page) {
   margin: 0;
 }

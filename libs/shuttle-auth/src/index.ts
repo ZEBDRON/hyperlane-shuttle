@@ -1,3 +1,5 @@
+export { ShuttlePhoneInput } from './phone-input';
+import { ShuttlePhoneInput } from './phone-input';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, Injectable, InjectionToken, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -70,7 +72,7 @@ export class ShuttleAuthClient {
 @Component({
   selector: 'shuttle-auth-page',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, ShuttlePhoneInput],
   template: `
     <main>
       @if (!checkoutSignIn()) { <h1>Hyperlane Shuttle</h1> }
@@ -102,7 +104,7 @@ export class ShuttleAuthClient {
             <button type="button" (click)="select('register')" [disabled]="busy()">Create account</button>
           }
         </div>
-        <form (ngSubmit)="submit()">
+        <form #authForm="ngForm" (ngSubmit)="authForm.valid && submit()">
           @if (mode() === 'otp') {
             @if (challengeId) {
               <label>Verification code <input name="code" [(ngModel)]="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
@@ -115,13 +117,17 @@ export class ShuttleAuthClient {
                 </select>
               </label>
               <label>{{ channel === 'email' ? 'Email address' : 'Phone number' }}
-                <input name="identifier" [(ngModel)]="identifier" [type]="channel === 'email' ? 'email' : 'tel'" required>
+                @if (channel === 'phone') {
+                  <shuttle-phone-input name="identifier" [(ngModel)]="identifier" required />
+                } @else {
+                  <input name="identifier" [(ngModel)]="identifier" type="email" required>
+                }
               </label>
             }
           } @else {
             @if (mode() === 'register') {
               <label>Full name <input name="fullName" [(ngModel)]="fullName" autocomplete="name" required></label>
-              <label>Phone <input name="phone" [(ngModel)]="phone" type="tel" autocomplete="tel" required></label>
+              <label>Phone <shuttle-phone-input name="phone" [(ngModel)]="phone" required /></label>
             }
             <label>Email <input name="email" [(ngModel)]="email" type="email" autocomplete="username" required></label>
             <label>Password <input name="password" [(ngModel)]="password" type="password"

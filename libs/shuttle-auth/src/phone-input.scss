@@ -1,0 +1,73 @@
+shuttle-phone-input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+}
+
+shuttle-phone-input ngx-intl-tel-input,
+shuttle-phone-input .iti {
+  display: block;
+  width: 100%;
+}
+
+shuttle-phone-input .iti input.iti__tel-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding-top: .8rem;
+  padding-bottom: .8rem;
+  font: inherit;
+  font-size: 16px;
+  background: #fff;
+  color: #0f172a;
+}
+
+shuttle-phone-input .iti input:focus-visible {
+  outline: 3px solid #0a65a8;
+  outline-offset: 2px;
+}
+
+shuttle-phone-input .iti .iti__selected-flag {
+  border-radius: 12px 0 0 12px;
+  min-height: 48px;
+}
+
+shuttle-phone-input .iti .iti__dropdown-content {
+  box-sizing: border-box;
+  width: min(350px, calc(100vw - 64px));
+  max-width: calc(100vw - 64px);
+  background: #fff;
+  color: #0f172a;
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgb(15 23 42 / 15%);
+  z-index: 1000;
+}
+
+shuttle-phone-input .iti .iti__country-list {
+  max-height: 220px;
+  width: 100%;
+  white-space: normal;
+}
+
+shuttle-phone-input .iti .iti__country {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  min-height: 44px;
+  padding: .6rem;
+}
+
+shuttle-phone-input .iti .search-container input {
+  box-sizing: border-box;
+  min-height: 48px;
+  margin: 0;
+  font-size: 16px;
+}
+
+shuttle-phone-input .iti__tel-input:disabled {
+  background: #f1f5f9;
+  opacity: 1;
+}

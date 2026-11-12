@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import { Configuration } from '../../shared/configuration/configuration';
 import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
-import { ActiveAccountInput, LoginInput, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
+import { ActiveAccountInput, CustomerRegisterInput, LoginInput, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { AuthService } from './auth.service';
 
 @Controller('auth')
@@ -19,6 +19,12 @@ export class AuthController {
   @HttpCode(200)
   login(@Req() request: Request, @Body() input: LoginInput) {
     return this.auth.login(request, input);
+  }
+
+  @Post('register/customer')
+  @HttpCode(202)
+  registerCustomer(@Req() request: Request, @Body() input: CustomerRegisterInput) {
+    return this.auth.registerCustomer(request, input);
   }
 
   @Post('otp/request')

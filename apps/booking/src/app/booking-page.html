@@ -194,10 +194,10 @@
                 <label>Email Address <input formControlName="email" type="email" autocomplete="email" required>
                   <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.email }" />
                 </label>
-                <label>Phone Number <input formControlName="phone" type="tel" autocomplete="tel" placeholder="Include +country code if outside Canada" (input)="syncTraveller()" required>
+                <label>Phone Number <shuttle-phone-input formControlName="phone" (changed)="syncTraveller()" required />
                   <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.phone, format: 'Enter a phone number with at least seven digits.' }" />
                 </label>
-                <label>Alternative Phone Number <input formControlName="altPhone" type="tel">
+                <label>Alternative Phone Number <shuttle-phone-input formControlName="altPhone" />
                   <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.altPhone, format: 'Enter a phone number with at least seven digits.' }" />
                 </label>
               </div>
@@ -212,7 +212,7 @@
                       <label>Full Legal Name <input formControlName="fullName" [readOnly]="i === 0 && useBooker.value" required>
                         <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.fullName }" />
                       </label>
-                      <label>Phone Number <input formControlName="phone" type="tel" [readOnly]="i === 0 && useBooker.value" required>
+                      <label>Phone Number <shuttle-phone-input formControlName="phone" [readOnly]="i === 0 && useBooker.value" required />
                         <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.phone, format: 'Enter a phone number with at least seven digits.' }" />
                       </label>
                       <label>Notes <input formControlName="notes" maxlength="2000"></label>

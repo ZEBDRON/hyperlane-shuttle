@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { HYPER_CORE_API_BASE } from '@hyperlane-shuttle/shuttle-auth';
+import { HYPER_CORE_API_BASE, ShuttlePhoneInput } from '@hyperlane-shuttle/shuttle-auth';
 
 interface RouteChoice { routeId: string; airportId: string; cityId: string; city: string }
 interface Stop { id: string; airportId: string | null; cityId: string | null; name: string }
@@ -10,7 +10,7 @@ interface Trip { id: string; routeId: string; departureTime: string; remaining: 
 interface Checkout { bookingNumber: string; status: string; paymentStatus: string; checkoutUrl?: string }
 
 @Component({
-  imports: [FormsModule],
+  imports: [FormsModule, ShuttlePhoneInput],
   template: `
     <main>
       <h1>Terrace Airport Shuttle</h1>
@@ -21,7 +21,7 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
         <button type="button" (click)="reset()" [disabled]="busy()">Start a new booking</button>
       } @else if (ready()) {
         <label>Date <input type="date" [(ngModel)]="date" (ngModelChange)="loadSchedule()"></label>
-        <form (ngSubmit)="submit()" (input)="total.set(null)" autocomplete="off">
+        <form #bookingForm="ngForm" (ngSubmit)="bookingForm.valid && submit()" (input)="total.set(null)" autocomplete="off">
           <label>Departure
             <select name="trip" [(ngModel)]="tripId" (ngModelChange)="changeTrip()" required>
               <option value="">Choose a departure</option>
@@ -52,7 +52,7 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
           <label>Infants <input name="infants" type="number" [(ngModel)]="infants" min="0" max="14" required></label>
           <label>Booker name <input name="booker" [(ngModel)]="name" required maxlength="255"></label>
           <label>Email <input name="email" type="email" [(ngModel)]="email" required maxlength="255"></label>
-          <label>Phone <input name="phone" type="tel" [(ngModel)]="phone" required maxlength="50"></label>
+          <label>Phone <shuttle-phone-input name="phone" [(ngModel)]="phone" (changed)="total.set(null)" required /></label>
           @if (children || infants) {
             <label><input name="safety" type="checkbox" [(ngModel)]="safety" required> I acknowledge the child seat notice.</label>
           }

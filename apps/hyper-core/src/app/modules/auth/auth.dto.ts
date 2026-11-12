@@ -14,6 +14,12 @@ export class RegisterInput extends LoginInput {
   @trimmed @Matches(/^\+?[\d ().-]{7,32}$/) phone: string;
 }
 
+export class CustomerRegisterInput {
+  @trimmed @IsString() @MinLength(1) @MaxLength(255) fullName: string;
+  @trimmed @IsEmail() @MaxLength(255) email: string;
+  @trimmed @Matches(/^\+?[\d ().-]{7,32}$/) phone: string;
+}
+
 export class OtpRequestInput {
   @IsIn(['email', 'phone']) channel: OtpChannel;
   @trimmed @IsString() @MinLength(1) @MaxLength(255) identifier: string;

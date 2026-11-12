@@ -8,7 +8,7 @@ import { Request } from 'express';
 import { DataSource, EntityManager } from 'typeorm';
 import { AccountProfile, AuthSession, UserRole } from '@hyperlane-shuttle/api-contracts';
 import { Configuration } from '../../shared/configuration/configuration';
-import { LoginInput, OtpChannel, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
+import { CustomerRegisterInput, LoginInput, OtpChannel, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { OtpDelivery } from './otp-delivery';
 
 type Account = {
@@ -23,7 +23,7 @@ const sessionAccount = `SELECT ${columns}, HEX(a.revision) AS revision FROM shut
   LEFT JOIN hyper_core_auth_accounts a ON a.user_id=u.id`;
 const dummyHash = hash('dummy-login-placeholder', 12);
 const bcryptFormat = /^\$2[aby]\$(?:0[4-9]|1[0-6])\$[./A-Za-z0-9]{53}$/;
-const phoneDigits = "REGEXP_REPLACE(COALESCE(phone,''), '[^0-9]', '')";
+const phoneDigits = "REGEXP_REPLACE(COALESCE(NULLIF(TRIM(phone),''),alt_phone,''), '[^0-9]', '')";
 
 function normalizedPhone(value: string) {
   if (!/^\+?[\d ().-]{7,32}$/.test(value)) return null;
@@ -86,6 +86,11 @@ export class AuthService {
     }
     // Keep compatible PHP hashes during coexistence.
     return this.startSession(request, user);
+  }
+
+  async registerCustomer(request: Request, input: CustomerRegisterInput) {
+    await this.register({ ...input, password: randomBytes(32).toString('hex') }, request.ip ?? '');
+    return this.requestOtp(request, { channel: 'phone', identifier: input.phone });
   }
 
   async requestOtp(request: Request, input: OtpRequestInput) {
@@ -249,7 +254,7 @@ export class AuthService {
   }
 
   private contact(user: Account, channel: OtpChannel) {
-    return channel === 'email' ? user.email.trim().toLowerCase() : normalizedPhone(user.phone ?? '');
+    return channel === 'email' ? user.email.trim().toLowerCase() : normalizedPhone(user.phone?.trim() || user.alt_phone?.trim() || '');
   }
 
   private digest(...parts: string[]) {

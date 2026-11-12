@@ -1,0 +1,109 @@
+<div class="booking-page account-page">
+  <header class="shuttle-top">
+    <div class="shuttle-brand">
+      <a class="shuttle-brand-home" href="https://hyperlane.ca/">
+        <img src="hyperlane-logo.png" alt="">
+        <span class="shuttle-brand-name">Hyperlane Shuttle</span>
+      </a>
+    </div>
+    <nav aria-label="Main navigation"><a class="btn primary account-book-button" routerLink="/shuttle/book">Book</a></nav>
+  </header>
+
+  <main class="dashboard-main" [attr.aria-busy]="loading() || busy()">
+    @if (loading()) {
+      <section class="auth-card"><p role="status">Loading your account…</p></section>
+    } @else {
+      <section class="auth-card" [class.account-dashboard]="profile()" aria-labelledby="account-title">
+        @if (profile(); as account) {
+          <h1 id="account-title">Welcome, {{ account.fullName }}</h1>
+          @if (passengerAccount) {
+            <p>Manage your shuttle bookings and payments.</p>
+          }
+          <button class="btn secondary wide" type="button" (click)="logout()" [disabled]="busy()">
+            {{ busy() ? 'Please wait…' : 'Sign out' }}
+          </button>
+        } @else {
+          <h1 id="account-title">{{ registering() && !pending() ? 'Create an account' : 'Sign in' }}</h1>
+          <p>{{ registering() && !pending() ? 'Enter your details below to start setting up your Hyperlane Shuttle account.' : 'Use your phone number to receive a one-time login code.' }}</p>
+        }
+
+        @if (error()) { <div class="flash error" role="alert">{{ error() }}</div> }
+        @if (message()) { <div class="flash success" role="status">{{ message() }}</div> }
+
+        @if (profile()) {
+          @if (passengerAccount) {
+            <div class="bookings-heading">
+              <h2>Your bookings</h2>
+              <button class="btn ghost" type="button" [disabled]="busy()" (click)="retryBookings()">Refresh</button>
+            </div>
+            <ul class="account-bookings">
+              @for (booking of bookings(); track booking.id) {
+                <li>
+                  <h3>{{ booking.bookingNumber }}</h3>
+                  <p class="booking-status">{{ statusLabel(booking.status) }}</p>
+                  @if (booking.paymentStatus) { <p>Payment <span class="booking-status">{{ statusLabel(booking.paymentStatus) }}</span></p> }
+                  <div class="booking-actions">
+                    @if (booking.status === 'pending_payment') {
+                      <button class="btn primary" type="button" [disabled]="busy()" (click)="pay(booking.id)">Continue payment</button>
+                    }
+                    @if (booking.paymentStatus === 'paid') {
+                      <a class="btn ghost" [href]="receiptUrl(booking.id)">PDF receipt</a>
+                    }
+                  </div>
+                </li>
+              } @empty {
+                <li>No bookings to display.</li>
+              }
+            </ul>
+            <a class="btn primary wide" routerLink="/shuttle/book">Book Airport Shuttle</a>
+          }
+        } @else if (pending()) {
+          <p class="contact-hint">Enter the code for your phone ending in {{ phoneHint }}.</p>
+          <form class="mini-form" #verifyForm="ngForm" (ngSubmit)="verifyForm.valid && verifyCode()">
+            <label>Verification Code
+              <input #primaryInput name="code" [(ngModel)]="code" inputmode="numeric" autocomplete="one-time-code"
+                pattern="[0-9]{6}" minlength="6" maxlength="6" required [disabled]="busy()" aria-describedby="code-help">
+            </label>
+            <small id="code-help">Enter all 6 digits from your text message.</small>
+            <button class="btn primary wide" type="submit" [disabled]="busy() || !verifyForm.valid">{{ busy() ? 'Please wait…' : 'Verify and sign in' }}</button>
+          </form>
+          <div class="auth-actions">
+            <button class="btn ghost wide" type="button" (click)="requestCode()" [disabled]="busy()">Send new code</button>
+            <button class="btn secondary wide" type="button" (click)="changePhone()" [disabled]="busy()">Use a different phone number</button>
+          </div>
+        } @else if (registering()) {
+          <form class="mini-form" #registerForm="ngForm" (ngSubmit)="registerForm.valid && register()">
+            <label>Full Name <input #primaryInput name="fullName" [(ngModel)]="fullName" autocomplete="name" maxlength="255" pattern=".*\S.*" required [disabled]="busy()"></label>
+            <label>Email Address <input name="email" [(ngModel)]="email" type="email" email autocomplete="email" maxlength="255" required [disabled]="busy()"></label>
+            <label>Phone Number
+              <shuttle-phone-input name="phone" [(ngModel)]="identifier" required [disabled]="busy()" />
+            </label>
+            <small id="phone-help">Select your country code, then enter your phone number.</small>
+            <button class="btn primary wide" type="submit" [disabled]="busy() || !registerForm.valid">{{ busy() ? 'Creating account…' : 'Create an account' }}</button>
+          </form>
+          <div class="hint-box"><strong>Already have an account?</strong> <a routerLink="/account">Return to sign in</a>.</div>
+        } @else {
+          <form class="mini-form" #phoneForm="ngForm" (ngSubmit)="phoneForm.valid && requestCode()">
+            <label>Phone Number
+              <shuttle-phone-input name="identifier" [(ngModel)]="identifier" required [disabled]="busy()" />
+            </label>
+            <small id="phone-help">Select your country code, then enter your phone number.</small>
+            <button class="btn primary wide" type="submit" [disabled]="busy() || !phoneForm.valid">{{ busy() ? 'Sending code…' : 'Send login code' }}</button>
+          </form>
+          <div class="auth-actions"><a class="btn secondary wide" routerLink="/account/create">Create an account</a></div>
+        }
+
+        @if (!profile() && !registering()) {
+          <div class="hint-box">
+            <strong>First-time passenger?</strong> You do not need to sign up first. Start with
+            <a routerLink="/shuttle/book">Book Airport Shuttle</a>; you can create your account during checkout.
+          </div>
+        }
+      </section>
+    }
+  </main>
+  <footer class="shuttle-footer">
+    <p>Hyperlane Solutions Ltd. • Terrace, BC • <a href="tel:+12509224620">+1 250-922-4620</a> •
+      <a href="mailto:support@hyperlane.ca">support@hyperlane.ca</a></p>
+  </footer>
+</div>

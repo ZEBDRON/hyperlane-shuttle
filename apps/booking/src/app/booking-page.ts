@@ -5,7 +5,7 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
-import { ShuttleAuthClient, ShuttleAuthPage } from '@hyperlane-shuttle/shuttle-auth';
+import { ShuttleAuthClient, ShuttleAuthPage, ShuttlePhoneInput } from '@hyperlane-shuttle/shuttle-auth';
 import {
   BookingApi, BookingOptions, BookingResult, CreateBooking, Departure, Place, Quote, QuoteInput,
   RouteOption, Stop, StopChoice, bookingError,
@@ -31,7 +31,7 @@ type Side = 'pickup' | 'dropoff';
 
 @Component({
   selector: 'app-booking-page',
-  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage],
+  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage, ShuttlePhoneInput],
   templateUrl: './booking-page.html',
 })
 export class BookingPage implements OnInit {
@@ -267,7 +267,7 @@ export class BookingPage implements OnInit {
     if (control.hasError('past')) return 'Choose a future date or departure.';
     if (control.hasError('required')) return 'This field is required.';
     if (control.hasError('email')) return 'Enter a valid email address.';
-    if (control.hasError('phoneCountry') && !control.hasError('pattern')) return 'Enter a valid Canadian number or include the international calling code.';
+    if (control.hasError('phoneCountry') && !control.hasError('pattern')) return 'Select your country code and enter a valid phone number.';
     if (control.hasError('maxlength')) return 'This entry is too long.';
     return 'Check the format of this field.';
   }
