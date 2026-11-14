@@ -59,6 +59,10 @@ export class RevisionInput {
   @IsInt() @Min(0) @Max(4294967294) revision: number;
 }
 
+export class CancelBookingInput extends RevisionInput {
+  @IsOptional() @IsString() @Matches(nonBlank) @MaxLength(500) reason?: string;
+}
+
 export class EditBookingInput extends RevisionInput {
   @IsDefined() @IsObject() @ValidateNested() @Type(() => BookerInput) booker: BookerInput;
 }

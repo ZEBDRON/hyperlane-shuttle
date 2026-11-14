@@ -9,6 +9,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { ShuttleAuthClient, ShuttlePhoneInput, ToastService, otpErrorMessage } from '@hyperlane-shuttle/shuttle-auth';
 import { BookingEditor } from './booking-editor';
+import { BookingCancel } from './booking-cancel';
 import { MobileNavigation } from './mobile-navigation';
 import { HelpContent } from './help-content';
 
@@ -18,7 +19,7 @@ const pendingKey = 'hyperlane.pending-login';
 
 @Component({
   selector: 'app-account-page',
-  imports: [FormsModule, RouterLink, ShuttlePhoneInput, BookingEditor, DatePipe, NgTemplateOutlet, ProfileEditor, SavedPassengers, MobileNavigation, HelpContent],
+  imports: [FormsModule, RouterLink, ShuttlePhoneInput, BookingEditor, BookingCancel, DatePipe, NgTemplateOutlet, ProfileEditor, SavedPassengers, MobileNavigation, HelpContent],
   templateUrl: './account-page.html',
   styleUrl: './account-page.scss',
 })
@@ -47,6 +48,7 @@ export class AccountPage implements OnInit {
     ];
   });
   readonly editingBookingId = signal<string | null>(null);
+  readonly cancellingBookingId = signal<string | null>(null);
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly registering = signal(this.route.snapshot.data['register'] === true);
@@ -235,9 +237,22 @@ export class AccountPage implements OnInit {
 
   async bookingSaved() {
     this.editingBookingId.set(null);
+    this.cancellingBookingId.set(null);
     this.busy.set(true);
     try { await this.loadBookings(); }
     finally { this.busy.set(false); }
+  }
+
+  modifyBooking(id: string) {
+    if (this.busy()) return;
+    this.cancellingBookingId.set(null);
+    this.editingBookingId.set(this.editingBookingId() === id ? null : id);
+  }
+
+  requestCancellation(id: string) {
+    if (this.busy()) return;
+    this.editingBookingId.set(null);
+    this.cancellingBookingId.set(this.cancellingBookingId() === id ? null : id);
   }
 
   async pay(id: string) {

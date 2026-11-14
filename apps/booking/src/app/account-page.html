@@ -109,8 +109,16 @@
                           <button class="btn ghost" type="button" [disabled]="busy()"
                             [attr.aria-label]="'Modify booking ' + booking.bookingNumber"
                             [attr.aria-expanded]="editingBookingId() === booking.id"
-                            (click)="editingBookingId.set(editingBookingId() === booking.id ? null : booking.id)">
+                            (click)="modifyBooking(booking.id)">
                             <i class="pi pi-pencil" aria-hidden="true"></i> Modify Booking
+                          </button>
+                        }
+                        @if (['pending_payment', 'pending_confirmation', 'confirmed'].includes(booking.status)) {
+                          <button class="btn ghost" type="button" [disabled]="busy()"
+                            [attr.aria-label]="'Cancel booking ' + booking.bookingNumber"
+                            [attr.aria-expanded]="cancellingBookingId() === booking.id"
+                            (click)="requestCancellation(booking.id)">
+                            <i class="pi pi-times-circle" aria-hidden="true"></i> Cancel booking
                           </button>
                         }
                         @if (booking.status === 'pending_payment') {
@@ -123,6 +131,10 @@
                       @if (editingBookingId() === booking.id) {
                         <app-booking-editor [bookingId]="booking.id" (savingChange)="busy.set($event)"
                           (saved)="bookingSaved()" (closed)="editingBookingId.set(null)" />
+                      }
+                      @if (cancellingBookingId() === booking.id) {
+                        <app-booking-cancel [bookingId]="booking.id" (savingChange)="busy.set($event)"
+                          (saved)="bookingSaved()" (closed)="cancellingBookingId.set(null)" />
                       }
                     </article>
                   } @empty {

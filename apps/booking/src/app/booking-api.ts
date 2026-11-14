@@ -38,6 +38,7 @@ export interface BookingDetail {
   id: string;
   bookingNumber: string;
   status: string;
+  paymentStatus?: string;
   revision: number;
   serviceMode: string;
   routeId: string | null;
@@ -98,6 +99,13 @@ export class BookingApi {
   reschedule(id: string, input: { revision: number; tripId: string; pickup?: StopChoice; dropoff?: StopChoice }) {
     return this.auth.write<{ id: string; revision: number }>(
       '/bookings/' + encodeURIComponent(id) + '/reschedule', input, 'POST',
+    );
+  }
+
+  cancel(id: string, revision: number, reason: string) {
+    return this.auth.write<{ id: string; status: 'cancelled'; revision: number; refundReviewRequired: boolean }>(
+      '/bookings/' + encodeURIComponent(id) + '/cancel',
+      { revision, ...(reason.trim() ? { reason: reason.trim() } : {}) }, 'POST',
     );
   }
 

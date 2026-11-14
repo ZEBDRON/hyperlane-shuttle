@@ -112,6 +112,21 @@ For deployment, set the API's HTTPS URL in each app's [Angular environment file]
 
 For a file-based staging deployment, copy [`.env.staging.example`](.env.staging.example) to `.env.staging` and fill in the staging database credentials and session secret. With environment-only deployment, set the same values on the host and use `ENV_FILE_ENABLED=false`. Enable Stripe Checkout only after setting the staging Stripe test credentials and webhook secret.
 
+## Passenger booking cancellation
+
+`POST /api/v1/bookings/:id/cancel` cancels a booking owned by the signed-in customer, hotel, or corporate account. Send the session cookie and `X-CSRF-Token` header, with the latest booking revision from `GET /api/v1/bookings/:id`.
+
+```json
+{
+  "revision": 2,
+  "reason": "Travel plans changed"
+}
+```
+
+The reason is optional. Pending-payment, pending-confirmation, and confirmed bookings can be cancelled before departure. The operation releases the reservation, reconciles promotion usage, records an audit entry, and queues a cancellation notice when notifications are enabled. Repeating a completed cancellation returns the cancelled state.
+
+Open card checkout sessions are verified and expired before releasing the reservation. In-flight or unresolved card payments require retry or reconciliation. Payments already made are retained for dispatch to review for a refund. The response includes `refundReviewRequired` for paid bookings. Cancellation performs no automatic refund.
+
 ## Other commands
 
 Run these from `/Users/sebinalbert/repos/hyperlane-shuttle` after `cd` into that directory.

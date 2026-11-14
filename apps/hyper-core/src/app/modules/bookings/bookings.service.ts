@@ -9,7 +9,7 @@ import { AccountProfile, BookingStatus } from '@hyperlane-shuttle/api-contracts'
 import { enqueue, idempotent } from '../../shared/database/commands';
 import { assertTransition } from '../../shared/database/transitions';
 import {
-  AmendCharterInput, AttendanceInput, BookerInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
+  AmendCharterInput, AttendanceInput, BookerInput, CancelBookingInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
   QuoteInput, RescheduleInput, StatusInput, bookingId,
 } from './booking.dto';
 import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
@@ -144,6 +144,61 @@ export class BookingsService {
         WHERE id=?`, [...bookerColumns(input.booker), id]);
       await this.audit(tx, id, actor.id, 'edit_contact', {});
     });
+  }
+
+  cancellationSnapshot(actor: AccountProfile, id: string, input: CancelBookingInput) {
+    this.requireWrites();
+    return writeTransaction(this.db, tx => this.cancellationBooking(tx, actor, id, input.revision));
+  }
+
+  cancel(actor: AccountProfile, id: string, input: CancelBookingInput, expiredSessions: readonly string[]) {
+    this.requireWrites();
+    return writeTransaction(this.db, async tx => {
+      const booking = await this.cancellationBooking(tx, actor, id, input.revision);
+      if (booking.status === 'cancelled') {
+        return { id, status: 'cancelled', revision: booking.hyper_core_revision, refundReviewRequired: booking.payment_status === 'paid' };
+      }
+      const attempts = await tx.query(`SELECT a.session_id,a.creation_started,p.status
+        FROM hyper_core_card_attempts a JOIN shuttle_payments p ON p.id=a.payment_id AND p.booking_id=a.booking_id AND p.method='card'
+        WHERE a.booking_id=? FOR UPDATE`, [id]);
+      if (booking.payment_method === 'card' && booking.status === 'pending_payment' && !attempts.length) {
+        throw new ConflictException('This card booking needs operator reconciliation before cancellation.');
+      }
+      for (const attempt of attempts) {
+        if (attempt.status === 'pending' && (attempt.session_id || attempt.creation_started) &&
+            (!attempt.session_id || !expiredSessions.includes(attempt.session_id))) {
+          throw new ConflictException('Card payment is being processed. Please try again shortly or contact dispatch.');
+        }
+      }
+      if (booking.payment_method === 'card' && !['paid', 'refunded'].includes(booking.payment_status) &&
+          (booking.stripe_payment_intent || (booking.stripe_session_id && !expiredSessions.includes(booking.stripe_session_id)))) {
+        throw new ConflictException('Card payment needs reconciliation before cancellation. Please contact dispatch.');
+      }
+      const promo = booking.promo_code && cents(booking.discount_amount) > 0
+        ? await this.pricing.promo(tx, booking.promo_code, true) : null;
+      const reason = input.reason?.trim() || 'Cancelled by passenger';
+      await tx.query(`UPDATE shuttle_bookings SET status='cancelled',cancellation_reason=?,
+        payment_status=IF(payment_status='pending','unpaid',payment_status),hyper_core_revision=hyper_core_revision+1 WHERE id=?`, [reason, id]);
+      await tx.query("UPDATE shuttle_payments SET status='failed' WHERE booking_id=? AND status='pending'", [id]);
+      if (promo) await this.pricing.reconcilePromo(tx, promo);
+      if (this.config.get<boolean>('notifications.enabled')) {
+        await enqueue(tx, 'booking-notice', `booking-status:${id}:${booking.hyper_core_revision + 1}`, { bookingId: id, status: 'cancelled' });
+      }
+      await this.audit(tx, id, actor.id, 'cancel', { from: booking.status, reason });
+      return { id, status: 'cancelled', revision: booking.hyper_core_revision + 1, refundReviewRequired: booking.payment_status === 'paid' };
+    });
+  }
+
+  private async cancellationBooking(tx: EntityManager, actor: AccountProfile, id: string, revision: number): Promise<Booking> {
+    if (!bookingId.test(id) || !['customer', 'hotel', 'corporate'].includes(actor.role)) throw new NotFoundException('Booking not found');
+    const [booking]: Booking[] = await tx.query('SELECT * FROM shuttle_bookings WHERE id=? FOR UPDATE', [id]);
+    if (!booking || String(booking.user_id) !== actor.id) throw new NotFoundException('Booking not found');
+    if (booking.status === 'cancelled') return booking;
+    if (booking.hyper_core_revision !== revision) throw new ConflictException('Booking changed. Reload it before cancelling');
+    assertTransition('booking', booking.status, BookingStatus.Cancelled);
+    await this.pricing.lockTrips(tx, booking.trip_id);
+    await this.requireEditable(tx, booking);
+    return booking;
   }
 
   reschedule(actor: AccountProfile, id: string, input: RescheduleInput) {

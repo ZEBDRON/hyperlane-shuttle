@@ -1,10 +1,11 @@
 import {
-  Controller, Headers, HttpCode, Param, Post, RawBodyRequest, Req, UseGuards,
+  Body, Controller, Headers, HttpCode, Param, Post, RawBodyRequest, Req, UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { PaymentsService } from './payments.service';
 import { Stripe } from './stripe';
+import { CancelBookingInput } from '../bookings/booking.dto';
 
 @Controller('payments/stripe')
 export class StripeWebhookController {
@@ -22,6 +23,12 @@ export class StripeWebhookController {
 @UseGuards(SessionGuard)
 export class CheckoutController {
   constructor(private readonly payments: PaymentsService) {}
+
+  @Post('cancel')
+  @HttpCode(200)
+  cancel(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() input: CancelBookingInput) {
+    return this.payments.cancelBooking(req.principal, id, input);
+  }
 
   @Post('checkout')
   @HttpCode(200)

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Configuration } from '../../shared/configuration/configuration';
 
 export interface StripeSession {
@@ -39,6 +39,12 @@ export class Stripe {
   retrieve(id: string): Promise<StripeSession> {
     if (!/^cs_(test|live)_[A-Za-z0-9_]{1,240}$/.test(id)) throw new BadRequestException('Invalid Checkout Session');
     return this.call('/checkout/sessions/' + id);
+  }
+
+  expire(id: string): Promise<StripeSession> {
+    if (!/^cs_(test|live)_[A-Za-z0-9_]{1,240}$/.test(id)) throw new BadRequestException('Invalid Checkout Session');
+    return this.call('/checkout/sessions/' + id + '/expire', new URLSearchParams(),
+      'hyper-core-cancel-' + createHash('sha256').update(id).digest('hex'));
   }
 
   create(input: { bookingId: string; paymentId: string; bookingNumber: string; token: string; amount: number;

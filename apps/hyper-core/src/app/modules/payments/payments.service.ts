@@ -6,7 +6,7 @@ import { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { DataSource, EntityManager } from 'typeorm';
 import { BookingsService } from '../bookings/bookings.service';
 import { BookingPricing, cents } from '../bookings/booking-pricing';
-import { bookingId } from '../bookings/booking.dto';
+import { CancelBookingInput, bookingId } from '../bookings/booking.dto';
 import { Stripe, StripeEvent, StripeSession } from './stripe';
 
 const staff = ['super_admin', 'airport_admin', 'dispatcher'];
@@ -27,6 +27,38 @@ const selectAttempt = `SELECT a.*,p.amount,p.status AS attempt_status,b.booking_
 @Injectable()
 export class PaymentsService {
   constructor(private readonly db: DataSource, private readonly stripe: Stripe, private readonly pricing: BookingPricing, private readonly bookings: BookingsService, private readonly config: ConfigService) {}
+
+  async cancelBooking(actor: AccountProfile, id: string, input: CancelBookingInput) {
+    const booking = await this.bookings.cancellationSnapshot(actor, id, input);
+    const expiredSessions: string[] = [];
+    if (booking.status !== 'cancelled' && booking.payment_method === 'card') {
+      const attempts: Attempt[] = await this.db.query(
+        selectAttempt + " WHERE a.booking_id=? AND p.status='pending' ORDER BY a.payment_id", [id],
+      );
+      for (const attempt of attempts) {
+        if (!attempt.session_id) {
+          if (attempt.creation_started) throw new ConflictException('Card checkout is being prepared. Please try again shortly.');
+          continue;
+        }
+        let session = await this.stripe.retrieve(attempt.session_id);
+        if (session.id !== attempt.session_id || !this.matches(attempt, session)) throw new ConflictException('Checkout Session does not match this booking');
+        if (session.status === 'open' && session.payment_status === 'unpaid') {
+          try { session = await this.stripe.expire(attempt.session_id); }
+          catch { session = await this.stripe.retrieve(attempt.session_id); }
+        }
+        if (session.id !== attempt.session_id || !this.matches(attempt, session)) throw new ConflictException('Checkout Session does not match this booking');
+        if (session.status === 'complete' && session.payment_status === 'paid') {
+          await this.apply(attempt.token, session);
+          throw new ConflictException('Payment completed while cancelling. Refresh your bookings and review the payment before cancelling again.');
+        }
+        if (session.status !== 'expired' || session.payment_status !== 'unpaid') {
+          throw new ConflictException('Payment is being processed. Please try again shortly or contact dispatch.');
+        }
+        expiredSessions.push(session.id);
+      }
+    }
+    return this.bookings.cancel(actor, id, input, expiredSessions);
+  }
 
   async publicCheckout(actor: AccountProfile, id: string, start: boolean) {
     if (!bookingId.test(id) || (!staff.includes(actor.role) && !['customer','hotel','corporate'].includes(actor.role))) {
