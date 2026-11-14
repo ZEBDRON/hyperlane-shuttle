@@ -34,6 +34,22 @@ export interface Quote {
   promoCode: string | null;
 }
 export interface Traveller { fullName: string; phone: string; notes: string }
+export interface BookingDetail {
+  id: string;
+  bookingNumber: string;
+  status: string;
+  revision: number;
+  serviceMode: string;
+  routeId: string | null;
+  tripId: string | null;
+  tripDate: string | null;
+  pickupPointId: string | null;
+  dropoffPointId: string | null;
+  pickupAddressId: string | null;
+  dropoffAddressId: string | null;
+  pickupName: string | null;
+  dropoffName: string | null;
+}
 export interface CreateBooking extends QuoteInput {
   booker: { name: string; email: string; phone: string; altPhone: string; address: string; notes: string };
   travellers: Traveller[];
@@ -71,6 +87,18 @@ export class BookingApi {
 
   options() {
     return firstValueFrom(this.http.get<BookingOptions>(this.auth.url('/catalog/booking-options')));
+  }
+
+  detail(id: string) {
+    return firstValueFrom(this.http.get<BookingDetail>(
+      this.auth.url('/bookings/' + encodeURIComponent(id)), { withCredentials: true },
+    ));
+  }
+
+  reschedule(id: string, input: { revision: number; tripId: string; pickup?: StopChoice; dropoff?: StopChoice }) {
+    return this.auth.write<{ id: string; revision: number }>(
+      '/bookings/' + encodeURIComponent(id) + '/reschedule', input, 'POST',
+    );
   }
 
   quote(input: QuoteInput) {

@@ -1,0 +1,51 @@
+<section class="booking-editor" aria-label="Modify booking" [attr.aria-busy]="loading() || saving()">
+  <h4>Modify Booking</h4>
+  <p>Choose a new shuttle date, time, pickup, and drop-off on the same route. Times are shown in Pacific time.</p>
+  @if (loading()) {
+    <p role="status">Loading booking details…</p>
+  } @else {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <div class="contact-grid">
+        <label>Trip date <input formControlName="date" type="date" [min]="today" (change)="loadTrips()" required></label>
+        <label>Shuttle time
+          <select formControlName="tripId" required>
+            <option value="">{{ loadingTrips() ? 'Loading times…' : 'Select a shuttle time' }}</option>
+            @for (trip of trips(); track trip.id) { <option [value]="trip.id">{{ trip.departure_time.slice(0, 5) }}</option> }
+          </select>
+        </label>
+        @if (customPickup()) {
+          <div><strong>Pickup address</strong><p>{{ customPickup() }}</p></div>
+        } @else {
+          <label>Pickup point
+            <select formControlName="pickupPointId" required>
+              <option value="">Select pickup</option>
+              @for (stop of pickupOptions(); track stop.id) { <option [value]="stop.id">{{ stop.name }}</option> }
+            </select>
+          </label>
+        }
+        @if (customDropoff()) {
+          <div><strong>Drop-off address</strong><p>{{ customDropoff() }}</p></div>
+        } @else {
+          <label>Drop-off point
+            <select formControlName="dropoffPointId" required>
+              <option value="">Select drop-off</option>
+              @for (stop of dropoffOptions(); track stop.id) { <option [value]="stop.id">{{ stop.name }}</option> }
+            </select>
+          </label>
+        }
+      </div>
+      @if (!loadingTrips() && !trips().length) {
+        <p>No shuttle times are available for this date. Choose another date or retry.</p>
+        <button class="btn ghost" type="button" (click)="loadTrips()" [disabled]="saving()">Retry times</button>
+      }
+      <div class="editor-actions">
+        @if (conflict()) {
+          <button class="btn primary" type="button" (click)="load()">Reload latest details</button>
+        } @else {
+          <button class="btn primary" type="submit" [disabled]="saving() || loadingTrips() || form.invalid">{{ saving() ? 'Saving…' : 'Save Changes' }}</button>
+        }
+        <button class="btn ghost" type="button" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
+      </div>
+    </form>
+  }
+</section>

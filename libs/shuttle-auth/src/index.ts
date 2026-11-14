@@ -30,6 +30,10 @@ interface BookingSummary {
   bookingNumber: string;
   status: string;
   paymentStatus?: string;
+  tripDate?: string | null;
+  departureTime?: string | null;
+  passengerTotal?: number;
+  serviceMode?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -48,8 +52,10 @@ export class ShuttleAuthClient {
     return firstValueFrom(this.http.get<AccountProfile>(this.url('/auth/me'), this.options));
   }
 
-  bookings() {
-    return firstValueFrom(this.http.get<Page<BookingSummary>>(this.url('/bookings'), this.options));
+  bookings(page = 1) {
+    return firstValueFrom(this.http.get<Page<BookingSummary>>(this.url('/bookings'), {
+      ...this.options, params: { page, pageSize: 100 },
+    }));
   }
 
   mutate<T>(path: string, body: unknown, method: 'POST' | 'PUT' = 'POST') {
@@ -62,7 +68,7 @@ export class ShuttleAuthClient {
     );
   }
 
-  async write<T>(path: string, body: unknown, method: 'POST' | 'PUT', headers: Record<string, string> = {}): Promise<T> {
+  async write<T>(path: string, body: unknown, method: 'POST' | 'PUT' | 'PATCH', headers: Record<string, string> = {}): Promise<T> {
     const send = async () => {
       const token = await this.getCsrfToken();
       return firstValueFrom(this.http.request<T>(method, this.url(path), {

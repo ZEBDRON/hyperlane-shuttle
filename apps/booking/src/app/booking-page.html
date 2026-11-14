@@ -7,7 +7,7 @@
       </a>
       <span class="shuttle-brand-note">Please pre-book all scheduled shuttles.</span>
     </div>
-    <nav class="shuttle-nav" aria-label="Account"><a routerLink="/account">{{ account() ? 'View Dashboard' : 'Sign in' }}</a></nav>
+    <nav class="shuttle-nav" aria-label="Account"><a [routerLink]="account() ? '/account' : '/login'">{{ account() ? 'View Dashboard' : 'Sign in' }}</a></nav>
   </header>
 
   <main class="shuttle-main">

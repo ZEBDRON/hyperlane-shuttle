@@ -6,53 +6,138 @@
         <span class="shuttle-brand-name">Hyperlane Shuttle</span>
       </a>
     </div>
-    <nav aria-label="Main navigation"><a class="btn primary account-book-button" routerLink="/shuttle/book">Book</a></nav>
+    <nav class="account-header-actions" aria-label="Main navigation">
+      <a class="btn primary account-book-button" routerLink="/shuttle/book">Book</a>
+      @if (profile()) {
+        <div class="account-menu" #accountMenu (keydown.escape)="closeMenu(); $event.stopPropagation()">
+          <button #menuTrigger class="account-menu-toggle" type="button" aria-controls="account-navigation"
+            [attr.aria-expanded]="menuOpen()" [attr.aria-label]="menuOpen() ? 'Close account menu' : 'Open account menu'"
+            (click)="menuOpen.set(!menuOpen())">
+            <i class="pi" [class.pi-bars]="!menuOpen()" [class.pi-times]="menuOpen()" aria-hidden="true"></i>
+          </button>
+          @if (menuOpen()) {
+            <nav id="account-navigation" class="account-menu-items" aria-label="Account">
+              <ng-container *ngTemplateOutlet="accountNavigation" />
+            </nav>
+          }
+        </div>
+      }
+    </nav>
   </header>
 
-  <main class="dashboard-main" [attr.aria-busy]="loading() || busy()">
+  <main class="dashboard-main" [class.dashboard-layout]="profile()" [attr.aria-busy]="loading() || busy()">
+    @if (profile(); as account) {
+      <aside class="dashboard-sidebar" aria-label="Account overview">
+        <div class="dashboard-sidebar-profile">
+          <div class="dashboard-avatar" aria-hidden="true">{{ account.fullName.slice(0, 1).toUpperCase() || 'U' }}</div>
+          <div class="dashboard-identity">
+            <p class="dashboard-sidebar-label">Account</p>
+            <h2>{{ account.fullName }}</h2>
+          </div>
+        </div>
+        <nav class="dashboard-menu" aria-label="Dashboard menu">
+          <ng-container *ngTemplateOutlet="accountNavigation" />
+        </nav>
+      </aside>
+    }
     @if (loading()) {
       <section class="auth-card"><p role="status">Loading your account…</p></section>
     } @else {
-      <section class="auth-card" [class.account-dashboard]="profile()" aria-labelledby="account-title">
+      <section class="auth-card" [class.account-dashboard]="profile()" [class.dashboard-overview]="profile() && activeTab() === 'bookings'" aria-labelledby="account-title">
         @if (profile(); as account) {
-          <h1 id="account-title">Welcome, {{ account.fullName }}</h1>
+          <div class="dashboard-welcome"><p class="dashboard-eyebrow">My account</p><h1 id="account-title">Welcome, {{ account.fullName }}</h1></div>
           @if (passengerAccount) {
-            <p>Manage your shuttle bookings and payments.</p>
+            <p>Manage your shuttle bookings, profile, and payments.</p>
           }
-          <button class="btn secondary wide" type="button" (click)="logout()" [disabled]="busy()">
-            {{ busy() ? 'Please wait…' : 'Sign out' }}
-          </button>
         } @else {
           <h1 id="account-title">{{ registering() && !pending() ? 'Create an account' : 'Sign in' }}</h1>
           <p>{{ registering() && !pending() ? 'Enter your details below to start setting up your Hyperlane Shuttle account.' : 'Use your phone number to receive a one-time login code.' }}</p>
         }
 
 
-        @if (profile()) {
-          @if (passengerAccount) {
+        @if (profile(); as account) {
+          @if (activeTab() === 'profile') {
+            <section aria-labelledby="profile-heading">
+              <h2 id="profile-heading">Your profile</h2>
+              @if (!account.phoneVerified && !account.emailVerified) {
+                <div class="profile-verification-notice" role="status">
+                  <i class="pi pi-info-circle" aria-hidden="true"></i>
+                  <div>
+                    <strong>Account verification pending.</strong>
+                    <p>Contact support for help verifying your account details.</p>
+                  </div>
+                </div>
+              }
+              <app-profile-editor [profile]="account" (updated)="profile.set($event)" (savingChange)="busy.set($event)" />
+            </section>
+          } @else if (activeTab() === 'passengers') {
+            <app-saved-passengers />
+          } @else if (activeTab() === 'help') {
+            <section aria-labelledby="help-heading">
+              <h2 id="help-heading">How can we help?</h2>
+              <p>Contact dispatch for help with your booking, payment, pickup, or account details.</p>
+              <div class="account-help">
+                <a class="btn primary wide" href="tel:+12509224620"><i class="pi pi-phone" aria-hidden="true"></i> Call +1 250-922-4620</a>
+                <a class="btn ghost wide" href="sms:+12509224620"><i class="pi pi-comment" aria-hidden="true"></i> Text dispatch</a>
+                <a class="btn ghost wide" href="mailto:support@hyperlane.ca"><i class="pi pi-envelope" aria-hidden="true"></i> Email support</a>
+              </div>
+            </section>
+          } @else if (passengerAccount) {
             <div class="bookings-heading">
               <h2>Your bookings</h2>
               <button class="btn ghost" type="button" [disabled]="busy()" (click)="retryBookings()">Refresh</button>
             </div>
-            <ul class="account-bookings">
-              @for (booking of bookings(); track booking.id) {
-                <li>
-                  <h3>{{ booking.bookingNumber }}</h3>
-                  <p class="booking-status">{{ statusLabel(booking.status) }}</p>
-                  @if (booking.paymentStatus) { <p>Payment <span class="booking-status">{{ statusLabel(booking.paymentStatus) }}</span></p> }
-                  <div class="booking-actions">
-                    @if (booking.status === 'pending_payment') {
-                      <button class="btn primary" type="button" [disabled]="busy()" (click)="pay(booking.id)">Continue payment</button>
-                    }
-                    @if (booking.paymentStatus === 'paid') {
-                      <a class="btn ghost" [href]="receiptUrl(booking.id)">PDF receipt</a>
-                    }
-                  </div>
-                </li>
-              } @empty {
-                <li>No bookings to display.</li>
+            <section class="dashboard-stats-panel" aria-label="Booking summary">
+              @for (group of bookingGroups(); track group.key) {
+                <div><strong>{{ group.items.length }}</strong><span>{{ group.label }}</span></div>
               }
-            </ul>
+            </section>
+            <div class="dashboard-booking-grid">
+              @for (group of bookingGroups(); track group.key) {
+                <section class="dashboard-booking-panel" [attr.aria-labelledby]="'heading-' + group.key">
+                  <h2 [id]="'heading-' + group.key">{{ group.title }}</h2>
+                  @for (booking of group.items; track booking.id) {
+                    <article class="booking-card-small">
+                      <div class="booking-card-header">
+                        <h3>{{ booking.bookingNumber }}</h3>
+                        <span class="status-pill" [attr.data-status]="booking.status">{{ statusLabel(booking.status) }}</span>
+                      </div>
+                      @if (booking.tripDate) {
+                        <p class="booking-departure"><i class="pi pi-calendar" aria-hidden="true"></i>
+                          <strong>{{ booking.tripDate | date:'MMM d, y':'UTC' }}</strong>
+                          @if (booking.departureTime) { <span>at {{ booking.departureTime.slice(0, 5) }}</span> }
+                        </p>
+                      }
+                      @if (booking.serviceMode === 'private_charter') { <p>Private charter</p> }
+                      @if (booking.passengerTotal !== undefined) { <p>Passengers <strong>{{ booking.passengerTotal }}</strong></p> }
+                      @if (booking.paymentStatus) { <p>Payment <span class="booking-status">{{ statusLabel(booking.paymentStatus) }}</span></p> }
+                      <div class="booking-actions">
+                        @if (booking.serviceMode === 'shuttle' && ['pending_payment', 'pending_confirmation', 'confirmed'].includes(booking.status)) {
+                          <button class="btn ghost" type="button" [disabled]="busy()"
+                            [attr.aria-label]="'Modify booking ' + booking.bookingNumber"
+                            [attr.aria-expanded]="editingBookingId() === booking.id"
+                            (click)="editingBookingId.set(editingBookingId() === booking.id ? null : booking.id)">
+                            <i class="pi pi-pencil" aria-hidden="true"></i> Modify Booking
+                          </button>
+                        }
+                        @if (booking.status === 'pending_payment') {
+                          <button class="btn primary" type="button" [disabled]="busy()" (click)="pay(booking.id)">Continue payment</button>
+                        }
+                        @if (booking.paymentStatus === 'paid') {
+                          <a class="btn ghost" [href]="receiptUrl(booking.id)">PDF receipt</a>
+                        }
+                      </div>
+                      @if (editingBookingId() === booking.id) {
+                        <app-booking-editor [bookingId]="booking.id" (savingChange)="busy.set($event)"
+                          (saved)="bookingSaved()" (closed)="editingBookingId.set(null)" />
+                      }
+                    </article>
+                  } @empty {
+                    <p class="dashboard-empty">{{ group.empty }}</p>
+                  }
+                </section>
+              }
+            </div>
             <a class="btn primary wide" routerLink="/shuttle/book">Book Airport Shuttle</a>
           }
         } @else if (pending()) {
@@ -79,7 +164,7 @@
             <small id="phone-help">Select your country code, then enter your phone number.</small>
             <button class="btn primary wide" type="submit" [disabled]="busy() || !registerForm.valid">{{ busy() ? 'Creating account…' : 'Create an account' }}</button>
           </form>
-          <div class="hint-box"><strong>Already have an account?</strong> <a routerLink="/account">Return to sign in</a>.</div>
+          <div class="hint-box"><strong>Already have an account?</strong> <a routerLink="/login">Return to sign in</a>.</div>
         } @else {
           <form class="mini-form" #phoneForm="ngForm" (ngSubmit)="phoneForm.valid && requestCode()">
             <label>Phone Number
@@ -88,7 +173,7 @@
             <small id="phone-help">Select your country code, then enter your phone number.</small>
             <button class="btn primary wide" type="submit" [disabled]="busy() || !phoneForm.valid">{{ busy() ? 'Sending code…' : 'Send login code' }}</button>
           </form>
-          <div class="auth-actions"><a class="btn secondary wide" routerLink="/account/create">Create an account</a></div>
+          <div class="auth-actions"><a class="btn secondary wide" routerLink="/login/create">Create an account</a></div>
         }
 
         @if (!profile() && !registering()) {
@@ -105,3 +190,21 @@
       <a href="mailto:support@hyperlane.ca">support@hyperlane.ca</a></p>
   </footer>
 </div>
+
+<ng-template #accountNavigation>
+  <button type="button" [disabled]="busy()" [attr.aria-current]="activeTab() === 'profile' ? 'page' : null" (click)="selectTab('profile')">
+    <i class="pi pi-user" aria-hidden="true"></i> Profile
+  </button>
+  <button type="button" [disabled]="busy()" [attr.aria-current]="activeTab() === 'bookings' ? 'page' : null" (click)="selectTab('bookings')">
+    <i class="pi pi-calendar" aria-hidden="true"></i> Bookings
+  </button>
+  <button type="button" [disabled]="busy()" [attr.aria-current]="activeTab() === 'passengers' ? 'page' : null" (click)="selectTab('passengers')">
+    <i class="pi pi-users" aria-hidden="true"></i> Saved Passengers
+  </button>
+  <button type="button" [disabled]="busy()" [attr.aria-current]="activeTab() === 'help' ? 'page' : null" (click)="selectTab('help')">
+    <i class="pi pi-question-circle" aria-hidden="true"></i> Help
+  </button>
+  <button class="account-signout" type="button" [disabled]="busy()" (click)="logout()">
+    <i class="pi pi-sign-out" aria-hidden="true"></i> Sign out
+  </button>
+</ng-template>

@@ -2,8 +2,24 @@
 @use 'intl-tel-input/build/css/intlTelInput.css';
 @use '../../../libs/shuttle-auth/src/phone-input';
 @use './booking';
+@use './account-dashboard';
 
 body:has(app-booking-page),
 body:has(app-account-page) {
   margin: 0;
+}
+
+@media (max-width: 900px) {
+  html:has(app-mobile-navigation nav) {
+    scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body:has(app-mobile-navigation nav) app-root {
+    display: block;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body:has(app-mobile-navigation nav) .account-page {
+    min-height: calc(100dvh - 76px - env(safe-area-inset-bottom, 0px));
+  }
 }

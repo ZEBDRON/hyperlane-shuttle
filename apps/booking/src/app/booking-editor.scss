@@ -1,0 +1,43 @@
+.booking-editor {
+  container-type: inline-size;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+h4 { margin: 0; font-size: 1.1rem; }
+
+p { color: #64748b; }
+
+form, label { display: grid; gap: .5rem; }
+form { gap: 1rem; }
+
+label { min-width: 0; font-weight: 700; }
+
+input, select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: .8rem .9rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 16px;
+}
+
+input:focus-visible, select:focus-visible { outline: 3px solid #0a65a8; outline-offset: 2px; }
+.ng-touched.ng-invalid { border-color: #b91c1c; }
+
+.contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.editor-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+
+@container (max-width: 500px) {
+  .contact-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+  .contact-grid { grid-template-columns: minmax(0, 1fr); }
+  .editor-actions .btn { width: 100%; }
+}

@@ -1,10 +1,14 @@
+import { ProfileEditor } from './profile-editor';
+import { SavedPassengers } from './saved-passengers';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, OnInit, afterRenderEffect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, afterRenderEffect, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { ShuttleAuthClient, ShuttlePhoneInput, ToastService, otpErrorMessage } from '@hyperlane-shuttle/shuttle-auth';
+import { BookingEditor } from './booking-editor';
 
 type Bookings = Awaited<ReturnType<ShuttleAuthClient['bookings']>>['items'];
 type PendingLogin = { challengeId: string; identifier: string };
@@ -12,7 +16,7 @@ const pendingKey = 'hyperlane.pending-login';
 
 @Component({
   selector: 'app-account-page',
-  imports: [FormsModule, RouterLink, ShuttlePhoneInput],
+  imports: [FormsModule, RouterLink, ShuttlePhoneInput, BookingEditor, DatePipe, NgTemplateOutlet, ProfileEditor, SavedPassengers],
   templateUrl: './account-page.html',
   styleUrl: './account-page.scss',
 })
@@ -21,8 +25,26 @@ export class AccountPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly primaryInput = viewChild<ElementRef<HTMLInputElement>>('primaryInput');
+  private readonly accountMenu = viewChild<ElementRef<HTMLElement>>('accountMenu');
+  private readonly menuTrigger = viewChild<ElementRef<HTMLButtonElement>>('menuTrigger');
+  readonly menuOpen = signal(false);
+  readonly activeTab = signal<'bookings' | 'profile' | 'help' | 'passengers'>('bookings');
   readonly profile = signal<AccountProfile | null>(null);
   readonly bookings = signal<Bookings>([]);
+  readonly bookingGroups = computed(() => {
+    const bookings = this.bookings();
+    return [
+      { key: 'upcoming', label: 'Upcoming', title: 'Upcoming bookings', empty: 'No upcoming confirmed bookings.',
+        items: bookings.filter(booking => !['pending_payment', 'pending_confirmation', 'completed', 'cancelled', 'rejected', 'no_show'].includes(booking.status)) },
+      { key: 'pending', label: 'Pending', title: 'Pending bookings', empty: 'No pending booking requests.',
+        items: bookings.filter(booking => ['pending_payment', 'pending_confirmation'].includes(booking.status)) },
+      { key: 'completed', label: 'Completed', title: 'Completed bookings / receipts', empty: 'Completed trips and receipts will appear here.',
+        items: bookings.filter(booking => booking.status === 'completed') },
+      { key: 'cancelled', label: 'Cancelled', title: 'Cancelled bookings', empty: 'No cancelled bookings.',
+        items: bookings.filter(booking => ['cancelled', 'rejected', 'no_show'].includes(booking.status)) },
+    ];
+  });
+  readonly editingBookingId = signal<string | null>(null);
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly registering = signal(this.route.snapshot.data['register'] === true);
@@ -37,15 +59,19 @@ export class AccountPage implements OnInit {
     afterRenderEffect(() => this.primaryInput()?.nativeElement.focus());
     this.route.data.pipe(takeUntilDestroyed()).subscribe(data => {
       this.registering.set(data['register'] === true);
-      this.clearMessages();
+    });
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
+      const tab = params.get('tab');
+      this.activeTab.set(tab === 'profile' || tab === 'help' || tab === 'passengers' ? tab : 'bookings');
+      this.menuOpen.set(false);
     });
   }
 
   async ngOnInit() {
-    this.restorePending();
+    const profile = this.route.snapshot.data['profile'] as AccountProfile | null;
     try {
-      const profile = await this.auth.me();
-      await this.showAccount(profile);
+      if (profile) await this.showAccount(profile);
+      else this.restorePending();
     } catch (error) {
       if (!(error instanceof HttpErrorResponse && error.status === 401)) {
         this.toast.error('We could not load your session. Please refresh to try again.');
@@ -57,6 +83,27 @@ export class AccountPage implements OnInit {
 
   get phoneHint() {
     return this.pending()?.identifier.replace(/\D/g, '').slice(-4) ?? '';
+  }
+
+  @HostListener('document:click', ['$event'])
+  closeMenuOutside(event: MouseEvent) {
+    if (this.menuOpen() && !this.accountMenu()?.nativeElement.contains(event.target as Node)) {
+      this.menuOpen.set(false);
+    }
+  }
+
+  closeMenu() {
+    this.menuOpen.set(false);
+    this.menuTrigger()?.nativeElement.focus();
+  }
+
+  selectTab(tab: 'bookings' | 'profile' | 'help' | 'passengers') {
+    if (this.busy()) return;
+    this.activeTab.set(tab);
+    this.closeMenu();
+    void this.router.navigate([], {
+      relativeTo: this.route, queryParams: { tab }, queryParamsHandling: 'merge',
+    });
   }
 
   async requestCode() {
@@ -134,6 +181,7 @@ export class AccountPage implements OnInit {
   async logout() {
     if (this.busy()) return;
     this.busy.set(true);
+    this.menuOpen.set(false);
     this.clearMessages();
     try {
       await this.auth.logout();
@@ -142,7 +190,7 @@ export class AccountPage implements OnInit {
       this.savePending(null);
       this.code = this.identifier = this.email = this.fullName = '';
       this.registering.set(false);
-      await this.router.navigate(['/account'], { replaceUrl: true });
+      await this.router.navigate(['/login'], { replaceUrl: true });
       this.toast.success('You have been signed out.');
     } catch {
       this.toast.error('We could not sign you out. Please try again.');
@@ -153,9 +201,21 @@ export class AccountPage implements OnInit {
 
   async loadBookings() {
     try {
-      this.bookings.set((await this.auth.bookings()).items);
-    } catch {
-      this.toast.error('Your account is signed in, but we could not load your bookings. Please try again.');
+      const bookings: Bookings = [];
+      let page = 1;
+      while (true) {
+        const result = await this.auth.bookings(page);
+        bookings.push(...result.items);
+        if (!result.items.length || bookings.length >= result.total) break;
+        page++;
+      }
+      this.bookings.set(bookings);
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        await this.router.navigate(['/login'], { replaceUrl: true, queryParams: this.route.snapshot.queryParams });
+      } else {
+        this.toast.error('Your account is signed in, but we could not load your bookings. Please try again.');
+      }
     }
   }
 
@@ -165,6 +225,13 @@ export class AccountPage implements OnInit {
     this.clearMessages();
     await this.loadBookings();
     this.busy.set(false);
+  }
+
+  async bookingSaved() {
+    this.editingBookingId.set(null);
+    this.busy.set(true);
+    try { await this.loadBookings(); }
+    finally { this.busy.set(false); }
   }
 
   async pay(id: string) {
@@ -195,6 +262,14 @@ export class AccountPage implements OnInit {
   }
 
   private async showAccount(profile: AccountProfile) {
+    if (this.route.snapshot.data['publicAuth'] === true) {
+      this.savePending(null);
+      this.code = '';
+      await this.router.navigate(['/account'], {
+        replaceUrl: true, queryParams: this.route.snapshot.queryParams,
+      });
+      return;
+    }
     if (!['customer', 'hotel', 'corporate'].includes(profile.role)) {
       this.toast.error('This account does not have access to the passenger app.');
       // Offer sign-out so a different passenger account can be used.

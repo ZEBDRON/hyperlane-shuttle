@@ -5,7 +5,7 @@ import { PaginationDto } from '../../shared/http/pagination.dto';
 import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 
 const from = 'FROM shuttle_bookings b LEFT JOIN shuttle_trips t ON t.id=b.trip_id';
-const fields = 'b.id,b.booking_number AS bookingNumber,b.service_mode AS serviceMode,b.status,b.passenger_total AS passengerTotal,t.trip_date AS tripDate,t.departure_time AS departureTime';
+const fields = 'b.id,b.booking_number AS bookingNumber,b.service_mode AS serviceMode,CAST(t.route_id AS CHAR) AS routeId,CAST(b.trip_id AS CHAR) AS tripId,b.status,b.passenger_total AS passengerTotal,t.trip_date AS tripDate,t.departure_time AS departureTime';
 
 @Injectable()
 export class BookingAccess {
