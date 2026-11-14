@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import { Configuration } from '../../shared/configuration/configuration';
-import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
-import { ActiveAccountInput, CustomerRegisterInput, LoginInput, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
+import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
+import { CustomerRegisterInput, LoginInput, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { AuthService } from './auth.service';
 
 @Controller('auth')
@@ -69,18 +69,5 @@ export class AuthController {
   @UseGuards(SessionGuard)
   password(@Req() request: AuthenticatedRequest, @Body() input: PasswordInput) {
     return this.auth.changePassword(request, request.principal.id, input);
-  }
-}
-
-
-@Controller('admin/accounts')
-@UseGuards(SessionGuard, RolesGuard)
-@Roles('super_admin')
-export class AdminAccountsController {
-  constructor(private readonly auth: AuthService) {}
-
-  @Put(':id/active')
-  setActive(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() input: ActiveAccountInput) {
-    return this.auth.setActive(request.principal.id, id, input.active);
   }
 }

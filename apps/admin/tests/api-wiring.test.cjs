@@ -1,0 +1,220 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const { of, firstValueFrom } = require('rxjs');
+
+function signal(value) {
+  const read = () => value;
+  read.set = next => value = next;
+  return read;
+}
+const input = value => signal(value);
+input.required = () => signal(undefined);
+const decorator = () => target => target;
+class HttpClient {}
+class HttpErrorResponse extends Error {}
+class AuthClient {}
+class Api {}
+class Params {
+  constructor(values = {}) { this.values = values; }
+  set(key, value) { return new Params({ ...this.values, [key]: value }); }
+}
+const baseToken = Symbol('apiBase');
+
+// Exercise the actual application methods with isolated Angular/HTTP adapters.
+// HTTP/database integration is covered separately in a configured environment.
+function load(filename, api, auth, http) {
+  const exports = {};
+  const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/app', filename), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, experimentalDecorators: true },
+  }).outputText;
+  vm.runInNewContext(code, {
+    exports, console, Intl, Date, setTimeout, clearTimeout, URL, Blob,
+    require: name => {
+      if (name === '@angular/core') return {
+        Component: decorator, Injectable: decorator, ViewChild: decorator, HostListener: decorator,
+        signal, input, output: () => ({ emit() { return undefined; } }),
+        inject: token => token === HttpClient ? http : token === AuthClient ? auth : token === baseToken ? 'http://localhost:3000/api/v1' : api,
+      };
+      if (name === '@angular/common/http') return { HttpClient, HttpErrorResponse, HttpParams: Params };
+      if (name === '@angular/common') return { DatePipe: class {} };
+      if (name === '@angular/forms') return { FormsModule: class {} };
+      if (name === '@hyperlane-shuttle/shuttle-auth') return { HYPER_CORE_API_BASE: baseToken };
+      if (name === './admin-auth') return { AdminAuthClient: AuthClient };
+      if (name === './admin-api') return { AdminApi: Api };
+      if (name === './catalog-editor') return { CatalogEditor: class {} };
+      if (name === 'rxjs') return { firstValueFrom };
+      throw new Error(name);
+    },
+  });
+  return exports;
+}
+const plain = value => JSON.parse(JSON.stringify(value));
+const profile = { id: '1', role: 'super_admin', fullName: 'Admin' };
+const booking = { id: '2', bookingNumber: 'HL-2', status: 'confirmed', passengerTotal: 2, revision: 7, routeId: '1' };
+function appFixture(overrides = {}) {
+  const calls = [];
+  const api = {
+    catalog: async (resource, query) => { calls.push(['catalog', resource, query]); return []; },
+    drivers: async () => [],
+    dashboard: async scope => {
+      calls.push(['dashboard', scope]);
+      return {
+        serviceDate: '2026-11-15', summary: { pendingConfirmation: 45, confirmed: 100, trips: 12, passengers: 83 },
+        attention: { missingDrivers: 2, missingVehicles: 3 }, statuses: [{ status: 'confirmed', count: 100 }],
+        todayTrips: [], upcomingBookings: [booking],
+      };
+    },
+    bookings: async query => { calls.push(['bookings', query]); return { items: [booking], total: 80, page: query.page }; },
+    booking: async id => { calls.push(['booking', id]); return booking; },
+    updateBookingStatus: async (...args) => { calls.push(['status', ...args]); },
+    setAccountActive: async (...args) => { calls.push(['account', ...args]); },
+    ...overrides,
+  };
+  const auth = { logout: async () => undefined, me: async () => profile };
+  const { App } = load('app.ts', api, auth);
+  const app = new App();
+  app.profile.set(profile);
+  return { app, calls, api };
+}
+
+test('typed API reads all admin endpoints with credentials and encoded, defined query parameters', async () => {
+  const calls = [];
+  const http = { get: (url, options) => { calls.push({ url, options }); return of({ items: [], total: 0 }); } };
+  const { AdminApi } = load('admin-api.ts', {}, {}, http);
+  const api = new AdminApi();
+  await api.dashboard({ date: '2026-11-15', serviceMode: 'shuttle', unused: undefined });
+  await api.bookings({ q: 'Olivia & Co', status: 'confirmed', routeId: '3', page: 2, pageSize: 6 });
+  await api.booking('2');
+  await api.drivers();
+  for (const resource of ['airports', 'cities', 'stops', 'routes', 'vehicles', 'trips']) await api.catalog(resource);
+  assert(calls.every(call => call.options.withCredentials));
+  assert.equal(calls[0].url, 'http://localhost:3000/api/v1/admin/dashboard');
+  assert.deepEqual(plain(calls[0].options.params.values), { date: '2026-11-15', serviceMode: 'shuttle' });
+  assert.equal(calls[1].options.params.values.q, 'Olivia & Co');
+  assert.equal(calls[1].options.params.values.page, '2');
+  assert.equal(calls[2].url, 'http://localhost:3000/api/v1/admin/bookings/2');
+  assert.equal(calls[3].url, 'http://localhost:3000/api/v1/admin/drivers');
+  assert.deepEqual(calls.slice(4).map(call => call.url.split('/').pop()), ['airports', 'cities', 'stops', 'routes', 'vehicles', 'trips']);
+});
+
+test('all writes use the CSRF-protected admin client and exact backend methods/payloads', async () => {
+  const writes = [];
+  const { AdminApi } = load('admin-api.ts', {}, { write: async (...args) => writes.push(args) }, {});
+  const api = new AdminApi();
+  await api.updateBookingStatus('2', 7, 'confirmed', 'Reviewed');
+  assert.deepEqual(plain(writes[0]), ['/admin/bookings/2/status', { revision: 7, status: 'confirmed', reason: 'Reviewed' }, 'PATCH']);
+  for (const resource of ['airports', 'cities', 'stops', 'routes', 'vehicles', 'trips']) {
+    await api.saveCatalog(resource, { active: true });
+    await api.saveCatalog(resource, { active: false }, '4');
+  }
+  assert(writes.slice(1, 13).every((args, i) => args[2] === (i % 2 ? 'PUT' : 'POST')));
+  await api.setAccountActive('9', false);
+  assert.deepEqual(plain(writes.at(-1)), ['/admin/accounts/9/active', { active: false }, 'PUT']);
+});
+
+test('exports paginate with the active filters; incomplete results fail visibly', async () => {
+  const calls = [];
+  const http = { get: (_, options) => {
+    calls.push(options.params.values);
+    return of(Number(options.params.values.page) === 1 ? { items: Array(100).fill(booking), total: 101 } : { items: [booking], total: 101 });
+  } };
+  const { AdminApi } = load('admin-api.ts', {}, {}, http);
+  assert.equal((await new AdminApi().exportBookings({ q: 'Olivia', date: '2026-11-15' })).length, 101);
+  assert.deepEqual(calls.map(call => call.page), ['1', '2']);
+  assert(calls.every(call => call.q === 'Olivia' && call.date === '2026-11-15' && call.pageSize === '100'));
+  const broken = load('admin-api.ts', {}, {}, { get: () => of({ items: [], total: 1 }) }).AdminApi;
+  await assert.rejects(new broken().drivers(), /results changed/);
+});
+
+test('dashboard uses aggregate counts rather than the six upcoming booking rows', async () => {
+  const { app, calls } = appFixture();
+  app.date = '2026-11-15'; app.service = 'shuttle'; await app.loadView();
+  assert.equal(app.pending, 45); assert.equal(app.confirmed, 100); assert.equal(app.tripCount, 12);
+  assert.equal(app.passengerCount, 83); assert.equal(app.missingDrivers, 2); assert.equal(app.missingVehicles, 3);
+  assert.equal(app.totalScopedBookings, 100); assert.equal(app.bookingPage.length, 1);
+  assert.deepEqual(plain(calls[0]), ['dashboard', { date: '2026-11-15', serviceMode: 'shuttle' }]);
+});
+
+test('booking search and pages are sent to the backend and totals use the server response', async () => {
+  const { app, calls } = appFixture();
+  app.view = 'Bookings'; app.search = ' Olivia '; app.status = 'confirmed'; app.date = '2026-11-15';
+  app.service = 'shuttle'; app.routeFilter = '3'; app.page = 2;
+  await app.loadView();
+  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', serviceMode: 'shuttle', status: 'confirmed', routeId: '3', page: 2, pageSize: 6 }]);
+  assert.equal(app.bookingTotal, 80); assert.equal(app.pageCount, 14); assert.equal(app.bookingPage.length, 1);
+});
+
+test('slower old searches cannot replace newer server results', async () => {
+  const pending = [];
+  const { app } = appFixture({ bookings: query => new Promise(resolve => pending.push({ query, resolve })) });
+  app.view = 'Bookings'; app.search = 'old'; const first = app.loadView();
+  app.search = 'new'; const second = app.loadView();
+  pending[1].resolve({ items: [{ ...booking, id: 'new' }], total: 1 }); await second;
+  pending[0].resolve({ items: [{ ...booking, id: 'old' }], total: 1 }); await first;
+  assert.equal(app.bookings()[0].id, 'new');
+});
+
+test('logout ignores pending booking results and clears private operational data', async () => {
+  let resolve;
+  const { app } = appFixture({ bookings: () => new Promise(done => resolve = done) });
+  app.view = 'Bookings'; const pending = app.loadView(); await app.signOut();
+  resolve({ items: [booking], total: 1 }); await pending;
+  assert.equal(app.profile(), null); assert.equal(app.bookings().length, 0); assert.equal(app.overview(), null);
+});
+
+test('catalog and account controls enforce admin roles and preview isolation before calling APIs', async () => {
+  const { app, calls } = appFixture();
+  app.profile.set({ ...profile, role: 'read_only' }); app.view = 'Trips'; app.openEditor();
+  assert.equal(app.editorOpen(), false);
+  app.accountId = '8'; await app.updateAccount(); assert.equal(calls.length, 0);
+  app.profile.set(profile); app.accountId = '1'; await app.updateAccount(); assert.equal(calls.length, 0);
+  app.preview(); app.view = 'Trips'; app.openEditor(); await app.updateAccount(); await app.loadView();
+  assert.equal(calls.length, 0, 'Sample preview must not read or write live APIs');
+});
+
+test('status changes forward the revision; super admins can update another account', async () => {
+  const { app, calls } = appFixture();
+  app.selected.set(booking); app.nextStatus = 'completed'; app.reason = ' Checked with dispatch ';
+  await app.updateStatus();
+  assert.deepEqual(plain(calls.find(call => call[0] === 'status')), ['status', '2', 7, 'completed', 'Checked with dispatch']);
+  app.accountId = '8'; app.accountActive = false; await app.updateAccount();
+  assert.deepEqual(plain(calls.find(call => call[0] === 'account')), ['account', '8', false]);
+});
+
+test('catalog editor preserves trip fields, converts CAD to cents and omits empty assignments', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true);
+  editor.item.set({ id: '7', route_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled', active: true });
+  editor.ngOnInit(); editor.values.driver_id = ''; editor.values.vehicle_id = ''; await editor.save();
+  assert.deepEqual(plain(writes[0]), ['trips', { active: true, route_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled' }, '7']);
+  editor.allowed.set(false); await editor.save(); assert.equal(writes.length, 1);
+});
+
+test('route edits preserve locked endpoints and stop edits map the selected owner', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const route = new CatalogEditor(); route.resource.set('routes'); route.allowed.set(true);
+  route.item.set({ id: '2', route_name: 'YVR to Whistler', airport_id: '1', city_id: '9', direction: 'airport_to_city', active: true });
+  route.ngOnInit(); await route.save();
+  assert.deepEqual(plain(writes[0][1]), { active: true, route_name: 'YVR to Whistler', airport_id: '1', city_id: '9', direction: 'airport_to_city' });
+  const stop = new CatalogEditor(); stop.resource.set('stops'); stop.allowed.set(true);
+  stop.item.set({ id: '3', name: 'Village', point_type: 'city', city_id: '9', address: 'Main St', active: true, is_default: true });
+  stop.ngOnInit(); await stop.save();
+  assert.equal(writes[1][1].owner_id, '9'); assert.equal(writes[1][1].is_default, true);
+  stop.changed('point_type'); assert.equal(stop.values.owner_id, '');
+});
+
+test('trip editor rejects fractional cents and invalid capacities before calling the backend', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true); editor.ngOnInit();
+  Object.assign(editor.values, { route_id: '1', trip_date: '2026-11-15', departure_time: '08:30', fare_dollars: 75.999 });
+  await editor.save(); assert.match(editor.error(), /two decimal places/); assert.equal(writes.length, 0);
+  editor.values.fare_dollars = 75; editor.values.seat_capacity = 1.5;
+  await editor.save(); assert.match(editor.error(), /seat capacity/); assert.equal(writes.length, 0);
+});

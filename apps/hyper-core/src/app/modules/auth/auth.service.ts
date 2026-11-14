@@ -76,12 +76,12 @@ export class AuthService {
     return { registered: true };
   }
 
-  async login(request: Request, input: LoginInput) {
-    const email = input.email.toLowerCase();
+  async login(request: Request, input: LoginInput, allowedRoles?: readonly UserRole[]) {
+    const email = input.email.trim().toLowerCase();
     await this.limit('password-ip', request.ip ?? '', 60);
     await this.limit('password-account', email, 10);
     const [user] = await this.db.query(`${sessionAccount} WHERE u.email=? LIMIT 1`, [email]) as Account[];
-    if (!await this.verifyPassword(input.password, user?.password_hash) || !user?.is_active) {
+    if (!await this.verifyPassword(input.password, user?.password_hash) || !user?.is_active || (allowedRoles && !allowedRoles.includes(user.role))) {
       throw new UnauthorizedException('Invalid email or password');
     }
     // Keep compatible PHP hashes during coexistence.

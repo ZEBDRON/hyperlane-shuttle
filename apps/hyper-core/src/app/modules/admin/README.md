@@ -1,0 +1,75 @@
+# Admin API
+
+Admin HTTP entry points live in `modules/admin` under `/api/v1/admin`. Booking/customer HTTP controllers remain in their existing modules. `AdminModule` imports shared authentication, catalog and booking command services; it does not duplicate password verification, sessions, capacity accounting, payment rules or notifications.
+
+## Authentication
+
+The admin password login follows the legacy `admin-login.php`: trim/lowercase email, verify a PHP-compatible bcrypt password, require an active account, regenerate the session ID, and issue a new CSRF token. Unlike the PHP redirect flow, non-admin credentials are rejected before a session is authenticated. Errors do not distinguish unknown email, invalid password, inactive account or a disallowed role. Existing password/IP rate limits apply.
+
+Allowed roles: `super_admin`, `airport_admin`, `dispatcher`, `read_only`. Read-only users can view data but cannot mutate it. Account activation is restricted to super admins. Session validation reloads the account on each request, so account deactivation and password-version changes still revoke access.
+
+1. `GET /api/v1/admin/auth/csrf` with credentials; keep the session cookie and returned `csrfToken`.
+2. `POST /api/v1/admin/auth/login` with `{ "email": "…", "password": "…" }`, the cookie, `X-CSRF-Token`, and an allowed `Origin`.
+3. Use the **new** CSRF token returned by login for subsequent writes.
+4. `GET /api/v1/admin/auth/me` restores a session; `POST /api/v1/admin/auth/logout` destroys it and clears the cookie.
+
+The existing Hyper Core account-session cookie is intentionally reused. The namespace separates API ownership and authorization, not cookie storage. The admin client has no OTP or self-registration route. The existing customer login and booking routes remain compatible.
+
+## Endpoints
+
+All endpoints below require an admin session except CSRF bootstrap and login. All writes use the existing global CSRF/origin middleware. Pagination accepts `page` (1–1000) and `pageSize` (1–100); reads return `{ items, total, page, pageSize }`.
+
+| Method | Path relative to `/api/v1/admin` | Access / behavior |
+| --- | --- | --- |
+| GET | `/auth/csrf` | Session-bound CSRF bootstrap |
+| POST | `/auth/login` | Admin email/password login |
+| GET | `/auth/me` | Current admin profile |
+| POST | `/auth/logout` | End admin account session |
+| GET | `/dashboard` | Summary, status distribution, next 5 trips, next 6 bookings, missing assignments |
+| GET | `/bookings` | Paginated booking search including passenger names, contacts, dates and revision |
+| GET | `/bookings/:id` | Booking detail with passengers and normalized charter departure/pickup/drop-off |
+| PATCH | `/bookings/:id/status` | Writers only; `{ revision, status, reason }` |
+| GET | `/catalog/:resource` | Admin catalog, including inactive records and staff assignments |
+| POST | `/catalog/:resource` | Writers only; existing resource-specific validated creation payload |
+| PUT | `/catalog/:resource/:id` | Writers only; existing resource-specific validated update payload |
+| GET | `/drivers` | Paginated driver IDs, names, phone numbers, and active status; no credentials |
+| PUT | `/accounts/:id/active` | Super admin only; `{ active: boolean }`; cannot change self |
+
+Catalog resources: `airports`, `cities`, `stops`, `routes`, `vehicles`, `trips`. Existing `/admin/catalog` and `/admin/accounts` URLs are unchanged; their controllers have moved into this module and are registered only here.
+
+### Booking filters
+
+`GET /admin/bookings` accepts:
+
+- `q`: literal, case-insensitive search over booking number, passenger name, email and route name; maximum 200 characters.
+- `date`: exact service date, `YYYY-MM-DD`.
+- `serviceMode`: `shuttle` or `private_charter`.
+- `status`: `pending_payment`, `pending_confirmation`, `confirmed`, `rejected`, `cancelled`, `completed`, `no_show`.
+- `routeId`: positive numeric ID, represented as a string.
+- Standard `page` and `pageSize`.
+
+Example: `/api/v1/admin/bookings?status=pending_confirmation&serviceMode=shuttle&q=Olivia&page=1&pageSize=25`.
+
+Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL syntax or wildcard instructions. Count and page use one repeatable-read transaction. Charter route/date/time come from the charter record, including the booking-number fallback for older PHP records. Shuttle dates come from the scheduled trip.
+
+### Dashboard scope
+
+`GET /admin/dashboard` accepts `date` and `serviceMode`. Without a date, booking status counts cover all dates and the trip/passenger summary uses the current **America/Vancouver** service date. With a date, booking and trip/passenger counts use that date. The service filter applies to bookings and passengers; scheduled trips remain the shuttle operational catalog. The response includes `serviceDate`, `timeZone` and `bookingScope` to make that distinction explicit. All dashboard queries use one repeatable-read transaction. Cancelled/inactive trips are excluded; passengers include pending-confirmation, confirmed and completed bookings only.
+
+### Writes and prerequisites
+
+Status changes delegate to `BookingsService.status`: revision checking, payment verification, allowed transitions, trip locks, seat capacity, audit entries and notifications are preserved. A stale revision returns HTTP 409. The client retries only a middleware `CSRF_INVALID` response, never a permission failure, conflict or generic failure.
+
+Use the existing deployed Hyper Core schema, including booking revisions, linked charter bookings, sessions and authentication tables. This module creates no new tables, seed accounts or credentials. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`, and enable `BOOKING_WRITES_ENABLED` when operational booking writes are intended. A successful read does not imply writes are enabled. Production origins must match the deployed admin app.
+
+## Verification
+
+From the repository root:
+
+```sh
+node --test apps/hyper-core/tests/admin*.test.cjs
+npx tsc -p apps/hyper-core/tsconfig.app.json --noEmit
+npx ngc -p apps/admin/tsconfig.app.json --noEmit
+```
+
+Tests load actual TypeScript services/controllers, exercise DTO validation and role metadata, check session creation and PHP bcrypt compatibility, validate SQL parameter binding, compile the Nest module, and inspect registered routes without listening on a port. SQL execution uses test doubles; production MySQL integration, browser cookie/CORS behavior and real payment/notification delivery require a running configured environment.

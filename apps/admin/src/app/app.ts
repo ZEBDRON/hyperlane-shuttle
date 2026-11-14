@@ -1,16 +1,17 @@
-import { Component, ElementRef, HostListener, OnInit, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ShuttleAuthClient } from '@hyperlane-shuttle/shuttle-auth';
+import { AdminAuthClient } from './admin-auth';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
-import { AdminApi, Booking, Route, Trip, Vehicle } from './admin-api';
-type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Routes' | 'Fleet';
+import { AdminApi, Booking, CatalogItem, CatalogResource, Dashboard, Driver, Location, Query, Route, Trip, Vehicle } from './admin-api';
+import { CatalogEditor } from './catalog-editor';
+type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Routes' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
 @Component({
-    imports: [FormsModule, DatePipe], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
+    imports: [FormsModule, DatePipe, CatalogEditor], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
 })
-export class App implements OnInit {
-    private auth = inject(ShuttleAuthClient);
+export class App implements OnInit, OnDestroy {
+    private auth = inject(AdminAuthClient);
     private api = inject(AdminApi);
     @ViewChild('detailDialog')
     detailDialog?: ElementRef<HTMLDialogElement>;
@@ -26,6 +27,22 @@ export class App implements OnInit {
     readonly routes = signal<Route[]>([]);
     readonly vehicles = signal<Vehicle[]>([]);
     readonly selected = signal<Booking | null>(null);
+    readonly overview = signal<Dashboard | null>(null);
+    readonly drivers = signal<Driver[]>([]);
+    readonly airports = signal<Location[]>([]);
+    readonly cities = signal<Location[]>([]);
+    readonly stops = signal<Location[]>([]);
+    readonly resultTotal = signal(0);
+    readonly editorOpen = signal(false);
+    readonly editItem = signal<CatalogItem | null>(null);
+    readonly exporting = signal(false);
+    locationResource: 'airports' | 'cities' | 'stops' = 'airports';
+    accountId = '';
+    accountName = '';
+    accountActive = true;
+    private requestVersion = 0;
+    private sessionVersion = 0;
+    private filterTimer?: ReturnType<typeof setTimeout>;
     view: View = 'Dashboard';
     email = '';
     password = '';
@@ -49,6 +66,7 @@ export class App implements OnInit {
     }[] = [
         { label: 'Dashboard', icon: 'pi-th-large' }, { label: 'Bookings', icon: 'pi-ticket' },
         { label: 'Trips', icon: 'pi-directions' }, { label: 'Routes', icon: 'pi-map' }, { label: 'Fleet', icon: 'pi-car' },
+        { label: 'Locations', icon: 'pi-map-marker' }, { label: 'Drivers', icon: 'pi-id-card' }, { label: 'Accounts', icon: 'pi-shield' },
     ];
     readonly bookingStatuses = ['pending_confirmation', 'confirmed', 'completed', 'pending_payment', 'cancelled', 'rejected', 'no_show'];
     async ngOnInit() {
@@ -56,7 +74,9 @@ export class App implements OnInit {
             await this.accept(await this.auth.me());
         }
         catch (e) {
-            if (!(e instanceof HttpErrorResponse && e.status === 401))
+            if (e instanceof HttpErrorResponse && e.status === 403)
+                this.error.set('This account does not have admin access. Sign in with an administrator account.');
+            else if (!(e instanceof HttpErrorResponse && e.status === 401))
                 this.error.set('Unable to connect. Check that the HyperCore API is running, then try signing in.');
         }
         finally {
@@ -64,19 +84,28 @@ export class App implements OnInit {
         }
     }
     get canWrite() { return !this.demo() && ['super_admin', 'airport_admin', 'dispatcher'].includes(this.profile()?.role || ''); }
+    get isSuperAdmin() { return this.profile()?.role === 'super_admin'; }
+    get visibleNav() { return this.nav.filter(item => item.label !== 'Accounts' || this.isSuperAdmin); }
+    get catalogResource(): CatalogResource | null { return this.view === 'Trips' ? 'trips' : this.view === 'Routes' ? 'routes' : this.view === 'Fleet' ? 'vehicles' : this.view === 'Locations' ? this.locationResource : null; }
     get initials() { return (this.profile()?.fullName || 'Admin').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase(); }
     get firstName() { return this.profile()?.fullName?.split(' ')[0] || 'Admin'; }
-    label(value: string) { if (value === 'shuttle')
-        return 'Shared shuttle'; return (value || '—').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); }
-    routeName(id: string) { return this.routes().find(r => r.id === id)?.route_name || (id ? `Route #${id}` : 'Private charter'); }
-    vehicleName(id: string | null) { return this.vehicles().find(v => v.id === id)?.unit_number || (id ? `Vehicle #${id}` : 'Unassigned'); }
-    time(value: string) {
+    label(value: string) {
+        if (value === 'shuttle')
+            return 'Shared shuttle';
+        return (value || '—').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    }
+    routeName(id: string | null) { return this.routes().find(r => r.id === id)?.route_name || (id ? `Route #${id}` : 'Private charter'); }
+    driverName(id: string | null) { if (id === '0')
+        return 'Unassigned'; return this.drivers().find(driver => driver.id === id)?.fullName || (id ? `Driver #${id}` : 'Unassigned'); }
+    vehicleName(id: string | null) { if (id === '0')
+        return 'Unassigned'; return this.vehicles().find(v => v.id === id)?.unit_number || (id ? `Vehicle #${id}` : 'Unassigned'); }
+    time(value: string | null) {
         if (!value)
             return 'To be arranged';
         const [hour, min] = value.split(':');
         return `${Number(hour) % 12 || 12}:${min} ${Number(hour) >= 12 ? 'PM' : 'AM'}`;
     }
-    day(value: string) { return (value || '').slice(0, 10); }
+    day(value: string | null) { return (value || '').slice(0, 10); }
     async signIn() {
         if (this.busy())
             return;
@@ -103,105 +132,249 @@ export class App implements OnInit {
         this.error.set('');
         await this.refresh();
     }
+    private clearSession() {
+        this.sessionVersion++;
+        this.requestVersion++;
+        clearTimeout(this.filterTimer);
+        this.closeDetail();
+        this.editorOpen.set(false);
+        this.profile.set(null);
+        this.demo.set(false);
+        this.bookings.set([]);
+        this.trips.set([]);
+        this.routes.set([]);
+        this.vehicles.set([]);
+        this.drivers.set([]);
+        this.airports.set([]);
+        this.cities.set([]);
+        this.stops.set([]);
+        this.overview.set(null);
+        this.resultTotal.set(0);
+        this.view = 'Dashboard';
+        this.loading.set(false);
+        this.search = this.status = this.service = this.routeFilter = this.date = this.assignmentFilter = '';
+        this.accountId = this.accountName = this.password = this.email = '';
+        this.page = 1;
+    }
     async signOut() {
         this.busy.set(true);
         try {
             if (!this.demo())
                 await this.auth.logout();
-            this.closeDetail();
-            this.profile.set(null);
-            this.demo.set(false);
-            this.bookings.set([]);
-            this.trips.set([]);
-            this.routes.set([]);
-            this.vehicles.set([]);
-            this.navigate('Dashboard');
+            this.clearSession();
             this.error.set('');
             this.notice.set('');
-            this.email = '';
-            this.password = '';
         }
-        catch {
-            this.error.set('Could not sign out. Please try again.');
+        catch (error) {
+            if (error instanceof HttpErrorResponse && error.status === 401) {
+                this.clearSession();
+                this.error.set('');
+            }
+            else
+                this.error.set('Could not sign out. Please try again.');
         }
         finally {
             this.busy.set(false);
         }
     }
-    async refresh() {
-        if (this.demo() || this.loading())
+    private failure(error: unknown, fallback: string) {
+        if (error instanceof HttpErrorResponse && error.status === 401) {
+            this.clearSession();
+            this.error.set('Your session expired. Please sign in again.');
             return;
+        }
+        const message = error instanceof HttpErrorResponse ? error.error?.message : null;
+        this.error.set(Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : error instanceof Error && !(error instanceof HttpErrorResponse) ? error.message : fallback);
+    }
+    private bookingQuery(): Query {
+        return { q: this.search.trim(), date: this.date, serviceMode: this.service, status: this.status, routeId: this.routeFilter };
+    }
+    async refresh() {
+        if (this.demo() || this.loading() || !this.profile())
+            return;
+        const session = this.sessionVersion;
+        const request = ++this.requestVersion;
+        clearTimeout(this.filterTimer);
         this.loading.set(true);
         this.error.set('');
         this.loadFailed = false;
         try {
-            const [bookings, trips, routes, vehicles] = await Promise.all([
-                this.api.all<Booking>('/bookings'), this.api.all<Trip>('/admin/catalog/trips'),
-                this.api.all<Route>('/admin/catalog/routes'), this.api.all<Vehicle>('/admin/catalog/vehicles'),
+            const [routes, vehicles, airports, cities, stops, drivers] = await Promise.all([
+                this.api.catalog<Route>('routes'), this.api.catalog<Vehicle>('vehicles'),
+                this.api.catalog<Location>('airports'), this.api.catalog<Location>('cities'),
+                this.api.catalog<Location>('stops'), this.api.drivers(),
             ]);
-            this.bookings.set(bookings);
-            this.trips.set(trips);
+            if (session !== this.sessionVersion)
+                return;
             this.routes.set(routes);
             this.vehicles.set(vehicles);
+            this.airports.set(airports);
+            this.cities.set(cities);
+            this.stops.set(stops);
+            this.drivers.set(drivers);
+            if (request === this.requestVersion)
+                await this.loadView();
         }
-        catch (e) {
-            this.loadFailed = true;
-            if (e instanceof HttpErrorResponse && e.status === 401) {
-                this.profile.set(null);
-                this.error.set('Your session expired. Please sign in again.');
+        catch (error) {
+            if (session === this.sessionVersion && request === this.requestVersion) {
+                this.loadFailed = true;
+                this.failure(error, 'Operational data could not be loaded. Please try refreshing.');
             }
-            else
-                this.error.set('Operational data could not be loaded. Please try refreshing.');
         }
         finally {
-            this.loading.set(false);
+            if (session === this.sessionVersion && request === this.requestVersion)
+                this.loading.set(false);
         }
     }
-    navigate(view: View, status = '') { this.view = view; this.search = ''; this.status = status; this.service = ''; this.routeFilter = ''; this.date = ''; this.assignmentFilter = ''; this.page = 1; this.mobileMenu = false; }
+    async loadView() {
+        if (this.demo() || !this.profile())
+            return;
+        clearTimeout(this.filterTimer);
+        const request = ++this.requestVersion;
+        const session = this.sessionVersion;
+        this.loading.set(true);
+        this.error.set('');
+        this.loadFailed = false;
+        const current = () => request === this.requestVersion && session === this.sessionVersion;
+        try {
+            if (this.view === 'Dashboard') {
+                const result = await this.api.dashboard({ date: this.date, serviceMode: this.service });
+                if (current())
+                    this.overview.set(result);
+            }
+            else if (this.view === 'Bookings') {
+                const result = await this.api.bookings({ ...this.bookingQuery(), page: this.page, pageSize: this.pageSize });
+                if (current()) {
+                    this.bookings.set(result.items);
+                    this.resultTotal.set(result.total);
+                    if (this.page > this.pageCount) {
+                        this.page = this.pageCount;
+                        await this.loadView();
+                    }
+                }
+            }
+            else if (this.view === 'Trips') {
+                const result = await this.api.catalog<Trip>('trips', { trip_date: this.date, route_id: this.routeFilter });
+                if (current())
+                    this.trips.set(result);
+            }
+        }
+        catch (error) {
+            if (current()) {
+                this.loadFailed = true;
+                this.failure(error, 'Could not load this view. Please try again.');
+            }
+        }
+        finally {
+            if (current())
+                this.loading.set(false);
+        }
+    }
+    filtersChanged(debounce = false) {
+        this.page = 1;
+        clearTimeout(this.filterTimer);
+        if (this.demo())
+            return;
+        this.requestVersion++;
+        if (debounce)
+            this.filterTimer = setTimeout(() => void this.loadView(), 300);
+        else
+            void this.loadView();
+    }
+    changePage(page: number) {
+        this.page = Math.min(Math.max(1, page), this.pageCount);
+        if (!this.demo())
+            void this.loadView();
+    }
+    navigate(view: View, status = '', load = true) {
+        if (view === 'Accounts' && !this.isSuperAdmin)
+            return;
+        clearTimeout(this.filterTimer);
+        this.requestVersion++;
+        this.view = view;
+        this.search = '';
+        this.status = status;
+        this.service = '';
+        this.routeFilter = '';
+        this.date = '';
+        this.assignmentFilter = '';
+        this.page = 1;
+        this.mobileMenu = false;
+        this.error.set('');
+        this.notice.set('');
+        if (load)
+            void this.loadView();
+    }
     openBookings(status = '', onDay = false) {
         const day = this.date || (onDay ? this.today : '');
         const service = this.service;
-        this.navigate('Bookings', status);
+        this.navigate('Bookings', status, false);
         this.date = day;
         this.service = service;
+        void this.loadView();
     }
-    openTrips(assignment = '') {
-        const day = this.date || this.today;
-        this.navigate('Trips');
+    openTrips(assignment = '', routeId = '') {
+        const day = this.view === 'Dashboard' ? this.overview()?.serviceDate || this.date || this.today : this.date;
+        this.navigate('Trips', '', false);
         this.date = day;
         this.assignmentFilter = assignment;
+        this.routeFilter = routeId;
+        void this.loadView();
     }
-    resetFilters() { this.assignmentFilter = ''; this.search = ''; this.status = ''; this.service = ''; this.routeFilter = ''; this.date = ''; this.page = 1; }
+    resetFilters() {
+        this.assignmentFilter = '';
+        this.search = '';
+        this.status = '';
+        this.service = '';
+        this.routeFilter = '';
+        this.date = '';
+        this.page = 1;
+        void this.loadView();
+    }
     get hasFilters() { return !!(this.search || this.status || this.service || this.routeFilter || this.date || this.assignmentFilter); }
     get scopedBookings() { return this.bookings().filter(b => (!this.date || this.day(b.tripDate) === this.date) && (!this.service || b.serviceMode === this.service)); }
-    get pending() { return this.scopedBookings.filter(b => b.status === 'pending_confirmation').length; }
-    get confirmed() { return this.scopedBookings.filter(b => b.status === 'confirmed').length; }
-    get completed() { return this.scopedBookings.filter(b => b.status === 'completed').length; }
-    get activeTrips() { return this.trips().filter(t => t.active && t.status !== 'cancelled' && this.day(t.trip_date) === (this.date || this.today)); }
-    get missingDrivers() { return this.activeTrips.filter(t => !t.driver_id).length; }
-    get missingVehicles() { return this.activeTrips.filter(t => !t.vehicle_id).length; }
-    get passengerCount() { return this.scopedBookings.filter(b => this.day(b.tripDate) === (this.date || this.today) && ['confirmed', 'pending_confirmation', 'completed'].includes(b.status)).reduce((sum, b) => sum + Number(b.passengerTotal), 0); }
+    get pending() { if (!this.demo())
+        return this.overview()?.summary.pendingConfirmation ?? 0; return this.scopedBookings.filter(b => b.status === 'pending_confirmation').length; }
+    get confirmed() { if (!this.demo())
+        return this.overview()?.summary.confirmed ?? 0; return this.scopedBookings.filter(b => b.status === 'confirmed').length; }
+    get completed() { if (!this.demo())
+        return this.overview()?.statuses.find(item => item.status === 'completed')?.count ?? 0; return this.scopedBookings.filter(b => b.status === 'completed').length; }
+    get tripCount() { return this.demo() ? this.activeTrips.length : this.overview()?.summary.trips ?? 0; }
+    get activeTrips() { if (!this.demo())
+        return this.overview()?.todayTrips ?? []; return this.trips().filter(t => t.active && t.status !== 'cancelled' && this.day(t.trip_date) === (this.date || this.today)); }
+    get missingDrivers() { if (!this.demo())
+        return this.overview()?.attention.missingDrivers ?? 0; return this.activeTrips.filter(t => !t.driver_id).length; }
+    get missingVehicles() { if (!this.demo())
+        return this.overview()?.attention.missingVehicles ?? 0; return this.activeTrips.filter(t => !t.vehicle_id).length; }
+    get passengerCount() { if (!this.demo())
+        return this.overview()?.summary.passengers ?? 0; return this.scopedBookings.filter(b => this.day(b.tripDate) === (this.date || this.today) && ['confirmed', 'pending_confirmation', 'completed'].includes(b.status)).reduce((sum, b) => sum + Number(b.passengerTotal), 0); }
     get visibleTrips() {
         const source = this.view === 'Dashboard' ? this.activeTrips : this.trips();
-        return source.filter(t => (!this.assignmentFilter || (t.active && t.status !== 'cancelled' && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.routeFilter || t.route_id === this.routeFilter) && `${this.routeName(t.route_id)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${t.driver_id || 'unassigned'}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
+        return source.filter(t => (!this.assignmentFilter || (t.active && t.status !== 'cancelled' && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.routeFilter || t.route_id === this.routeFilter) && `${this.routeName(t.route_id)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
     }
     get filteredBookings() {
+        if (!this.demo())
+            return this.view === 'Dashboard' ? this.overview()?.upcomingBookings ?? [] : this.bookings();
         return this.scopedBookings.filter(b => (this.view !== 'Dashboard' || (!['cancelled', 'rejected', 'no_show'].includes(b.status) && (!b.tripDate || this.day(b.tripDate) >= (this.date || this.today)))) && (!this.status || b.status === this.status) && (!this.routeFilter || b.routeId === this.routeFilter) && `${b.bookingNumber} ${b.bookerName || ''} ${b.bookerEmail || ''} ${this.routeName(b.routeId)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.tripDate || '9999'}${a.departureTime}`.localeCompare(`${b.tripDate || '9999'}${b.departureTime}`));
     }
-    get bookingPage() { return this.filteredBookings.slice((this.page - 1) * this.pageSize, this.page * this.pageSize); }
-    get pageCount() { return Math.max(1, Math.ceil(this.filteredBookings.length / this.pageSize)); }
-    get rangeEnd() { return Math.min(this.page * this.pageSize, this.filteredBookings.length); }
+    get bookingTotal() { return this.demo() || this.view === 'Dashboard' ? this.filteredBookings.length : this.resultTotal(); }
+    get totalScopedBookings() { return this.demo() ? this.scopedBookings.length : this.overview()?.statuses.reduce((total, item) => total + item.count, 0) ?? 0; }
+    get bookingPage() { if (!this.demo())
+        return this.filteredBookings; return this.filteredBookings.slice((this.page - 1) * this.pageSize, this.page * this.pageSize); }
+    get pageCount() { return Math.max(1, Math.min(1000, Math.ceil(this.bookingTotal / this.pageSize))); }
+    get rangeEnd() { return Math.min(this.page * this.pageSize, this.bookingTotal); }
     get filteredRoutes() { return this.routes().filter(r => `${r.route_name} ${r.direction}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(r.active) === this.status)); }
     get filteredVehicles() { return this.vehicles().filter(v => `${v.unit_number} ${v.make_model} ${v.plate_number}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(v.active) === this.status)); }
     get distribution() {
-        const total = this.scopedBookings.length;
+        const total = this.totalScopedBookings;
         return [{ label: 'Confirmed', count: this.confirmed, color: '#6554d8' }, { label: 'Completed', count: this.completed, color: '#42b6a0' }, { label: 'Pending confirmation', count: this.pending, color: '#e8ad50' }, { label: 'Other', count: total - this.confirmed - this.completed - this.pending, color: '#dce1ee' }];
     }
     get donut() {
         let start = 0;
-        return 'conic-gradient(' + this.distribution.map(d => { const end = start + (this.scopedBookings.length ? d.count / this.scopedBookings.length * 100 : 0); const part = `${d.color} ${start}% ${end}%`; start = end; return part; }).join(',') + ')';
+        return 'conic-gradient(' + this.distribution.map(d => { const end = start + (this.totalScopedBookings ? d.count / this.totalScopedBookings * 100 : 0); const part = `${d.color} ${start}% ${end}%`; start = end; return part; }).join(',') + ')';
     }
     async openBooking(booking: Booking) {
+        const session = this.sessionVersion;
         this.selected.set(null);
         this.reason = '';
         this.nextStatus = '';
@@ -209,12 +382,15 @@ export class App implements OnInit {
         this.error.set('');
         this.busy.set(true);
         try {
-            const detail = this.demo() ? booking : await this.api.get<Booking>('/bookings/' + encodeURIComponent(booking.id));
+            const detail = this.demo() ? booking : await this.api.booking(booking.id);
+            if (session !== this.sessionVersion || !this.profile())
+                return;
             this.selected.set(detail);
             this.detailDialog?.nativeElement.showModal();
         }
-        catch {
-            this.error.set('Booking details could not be loaded. Please try again.');
+        catch (error) {
+            if (session === this.sessionVersion)
+                this.failure(error, 'Booking details could not be loaded. Please try again.');
         }
         finally {
             this.busy.set(false);
@@ -228,28 +404,91 @@ export class App implements OnInit {
         this.busy.set(true);
         this.error.set('');
         try {
-            await this.auth.write('/bookings/' + encodeURIComponent(booking.id) + '/status', { revision: booking.revision, status: this.nextStatus, reason: this.reason.trim() }, 'PATCH');
+            if (booking.revision === undefined)
+                throw new Error('Reload the booking before changing its status.');
+            await this.api.updateBookingStatus(booking.id, booking.revision, this.nextStatus, this.reason.trim());
             this.closeDetail();
             await this.refresh();
             this.notice.set('Booking status updated successfully.');
         }
         catch (e) {
-            this.error.set(e instanceof HttpErrorResponse && e.status === 409 ? 'This booking changed. Close and reopen it to review the latest details.' : 'Status could not be updated. Check the transition and try again.');
+            this.failure(e, 'Status could not be updated. Check the transition and try again.');
         }
         finally {
             this.busy.set(false);
         }
     }
-    exportBookings() {
-        const cell = (value: unknown) => '"' + String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replace(/"/g, '""') + '"';
-        const rows = [['Booking', 'Route', 'Date', 'Time', 'Passengers', 'Service', 'Status'], ...this.filteredBookings.map(b => [b.bookingNumber, this.routeName(b.routeId), this.day(b.tripDate), b.departureTime, b.passengerTotal, this.label(b.serviceMode), this.label(b.status)])];
-        const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `hyperlane-${this.demo() ? 'sample-' : ''}bookings.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
+    async exportBookings() {
+        if (this.exporting())
+            return;
+        const session = this.sessionVersion;
+        this.exporting.set(true);
+        this.error.set('');
+        try {
+            const bookings = this.demo() ? this.filteredBookings : await this.api.exportBookings(this.view === 'Dashboard' ? { date: this.date, serviceMode: this.service } : this.bookingQuery());
+            if (session !== this.sessionVersion || !this.profile())
+                return;
+            const cell = (value: unknown) => '"' + String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replace(/"/g, '""') + '"';
+            const rows = [['Booking', 'Passenger', 'Email', 'Route', 'Date', 'Time', 'Passengers', 'Service', 'Status'], ...bookings.map(b => [b.bookingNumber, b.bookerName, b.bookerEmail, b.routeName || this.routeName(b.routeId), this.day(b.tripDate), b.departureTime, b.passengerTotal, this.label(b.serviceMode), this.label(b.status)])];
+            const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `hyperlane-${this.demo() ? 'sample-' : ''}bookings.csv`;
+            link.click();
+            URL.revokeObjectURL(url);
+        }
+        catch (error) {
+            this.failure(error, 'The export could not be downloaded. Try narrowing your filters.');
+        }
+        finally {
+            this.exporting.set(false);
+        }
     }
+    get filteredDrivers() { return this.drivers().filter(driver => `${driver.fullName} ${driver.phone || ''} ${driver.id}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(driver.active) === this.status)); }
+    get filteredLocations() {
+        const source = this.locationResource === 'airports' ? this.airports() : this.locationResource === 'cities' ? this.cities() : this.stops();
+        return source.filter(item => `${item.name} ${item.code || ''} ${item.address || ''} ${item.region_name || ''}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(item.active) === this.status));
+    }
+    locationOwner(item: Location) {
+        return item.point_type === 'city' ? this.cities().find(city => city.id === item.city_id)?.name || 'City #' + item.city_id : this.airports().find(airport => airport.id === item.airport_id)?.name || (item.airport_id ? 'Airport #' + item.airport_id : '—');
+    }
+    selectLocations(resource: 'airports' | 'cities' | 'stops') { this.locationResource = resource; this.search = ''; this.status = ''; }
+    openEditor(item: CatalogItem | null = null) { if (!this.canWrite || !this.catalogResource)
+        return; this.editItem.set(item); this.editorOpen.set(true); }
+    async catalogSaved() {
+        this.editorOpen.set(false);
+        await this.refresh();
+        this.notice.set('Catalog changes saved successfully.');
+    }
+    manageDriver(driver: Driver) {
+        if (!this.isSuperAdmin)
+            return;
+        this.navigate('Accounts');
+        this.accountId = driver.id;
+        this.accountName = driver.fullName;
+        this.accountActive = !driver.active;
+    }
+    async updateAccount() {
+        if (!this.isSuperAdmin || this.demo() || this.busy() || !/^[1-9]\d{0,9}$/.test(this.accountId) || this.accountId === this.profile()?.id)
+            return;
+        const id = this.accountId;
+        const active = this.accountActive;
+        this.busy.set(true);
+        this.error.set('');
+        this.notice.set('');
+        try {
+            await this.api.setAccountActive(id, active);
+            await this.refresh();
+            this.notice.set(`Account #${id} ${active ? 'activated' : 'deactivated'} successfully.`);
+        }
+        catch (error) {
+            this.failure(error, 'Account access could not be updated.');
+        }
+        finally {
+            this.busy.set(false);
+        }
+    }
+    ngOnDestroy() { clearTimeout(this.filterTimer); this.requestVersion++; this.sessionVersion++; }
     preview() {
         this.error.set('');
         this.demo.set(true);
@@ -267,6 +506,10 @@ export class App implements OnInit {
         this.trips.set(['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00'].map((time, i) => ({ id: String(i + 1), route_id: String(i % 3 + 1), trip_date: this.today, departure_time: time, seat_capacity: 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'scheduled', active: true, fare_cents: 7500, booking_cutoff_minutes: 60 })));
         const names = ['Olivia Bennett', 'James Wilson', 'Sophia Chen', 'Liam Anderson', 'Emma Thompson', 'Noah Patel', 'Amelia Garcia', 'Ethan Brooks'];
         this.bookings.set(Array.from({ length: 36 }, (_, i) => ({ id: String(i + 1), bookingNumber: `HL-${String(2048 + i)}`, bookerName: names[i % 8], bookerEmail: names[i % 8].toLowerCase().replace(' ', '.') + '@example.com', bookerPhone: '+1 604 555 0100', passengerTotal: i % 4 + 1, routeId: String(i % 3 + 1), tripId: String(i % 8 + 1), tripDate: this.today, departureTime: this.trips()[i % 8].departure_time, serviceMode: i % 5 === 0 ? 'private_charter' : 'shuttle', status: i < 7 ? 'pending_confirmation' : i < 25 ? 'confirmed' : i < 33 ? 'completed' : 'cancelled', paymentStatus: 'paid', revision: 0, pickupName: 'Vancouver International Airport', dropoffName: 'Whistler Village' })));
+        this.drivers.set(this.trips().filter(trip => trip.driver_id).map(trip => ({ id: String(trip.driver_id), fullName: 'Sample driver ' + trip.driver_id, phone: '+1 604 555 0100', active: true })));
+        this.airports.set([{ id: '1', name: 'Vancouver International Airport', code: 'YVR', active: true }]);
+        this.cities.set([{ id: '1', name: 'Whistler', airport_id: '1', active: true }]);
+        this.stops.set([{ id: '1', name: 'YVR arrivals', point_type: 'airport', airport_id: '1', active: true }]);
         this.navigate('Dashboard');
     }
     @HostListener('document:keydown.escape')

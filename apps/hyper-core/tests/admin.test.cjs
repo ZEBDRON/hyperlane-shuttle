@@ -1,0 +1,217 @@
+// Run from the repository root: node --test apps/hyper-core/tests/admin.test.cjs
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const Module = require('node:module');
+const ts = require('typescript');
+require('reflect-metadata');
+
+// Compile actual source for Node's test runner; no build output or database is needed.
+const root = path.resolve(__dirname, '../../..');
+const oldTs = require.extensions['.ts'];
+const oldResolve = Module._resolveFilename;
+require.extensions['.ts'] = (module, filename) => {
+  const result = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021,
+      experimentalDecorators: true, emitDecoratorMetadata: true, esModuleInterop: true },
+    fileName: filename,
+  });
+  module._compile(result.outputText, filename);
+};
+Module._resolveFilename = function(name, ...args) {
+  return oldResolve.call(this, name === '@hyperlane-shuttle/api-contracts'
+    ? path.join(root, 'libs/api-contracts/src/index.ts') : name, ...args);
+};
+const load = name => require(path.join(__dirname, '../src/app', name + '.ts'));
+const { AuthService } = load('modules/auth/auth.service');
+const { AdminModule } = load('modules/admin/admin.module');
+const { AdminAuthController } = load('modules/admin/admin-auth.controller');
+const { AdminBookingsController } = load('modules/admin/admin-bookings.controller');
+const { AdminBookingsService, bookingFilter } = load('modules/admin/admin-bookings.service');
+const { AdminDashboardService } = load('modules/admin/admin-dashboard.service');
+const { AdminCatalogController } = load('modules/admin/admin-catalog.controller');
+const { AdminAccountsController } = load('modules/admin/admin-accounts.controller');
+const { AdminDriversController } = load('modules/admin/admin-drivers.controller');
+const { AdminScopeQuery, AdminBookingsQuery } = load('modules/admin/admin.dto');
+const { ADMIN_ROLES } = load('modules/admin/admin.roles');
+const { RolesGuard, SessionGuard } = load('shared/http/security');
+const { Database } = load('shared/database/database.module');
+const { StatusInput } = load('modules/bookings/booking.dto');
+Module._resolveFilename = oldResolve;
+if (oldTs) require.extensions['.ts'] = oldTs;
+else delete require.extensions['.ts'];
+
+const { hashSync } = require('bcryptjs');
+const { Test } = require('@nestjs/testing');
+const { ConfigService } = require('@nestjs/config');
+const { DataSource } = require('typeorm');
+const { Reflector } = require('@nestjs/core');
+const { Global, Module: NestModule, ValidationPipe } = require('@nestjs/common');
+const settings = { session: { secret: 'test-session-secret', name: 'test.sid', secure: false, sameSite: 'lax' }, otp: { ttl: 300, attempts: 5 } };
+const config = { getOrThrow: name => settings[name], get: () => false };
+const password = 'test-existing-password';
+const account = { id: 12, role: 'super_admin', account_type: 'admin', full_name: 'Test Admin', email: 'admin@example.com',
+  is_active: 1, password_hash: hashSync(password, 4).replace(/^\$2b\$/, '$2y$'), revision: null };
+const request = () => {
+  const calls = { regenerated: 0, saved: 0, destroyed: 0 };
+  const req = { ip: '127.0.0.1', session: { regenerate(done) { calls.regenerated++; done(); }, save(done) { calls.saved++; done(); }, destroy(done) { calls.destroyed++; done(); } } };
+  return { req, calls };
+};
+function authFixture(user = account, attempts = 1) {
+  const queries = [];
+  const db = { manager: {}, transaction: async fn => fn(db), query: async (sql, args) => {
+    queries.push({ sql, args });
+    if (sql.includes('SELECT attempts')) return [{ attempts }];
+    if (sql.includes('WHERE u.email=')) return user ? [user] : [];
+    return [];
+  } };
+  return { service: new AuthService(db, config, {}), queries };
+}
+const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+const validate = (value, metatype) => validation.transform(value, { type: 'query', metatype });
+function allowed(controller, method, role) {
+  return new RolesGuard(new Reflector()).canActivate({ getHandler: () => controller.prototype[method], getClass: () => controller,
+    switchToHttp: () => ({ getRequest: () => ({ principal: { role } }) }) });
+}
+
+test('PHP-compatible active admin login normalizes email, rotates session and returns no password hash', async () => {
+  const { service, queries } = authFixture();
+  const { req, calls } = request();
+  const result = await service.login(req, { email: ' ADMIN@EXAMPLE.COM ', password }, ADMIN_ROLES);
+  assert.equal(result.profile.role, 'super_admin');
+  assert.equal(result.profile.id, '12');
+  assert.equal(result.profile.password_hash, undefined);
+  assert.equal(result.csrfToken.length, 64);
+  assert.equal(calls.regenerated, 1);
+  assert.equal(calls.saved, 1);
+  assert(queries.some(q => q.sql.includes('WHERE u.email=') && q.args[0] === 'admin@example.com'));
+});
+
+test('all admin roles can sign in; customer and driver credentials cannot create admin sessions', async () => {
+  for (const role of ADMIN_ROLES) {
+    const { req } = request();
+    assert.equal((await authFixture({ ...account, role }).service.login(req, { email: account.email, password }, ADMIN_ROLES)).profile.role, role);
+  }
+  for (const role of ['customer', 'hotel', 'corporate', 'driver']) {
+    const { req, calls } = request();
+    await assert.rejects(authFixture({ ...account, role }).service.login(req, { email: account.email, password }, ADMIN_ROLES), e => e.getStatus() === 401);
+    assert.equal(calls.regenerated, 0);
+    assert.equal(req.session.userId, undefined);
+  }
+});
+
+test('inactive, unknown, wrong-password and rate-limited logins fail without authenticating', async () => {
+  for (const [user, value] of [[{ ...account, is_active: 0 }, password], [null, password], [account, 'wrong']]) {
+    const { req, calls } = request();
+    await assert.rejects(authFixture(user).service.login(req, { email: account.email, password: value }, ADMIN_ROLES), e => e.getStatus() === 401);
+    assert.equal(calls.regenerated, 0);
+  }
+  await assert.rejects(authFixture(account, 61).service.login(request().req, { email: account.email, password }, ADMIN_ROLES), e => e.getStatus() === 429);
+});
+
+test('existing booking login remains available to customers', async () => {
+  const result = await authFixture({ ...account, role: 'customer' }).service.login(request().req, { email: account.email, password });
+  assert.equal(result.profile.role, 'customer');
+});
+
+test('guards allow admin reads, reject customer reads and restrict all writes', async () => {
+  for (const role of ADMIN_ROLES) {
+    assert.equal(allowed(AdminBookingsController, 'list', role), true);
+    assert.equal(allowed(AdminCatalogController, 'list', role), true);
+    assert.equal(allowed(AdminAuthController, 'me', role), true);
+    assert.equal(allowed(AdminBookingsController, 'status', role), role !== 'read_only');
+    assert.equal(allowed(AdminCatalogController, 'update', role), role !== 'read_only');
+    assert.equal(allowed(AdminAccountsController, 'setActive', role), role === 'super_admin');
+  }
+  for (const role of ['customer', 'hotel', 'corporate', 'driver']) {
+    assert.equal(allowed(AdminBookingsController, 'list', role), false);
+    assert.equal(allowed(AdminCatalogController, 'list', role), false);
+    assert.equal(allowed(AdminAuthController, 'me', role), false);
+  }
+  await assert.rejects(new SessionGuard({ principal: async () => null }).canActivate({ switchToHttp: () => ({ getRequest: () => ({}) }) }), e => e.getStatus() === 401);
+});
+
+test('validated filters reject unknown fields, malformed IDs, dates, services, statuses and pagination', async () => {
+  const valid = await validate({ date: '2026-11-15', serviceMode: 'private_charter', q: ' Olivia ', page: '2', pageSize: '25' }, AdminBookingsQuery);
+  assert.equal(valid.q, 'Olivia'); assert.equal(valid.page, 2); assert.equal(valid.pageSize, 25);
+  for (const input of [{ page: 0 }, { page: 1001 }, { pageSize: 101 }, { routeId: '1 OR 1=1' }, { date: '2026-02-30' }, { date: '2026-11-15T12:00:00Z' }, { serviceMode: 'shared_shuttle' }, { status: 'invented' }, { sql: 'DROP TABLE' }, { q: 'a'.repeat(201) }]) {
+    await assert.rejects(validate(input, AdminBookingsQuery), e => e.getStatus() === 400);
+  }
+  await assert.rejects(validate({ status: 'confirmed' }, AdminScopeQuery), e => e.getStatus() === 400);
+  await assert.rejects(validate({ status: 'confirmed', reason: 'Reviewed' }, StatusInput), e => e.getStatus() === 400);
+});
+
+test('search filters bind SQL values and count and list share one transaction and scope', async () => {
+  const query = Object.assign(new AdminBookingsQuery(), { date: '2026-11-15', serviceMode: 'private_charter', status: 'confirmed', routeId: '9', q: "%' OR 1=1 --", page: 2, pageSize: 10 });
+  const filter = bookingFilter(query);
+  assert(!filter.where.includes(query.q));
+  assert.deepEqual(filter.params, [query.date, query.serviceMode, query.status, query.routeId, query.q]);
+  const seen = [];
+  const tx = { query: async (sql, params) => { seen.push({ sql, params }); return sql.includes('COUNT(*)') ? [{ total: '21' }] : [{ id: 3, passengerTotal: '2', revision: '4' }]; } };
+  const db = { transaction: async (isolation, fn) => { assert.equal(isolation, 'REPEATABLE READ'); return fn(tx); } };
+  const result = await new AdminBookingsService(db).list(query);
+  assert.equal(result.total, 21); assert.equal(result.items[0].id, '3'); assert.equal(result.items[0].revision, 4);
+  assert(seen.every(q => q.sql.includes(filter.where)));
+  assert.deepEqual(seen[0].params, filter.params);
+  assert.deepEqual(seen[1].params, [...filter.params, 10, 10]);
+  assert(seen[1].sql.includes('DATE(c.trip_datetime)'));
+  assert(seen[1].sql.includes('pc.booking_id IS NULL'));
+  assert(seen[1].sql.includes('LIMIT 1)'));
+});
+
+test('booking details normalize charter dates and status writes delegate the revision and audit reason', async () => {
+  let forwarded;
+  const charter = { serviceMode: 'private_charter', charterRouteId: '3', charterDeparture: '2026-11-15 10:30:00', charterPickup: 'Airport', charterDropoff: 'Hotel' };
+  const controller = new AdminBookingsController({}, { detail: async () => charter }, { status: (...args) => { forwarded = args; return { revision: 5 }; } });
+  const req = { principal: { id: '12', role: 'dispatcher' } };
+  const detail = await controller.detail(req, '3');
+  assert.equal(detail.tripDate, '2026-11-15'); assert.equal(detail.departureTime, '10:30:00'); assert.equal(detail.pickupName, 'Airport');
+  await assert.rejects(controller.detail(req, 'HL-42'), e => e.getStatus() === 404);
+  const input = { status: 'confirmed', revision: 4, reason: 'Reviewed with dispatch' };
+  assert.equal(controller.status(req, '3', input).revision, 5);
+  assert.deepEqual(forwarded, [req.principal, '3', input]);
+});
+
+test('dashboard uses one snapshot and Vancouver service date, summaries and unassigned counts', async () => {
+  const queries = [];
+  const tx = { query: async (sql, params) => { queries.push({ sql, params }); return [
+    { id: '1', driver_id: null, vehicle_id: '2' }, { id: '2', driver_id: '0', vehicle_id: null }, { id: '3', driver_id: '3', vehicle_id: '0' },
+  ]; } };
+  const db = { transaction: async (isolation, fn) => { assert.equal(isolation, 'REPEATABLE READ'); return fn(tx); } };
+  const overview = { statuses: [{ status: 'pending_confirmation', count: 7 }, { status: 'confirmed', count: 18 }], passengers: 24, upcomingBookings: [] };
+  const service = new AdminDashboardService(db, { overview: async (manager, query, date) => { assert.equal(manager, tx); assert.equal(date, query.date); return overview; } });
+  const result = await service.dashboard({ date: '2026-11-15', serviceMode: 'shuttle' });
+  assert.equal(result.timeZone, 'America/Vancouver');
+  assert.deepEqual(result.summary, { pendingConfirmation: 7, confirmed: 18, trips: 3, passengers: 24 });
+  assert.deepEqual(result.attention, { pendingConfirmation: 7, missingDrivers: 2, missingVehicles: 2 });
+  assert.deepEqual(queries[0].params, ['2026-11-15']);
+  assert(queries[0].sql.includes("t.status<>'cancelled'"));
+});
+
+test('driver directory paginates without exposing credentials', async () => {
+  const seen = [];
+  const tx = { query: async (sql, params) => { seen.push({ sql, params }); return sql.includes('COUNT(*)') ? [{ total: '1' }] : [{ id: '8', fullName: 'Driver', active: 1 }]; } };
+  const result = await new AdminDriversController({ transaction: async (_, fn) => fn(tx) }).list({ page: 2, pageSize: 20 });
+  assert.deepEqual(seen[1].params, [20, 20]);
+  assert(!seen[1].sql.includes('password')); assert.equal(result.items[0].active, true);
+});
+
+test('AdminModule resolves Nest dependencies and registers each admin route once while retaining booking routes', async () => {
+  const db = { query: async () => [], transaction: async () => [] };
+  class FakeInfrastructure {}
+  Global()(FakeInfrastructure);
+  NestModule({ providers: [{ provide: DataSource, useValue: db }, { provide: Database, useValue: {} }, { provide: ConfigService, useValue: config }],
+    exports: [DataSource, Database, ConfigService] })(FakeInfrastructure);
+  const module = await Test.createTestingModule({ imports: [FakeInfrastructure, AdminModule] }).compile();
+  const app = module.createNestApplication({ logger: false });
+  app.setGlobalPrefix('api/v1');
+  try {
+    await app.init();
+    const express = app.getHttpAdapter().getInstance();
+    const routes = (express.router?.stack ?? express._router.stack).filter(layer => layer.route).map(layer => ({ path: layer.route.path, methods: Object.keys(layer.route.methods) }));
+    for (const [method, route] of [['get', '/admin/auth/csrf'], ['post', '/admin/auth/login'], ['get', '/admin/auth/me'], ['post', '/admin/auth/logout'], ['get', '/admin/bookings'], ['get', '/admin/bookings/:id'], ['patch', '/admin/bookings/:id/status'], ['get', '/admin/dashboard'], ['get', '/admin/catalog/:resource'], ['post', '/admin/catalog/:resource'], ['put', '/admin/catalog/:resource/:id'], ['put', '/admin/accounts/:id/active'], ['get', '/admin/drivers'], ['post', '/auth/login'], ['get', '/bookings'], ['get', '/catalog/:resource']]) {
+      assert.equal(routes.filter(r => r.path === '/api/v1' + route && r.methods.includes(method)).length, 1, `${method} ${route}`);
+    }
+  } finally { await app.close(); }
+});
