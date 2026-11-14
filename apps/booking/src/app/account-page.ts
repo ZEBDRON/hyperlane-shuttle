@@ -9,6 +9,8 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { ShuttleAuthClient, ShuttlePhoneInput, ToastService, otpErrorMessage } from '@hyperlane-shuttle/shuttle-auth';
 import { BookingEditor } from './booking-editor';
+import { MobileNavigation } from './mobile-navigation';
+import { HelpContent } from './help-content';
 
 type Bookings = Awaited<ReturnType<ShuttleAuthClient['bookings']>>['items'];
 type PendingLogin = { challengeId: string; identifier: string };
@@ -16,7 +18,7 @@ const pendingKey = 'hyperlane.pending-login';
 
 @Component({
   selector: 'app-account-page',
-  imports: [FormsModule, RouterLink, ShuttlePhoneInput, BookingEditor, DatePipe, NgTemplateOutlet, ProfileEditor, SavedPassengers],
+  imports: [FormsModule, RouterLink, ShuttlePhoneInput, BookingEditor, DatePipe, NgTemplateOutlet, ProfileEditor, SavedPassengers, MobileNavigation, HelpContent],
   templateUrl: './account-page.html',
   styleUrl: './account-page.scss',
 })
@@ -101,6 +103,10 @@ export class AccountPage implements OnInit {
     if (this.busy()) return;
     this.activeTab.set(tab);
     this.closeMenu();
+    if (tab === 'help') {
+      void this.router.navigate(['/help']);
+      return;
+    }
     void this.router.navigate([], {
       relativeTo: this.route, queryParams: { tab }, queryParamsHandling: 'merge',
     });

@@ -7,7 +7,13 @@
       </a>
       <span class="shuttle-brand-note">Please pre-book all scheduled shuttles.</span>
     </div>
-    <nav class="shuttle-nav" aria-label="Account"><a [routerLink]="account() ? '/account' : '/login'">{{ account() ? 'View Dashboard' : 'Sign in' }}</a></nav>
+    <app-mobile-navigation placement="header" />
+    <nav class="shuttle-nav" aria-label="Account">
+      <a class="btn primary header-account-button" [routerLink]="account() ? '/account' : '/login'">
+        <i class="pi pi-user" aria-hidden="true"></i>
+        <span>{{ account() ? 'View Dashboard' : 'Sign in' }}</span>
+      </a>
+    </nav>
   </header>
 
   <main class="shuttle-main">
@@ -193,11 +199,7 @@
                 <label>Phone Number <shuttle-phone-input formControlName="phone" (changed)="syncTraveller()" required />
                   <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.phone, format: 'Enter a phone number with at least seven digits.' }" />
                 </label>
-                <label>Alternative Phone Number <shuttle-phone-input formControlName="altPhone" />
-                  <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.altPhone, format: 'Enter a phone number with at least seven digits.' }" />
-                </label>
               </div>
-              <label>Address <textarea formControlName="address" rows="2" autocomplete="street-address" maxlength="4096"></textarea></label>
               <label>Notes / Special Instructions <textarea formControlName="notes" rows="2" maxlength="4096"></textarea></label>
               <label class="checkbox-line"><input type="checkbox" [formControl]="useBooker" (change)="syncTraveller()"> Use my information for Traveller 1</label>
               <div class="traveller-fields">
@@ -315,14 +317,6 @@
           }
         }
       </div>
-      <section class="booking-hero">
-        <div class="booking-help-card">
-          <strong>Need help?</strong>
-          <a href="tel:+12509224620">Call/Text: +1 250-922-4620</a>
-          <a href="mailto:support@hyperlane.ca">Email: support@hyperlane.ca</a>
-          <span>Please be at your pickup point 10 minutes before your scheduled departure time.</span>
-        </div>
-      </section>
     }
   </main>
   <footer class="shuttle-footer"><p>Hyperlane Solutions Ltd. · Terrace, BC</p></footer>

@@ -244,15 +244,6 @@ small,
   color: var(--bad);
 }
 
-.account-help {
-  display: grid;
-  gap: .75rem;
-}
-
-.account-help .btn {
-  gap: .6rem;
-}
-
 @media (max-width: 420px) {
   .account-page .shuttle-brand-home {
     gap: .4rem;

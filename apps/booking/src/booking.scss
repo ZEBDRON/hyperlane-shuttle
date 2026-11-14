@@ -109,6 +109,25 @@
   color: var(--ink);
   font-size: 0.95rem;
 }
+.booking-page .shuttle-top nav .header-account-button {
+  width: auto;
+  min-height: 48px;
+  gap: .5rem;
+  padding: .7rem 1.2rem;
+  border-radius: 999px;
+  background: var(--blue);
+  color: #fff;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(6, 57, 112, .18);
+}
+.booking-page .shuttle-top nav .header-account-button:hover {
+  background: var(--blue2);
+  text-decoration: none;
+}
+.booking-page .header-account-button:focus-visible {
+  outline: 3px solid var(--blue2);
+  outline-offset: 3px;
+}
 .booking-page .shuttle-main {
   max-width: 100%;
 }
@@ -139,21 +158,6 @@
 .booking-page .booking-hero p {
   max-width: 760px;
   color: #dbeafe;
-}
-.booking-page .booking-help-card {
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 18px;
-  padding: 1rem;
-  min-width: 260px;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.booking-page .booking-help-card a {
-  color: #fff;
-  font-size: 1.15rem;
-  font-weight: 900;
 }
 .booking-page .form-card,
 .booking-page .success-panel {
@@ -580,9 +584,6 @@
   .booking-page .counter-row {
     align-items: flex-start;
   }
-  .booking-page .booking-help-card {
-    min-width: 0;
-  }
   .booking-page .promo-code-field {
     grid-template-columns: 1fr;
   }
@@ -702,9 +703,6 @@
   }
   .booking-page .booking-hero h1 {
     font-size: 2.15rem;
-  }
-  .booking-page .booking-help-card {
-    padding: 0.85rem;
   }
   .booking-page .form-card {
     padding: 1rem;
@@ -849,10 +847,6 @@
   }
   .booking-page .booking-hero p {
     font-size: 0.98rem;
-  }
-  .booking-page .booking-help-card {
-    background: rgba(255, 255, 255, 0.16);
-    border-color: rgba(255, 255, 255, 0.26);
   }
   .booking-page .form-card {
     border-radius: 22px;
@@ -1204,8 +1198,6 @@
     min-width: 0;
   }
 
-  .booking-page .booking-help-card,
-  .booking-page .booking-help-card a,
   .booking-page .shuttle-brand-note {
     overflow-wrap: anywhere;
     word-break: break-word;
@@ -1243,9 +1235,6 @@
     letter-spacing: 0.02em;
   }
 
-  .booking-page .booking-help-card a {
-    font-size: 1rem;
-  }
 
   .booking-page .counter-row {
     gap: 0.9rem;
@@ -1340,9 +1329,6 @@
     display: none;
   }
 
-  .booking-page .booking-help-card {
-    min-width: 0;
-  }
 
   .booking-page .step-actions {
     flex-wrap: wrap;

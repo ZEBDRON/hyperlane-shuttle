@@ -51,7 +51,7 @@ export interface BookingDetail {
   dropoffName: string | null;
 }
 export interface CreateBooking extends QuoteInput {
-  booker: { name: string; email: string; phone: string; altPhone: string; address: string; notes: string };
+  booker: { name: string; email: string; phone: string; notes: string };
   travellers: Traveller[];
   childSafetyAgreed: boolean;
   paymentMethod: PaymentMethod;

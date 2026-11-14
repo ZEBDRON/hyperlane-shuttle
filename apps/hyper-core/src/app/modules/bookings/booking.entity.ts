@@ -15,8 +15,6 @@ export const bookingEntity = tableSchema('shuttle_bookings', {
   booker_name: { type: 'varchar', length: 255 },
   booker_email: { type: 'varchar', length: 255 },
   booker_phone: { type: 'varchar', length: 50 },
-  alt_phone: { type: 'varchar', length: 50, nullable: true },
-  address: { type: 'text', nullable: true },
   customer_notes: { type: 'text', nullable: true },
   admin_notes: { type: 'text', nullable: true },
   child_safety_agreed: { type: 'tinyint', width: 1 },

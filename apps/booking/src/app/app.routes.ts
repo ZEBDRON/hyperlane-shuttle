@@ -6,6 +6,7 @@ import { resolveAccountSession } from './account-session';
 const loadBookingPage = () => import('./booking-page').then(module => module.BookingPage);
 
 export const appRoutes: Route[] = [
+  { path: 'help', loadComponent: () => import('./help-page').then(module => module.HelpPage), title: 'Help | Hyperlane Shuttle' },
   { path: 'kiosk', component: KioskPage },
   { path: 'account/create', redirectTo: 'login/create', pathMatch: 'full' },
   { path: 'login/create', component: AccountPage, resolve: { profile: resolveAccountSession }, data: { register: true, publicAuth: true }, title: 'Create an Account | Hyperlane Shuttle' },

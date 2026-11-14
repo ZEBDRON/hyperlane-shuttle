@@ -34,7 +34,7 @@ function canonical(value: unknown): unknown {
 }
 
 const bookerColumns = (booker: BookerInput) => [
-  booker.name, booker.email, booker.phone, booker.altPhone ?? null, booker.address ?? null, booker.notes ?? null,
+  booker.name, booker.email, booker.phone, booker.notes ?? null,
 ];
 
 @Injectable()
@@ -111,9 +111,9 @@ export class BookingsService {
     const dropoffAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.dropoff?.address);
     const inserted = await tx.query(`INSERT INTO shuttle_bookings
       (booking_number,user_id,account_type,service_mode,trip_id,pickup_point_id,dropoff_point_id,pickup_address_id,dropoff_address_id,
-       passenger_adult,passenger_child,passenger_infant,passenger_total,booker_name,booker_email,booker_phone,alt_phone,address,customer_notes,
+       passenger_adult,passenger_child,passenger_infant,passenger_total,booker_name,booker_email,booker_phone,customer_notes,
        child_safety_agreed,status,payment_method,payment_status,custom_location_fee,subtotal_amount,discount_amount,total_amount,promo_code)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [bookingNumber, ownerId, owner.account_type, input.serviceMode, input.tripId ?? null, input.pickup?.pointId ?? null,
       input.dropoff?.pointId ?? null, pickupAddress, dropoffAddress, input.adults, input.children, input.infants, quote.passengerTotal,
       ...bookerColumns(input.booker), Number(input.childSafetyAgreed), status, method, method === 'free' ? 'paid' : method === 'card' ? 'unpaid' : 'manual',
@@ -140,7 +140,7 @@ export class BookingsService {
   edit(actor: AccountProfile, id: string, input: EditBookingInput) {
     return this.mutate(actor, id, input.revision, async (tx, booking) => {
       await this.requireEditable(tx, booking);
-      await tx.query(`UPDATE shuttle_bookings SET booker_name=?,booker_email=?,booker_phone=?,alt_phone=?,address=?,customer_notes=?
+      await tx.query(`UPDATE shuttle_bookings SET booker_name=?,booker_email=?,booker_phone=?,customer_notes=?
         WHERE id=?`, [...bookerColumns(input.booker), id]);
       await this.audit(tx, id, actor.id, 'edit_contact', {});
     });

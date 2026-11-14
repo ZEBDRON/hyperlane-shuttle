@@ -6,7 +6,8 @@
         <span class="shuttle-brand-name">Hyperlane Shuttle</span>
       </a>
     </div>
-    <nav class="account-header-actions" aria-label="Main navigation">
+    <app-mobile-navigation placement="header" />
+    <nav class="account-header-actions" aria-label="Account actions">
       <a class="btn primary account-book-button" routerLink="/shuttle/book">Book</a>
       @if (profile()) {
         <div class="account-menu" #accountMenu (keydown.escape)="closeMenu(); $event.stopPropagation()">
@@ -73,15 +74,7 @@
           } @else if (activeTab() === 'passengers') {
             <app-saved-passengers />
           } @else if (activeTab() === 'help') {
-            <section aria-labelledby="help-heading">
-              <h2 id="help-heading">How can we help?</h2>
-              <p>Contact dispatch for help with your booking, payment, pickup, or account details.</p>
-              <div class="account-help">
-                <a class="btn primary wide" href="tel:+12509224620"><i class="pi pi-phone" aria-hidden="true"></i> Call +1 250-922-4620</a>
-                <a class="btn ghost wide" href="sms:+12509224620"><i class="pi pi-comment" aria-hidden="true"></i> Text dispatch</a>
-                <a class="btn ghost wide" href="mailto:support@hyperlane.ca"><i class="pi pi-envelope" aria-hidden="true"></i> Email support</a>
-              </div>
-            </section>
+            <app-help-content />
           } @else if (passengerAccount) {
             <div class="bookings-heading">
               <h2>Your bookings</h2>

@@ -43,8 +43,6 @@ export class BookerInput {
   @IsString() @Matches(nonBlank) @MaxLength(255) name: string;
   @IsEmail() @MaxLength(255) email: string;
   @IsString() @Matches(nonBlank) @MaxLength(50) phone: string;
-  @IsOptional() @IsString() @MaxLength(50) altPhone?: string;
-  @IsOptional() @IsString() @MaxLength(4096) address?: string;
   @IsOptional() @IsString() @MaxLength(4096) notes?: string;
 }
 

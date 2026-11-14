@@ -5,6 +5,7 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
+import { MobileNavigation } from './mobile-navigation';
 import { ShuttleAuthClient, ShuttleAuthPage, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 import {
   BookingApi, BookingOptions, BookingResult, CreateBooking, Departure, Place, Quote, QuoteInput,
@@ -31,7 +32,7 @@ type Side = 'pickup' | 'dropoff';
 
 @Component({
   selector: 'app-booking-page',
-  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage, ShuttlePhoneInput],
+  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage, ShuttlePhoneInput, MobileNavigation],
   templateUrl: './booking-page.html',
 })
 export class BookingPage implements OnInit {
@@ -66,8 +67,7 @@ export class BookingPage implements OnInit {
   protected readonly passengers = this.fb.group({ adults: 1, children: 0, infants: 0 });
   protected readonly booker = this.fb.group({
     name: ['', text(255)], email: ['', [Validators.required, Validators.email, Validators.maxLength(255)]],
-    phone: ['', [Validators.required, ...bookerPhone]], altPhone: ['', bookerPhone],
-    address: ['', Validators.maxLength(4096)], notes: ['', Validators.maxLength(4096)],
+    phone: ['', [Validators.required, ...bookerPhone]], notes: ['', Validators.maxLength(4096)],
   });
   protected readonly travellers = this.fb.array([this.travellerForm()]);
   protected readonly useBooker = this.fb.control(true);
@@ -424,7 +424,6 @@ export class BookingPage implements OnInit {
     const booker = this.booker.getRawValue();
     for (const key of Object.keys(booker) as (keyof typeof booker)[]) booker[key] = booker[key].trim();
     booker.phone = parsePhone(booker.phone)?.number ?? booker.phone;
-    booker.altPhone = parsePhone(booker.altPhone)?.number ?? booker.altPhone;
     this.pending.set({
       key: crypto.randomUUID(),
       accountId: account.id,

@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, PRIMARY_OUTLET, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -6,9 +6,11 @@ import { filter, map } from 'rxjs';
 @Component({
   selector: 'app-mobile-navigation',
   imports: [RouterLink],
+  host: { '[class.desktop-navigation]': "placement() === 'header'" },
   template: `
     @if (visible()) {
-      <nav class="mobile-navigation" aria-label="Mobile navigation">
+      <nav class="mobile-navigation" [class.header-navigation]="placement() === 'header'"
+        [attr.aria-label]="placement() === 'header' ? 'Primary navigation' : 'Mobile navigation'">
         @for (item of items; track item.key) {
           <a [routerLink]="item.path" [queryParams]="item.query"
             [class.active]="active() === item.key"
@@ -23,6 +25,7 @@ import { filter, map } from 'rxjs';
   styleUrl: './mobile-navigation.scss',
 })
 export class MobileNavigation {
+  readonly placement = input<'bottom' | 'header'>('bottom');
   private readonly router = inject(Router);
   private readonly url = toSignal(this.router.events.pipe(
     filter(event => event instanceof NavigationEnd),
@@ -34,11 +37,12 @@ export class MobileNavigation {
   readonly items = [
     { key: 'home', label: 'Home', icon: 'pi-home', path: '/', query: {} },
     { key: 'bookings', label: 'Bookings', icon: 'pi-list', path: '/account', query: { tab: 'bookings' } },
-    { key: 'help', label: 'Help', icon: 'pi-question-circle', path: '/account', query: { tab: 'help' } },
+    { key: 'help', label: 'Help', icon: 'pi-question-circle', path: '/help', query: {} },
     { key: 'account', label: 'Account', icon: 'pi-user', path: '/account', query: { tab: 'profile' } },
   ];
   readonly visible = computed(() => this.path() !== 'kiosk');
   readonly active = computed(() => {
+    if (this.path() === 'help') return 'help';
     if (this.path().startsWith('login')) return 'account';
     if (this.path() !== 'account') return 'home';
     const tab = this.url().queryParams['tab'];

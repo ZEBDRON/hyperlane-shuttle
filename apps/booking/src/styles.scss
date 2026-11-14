@@ -5,7 +5,8 @@
 @use './account-dashboard';
 
 body:has(app-booking-page),
-body:has(app-account-page) {
+body:has(app-account-page),
+body:has(app-help-page) {
   margin: 0;
 }
 
