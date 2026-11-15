@@ -4,7 +4,7 @@ HyperCore (`apps/hyper-core`, Nx project `hyper-core`) is the NestJS backend for
 
 The app is a modular monolith backed by MySQL/MariaDB. Controllers handle HTTP, services own business rules, and repositories handle SQL. Add feature modules when their behavior is implemented.
 
-The 13 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). [database/schema.sql](database/schema.sql) defines the initial MariaDB schema, including the infrastructure tables used by sessions, auth, payments and the worker. When changing the schema, update the SQL, the affected entity mappings and any affected raw queries. Apply the corresponding DDL separately to any existing database that needs to retain its data.
+The 12 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). [database/schema.sql](database/schema.sql) defines the initial MariaDB schema, including the infrastructure tables used by sessions, auth, payments and the worker. When changing the schema, update the SQL, the affected entity mappings and any affected raw queries. Apply the corresponding DDL separately to any existing database that needs to retain its data.
 
 ## What works today
 
@@ -22,7 +22,7 @@ HyperCore provides authentication, catalog, booking, payment, receipt and kiosk 
 
 In the admin app, open **Trips → Add trip**. Choose the airport, city, direction, service date and departure time, then enter capacity and fare. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. A trip needs an active assigned vehicle before customers can book it; capacity cannot exceed the vehicle capacity.
 
-Trip locations live directly on `shuttle_trips`. The canonical `from_type`, `from_location_id`, `to_type`, `to_location_id` fields generate `airport_id`, `city_id` and `direction`. Existing charter bookings store their own locations so history is retained. Trip endpoints cannot change after bookings are attached.
+Trip locations live directly on `shuttle_trips`. The canonical `from_type`, `from_location_id`, `to_type`, `to_location_id` fields generate `airport_id`, `city_id` and `direction`. Trip endpoints cannot change after bookings are attached.
 
 The admin trips create/update API takes `airport_id`, `city_id`, `direction` (`airport_to_city` or `city_to_airport`) instead of `route_id`. Public schedules use `/api/v1/catalog/trips?airport_id=1&city_id=9&direction=airport_to_city&trip_date=2030-11-15`. The routes catalog endpoint has been removed. Admin booking filters now use `cityId`; trip catalog filters use `city_id`.
 
@@ -30,7 +30,7 @@ The admin trips create/update API takes `airport_id`, `city_id`, `direction` (`a
 
 `shuttle_locations` stores both airports and cities using `type` (`airport` or `city`), `name`, `active` and an optional city `airport_id` association. There are no separate `shuttle_airports`, `shuttle_cities` or `shuttle_routes` tables in the fresh schema. `code` and `region_name` are removed.
 
-Trips and charter history reference unified location IDs through `from_location_id`/`from_type` and `to_location_id`/`to_type`. Database foreign keys enforce the location type. Pickup points store a single `location_id`; their `airport_id`/`city_id` fields are generated projections for the existing booking API. Trip `airport_id`/`city_id` and `direction` are also generated projections.
+Trips reference unified location IDs through `from_location_id`/`from_type` and `to_location_id`/`to_type`. Database foreign keys enforce the location type. Pickup points store a single `location_id`; their `airport_id`/`city_id` fields are generated projections for the existing booking API. Trip `airport_id`/`city_id` and `direction` are also generated projections.
 
 The admin and booking apps load `/api/v1/catalog/locations`. Airport/city tabs and selectors keep their current mobile layout. `/catalog/airports` and `/catalog/cities` remain filtered aliases over the same table, including their admin write endpoints. `/admin/catalog/locations` also supports creating/updating locations with `type`, `name`, `active` and optional city `airport_id`. Location type cannot change after creation. New airports get a default pickup point automatically.
 
@@ -41,11 +41,13 @@ mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-
 mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-location-fields.sql
 mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-merge-locations.sql
 mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-rename-location-endpoints.sql
+mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-remove-private-charters.sql
+mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-cleanup-booking-columns.sql
 ```
 
 The migrations require the current legacy schema, including `shuttle_private_charter_bookings.booking_id`. The trip migration derives locations from the legacy route endpoint fields (`from_type`, `from_id`, `to_type`, `to_id`); generated route `airport_id`/`city_id` columns are not required. It discovers existing route foreign-key names and tolerates a missing route/date index, preserving locations and disabled-route visibility before dropping routes. The field migration preserves the former YXT kiosk selection through the Kitimat/Prince Rupert cities' airport association, then removes codes and regions. Conflicting kiosk associations or duplicate YXT airports stop that migration for review.
 
-The [endpoint rename migration](database/migrations/20261115-rename-location-endpoints.sql) changes `from_id`/`to_id` to `from_location_id`/`to_location_id` on trips and charter history while preserving the location type foreign keys and generated projections. Apply it last; it is also safe to re-run.
+The [endpoint rename migration](database/migrations/20261115-rename-location-endpoints.sql) changes `from_id`/`to_id` to `from_location_id`/`to_location_id` on trips and charter history while preserving the location type foreign keys and generated projections. Apply it after the merge and before retiring charter details; it is also safe to re-run.
 
 The [merge migration](database/migrations/20261115-merge-locations.sql) keeps airport IDs and offsets city IDs above the highest airport ID, so overlapping old IDs remain distinct. It remaps trips, standard and custom pickup-point associations, charter history, and city airport associations. Older schemas without `chk_shuttle_standard_stop_owner` are supported; the replacement ownership check is installed during pickup-point conversion. Trip, pickup-point and booking IDs stay unchanged. Old airport/city tables are dropped only after replacement foreign keys are installed. Clear/reload open booking and admin forms after the upgrade because their cached city IDs are stale.
 
@@ -54,6 +56,22 @@ MariaDB DDL commits implicitly. The merge saves a transactional remapping checkp
 Kiosk trips remain limited to Kitimat and Prince Rupert and the airport associated with each city. Configure that association under **Locations → Cities**. Pricing, standard stop validation, custom city addresses and modification rules use the unified IDs.
 
 Regression tests run with `node --test apps/hyper-core/tests/*.test.cjs apps/admin/tests/*.test.cjs`. The migration test uses a disposable local MariaDB data directory with no network listener; it skips when MariaDB binaries are unavailable.
+
+## Private charter retirement
+
+Only scheduled shuttle bookings are supported. The private charter table, entity, amendment endpoint, admin service selectors, detail joins and receipt fields have been removed. Fresh databases do not create `shuttle_private_charter_bookings` and have no booking `service_mode` column. The API retains `serviceMode: "shuttle"` as a compatibility value.
+
+After the location merge and endpoint rename succeed, back up the database and apply [20261115-remove-private-charters.sql](database/migrations/20261115-remove-private-charters.sql) with writers stopped. It refuses to run while legacy location tables or a merge checkpoint remain, then drops the charter detail table. This permanently removes its departure/address details. Existing parent rows in `shuttle_bookings`, passengers and payment records are retained. Retired charter bookings have no `trip_id`; trip-based joins and write guards exclude them from account/admin lists, detail APIs, receipts and booking edits. The final booking-column cleanup removes their old service marker while preserving these rows.
+
+The older location migrations retain charter handling solely to upgrade legacy databases before the final removal. They do not enable charter functionality in the app. The endpoint rename migration also supports databases where the charter table has already been removed.
+
+## Booking column cleanup
+
+Apply [20261115-cleanup-booking-columns.sql](database/migrations/20261115-cleanup-booking-columns.sql) after private charter retirement and before restarting the updated backend. It removes only `shuttle_bookings.alt_phone`, `shuttle_bookings.address` and `shuttle_bookings.service_mode`, including checks/indexes that depend on the retired columns. It is safe to re-run. A backup is required because the old alternative phone and generic address values are discarded.
+
+User-profile `alt_phone`/`address`, pickup-point addresses and custom pickup/drop-off address references remain unchanged. Parent bookings and payments remain intact. A retired service row linked to a trip stops the migration for review rather than allowing it to appear as a shuttle booking. Normal archived charter rows keep their NULL `trip_id` and remain excluded from application queries.
+
+The booking API continues to accept/return `serviceMode: "shuttle"` for compatibility, but the value is constant and is not stored in the database. The optional admin `serviceMode=shuttle` filter is accepted as a compatibility parameter. Booking creation, cancellation and edits no longer query a service-mode column.
 
 ## Authentication tables
 

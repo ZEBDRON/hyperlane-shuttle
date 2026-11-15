@@ -46,9 +46,9 @@ export class ReceiptsController {
     const tax = Math.max(0, total - Math.max(0, subtotal - discount));
     const lines: [string, string][] = [
       ['Booking', booking.bookingNumber], ['Booker', booking.bookerName],
-      ['From', booking.charterPickup || booking.pickupAddress || booking.pickupName || '—'],
-      ['To', booking.charterDropoff || booking.dropoffAddress || booking.dropoffName || '—'],
-      ['Vancouver departure', booking.charterDeparture || [booking.tripDate, booking.departureTime].filter(Boolean).join(' ')],
+      ['From', booking.pickupAddress || booking.pickupName || '—'],
+      ['To', booking.dropoffAddress || booking.dropoffName || '—'],
+      ['Vancouver departure', [booking.tripDate, booking.departureTime].filter(Boolean).join(' ')],
       ['Passengers', String(booking.passengerTotal)], ['Subtotal', cad(subtotal)],
       ['Discount', cad(discount)], ['GST', cad(tax)], ['Total paid', cad(total)],
     ];

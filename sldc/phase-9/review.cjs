@@ -58,14 +58,11 @@ async function review() {
       WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('shuttle_trips','shuttle_bookings')
       GROUP BY TABLE_NAME,INDEX_NAME ORDER BY TABLE_NAME,INDEX_NAME`);
     const [[integrity]] = await db.query(`SELECT
-      (SELECT COUNT(*) FROM shuttle_bookings b WHERE (b.service_mode='shuttle' AND b.trip_id IS NULL)
-        OR (b.service_mode='private_charter' AND b.trip_id IS NOT NULL)) AS invalidServiceMode,
+      (SELECT COUNT(*) FROM shuttle_bookings WHERE trip_id IS NULL) AS retainedLegacyBookings,
+      (SELECT COUNT(*) FROM shuttle_bookings b LEFT JOIN shuttle_trips t ON t.id=b.trip_id
+        WHERE b.trip_id IS NOT NULL AND t.id IS NULL) AS missingTrip,
       (SELECT COUNT(*) FROM shuttle_bookings b JOIN shuttle_user_addresses a ON a.id IN (b.pickup_address_id,b.dropoff_address_id)
-        WHERE a.user_id<>b.user_id) AS invalidAddressOwner,
-      (SELECT COUNT(*) FROM shuttle_private_charter_bookings c LEFT JOIN shuttle_bookings b ON b.booking_number=c.booking_number
-        WHERE b.id IS NULL OR b.service_mode<>'private_charter') AS invalidCharter,
-      (SELECT COUNT(*) FROM shuttle_bookings b LEFT JOIN shuttle_private_charter_bookings c ON c.booking_number=b.booking_number
-        WHERE b.service_mode='private_charter' AND c.id IS NULL) AS missingCharter`);
+        WHERE a.user_id<>b.user_id) AS invalidAddressOwner`);
     console.log(JSON.stringify({ engine: engine.version, queryVersion: original ? 'before' : 'after', size, indexes, plans, integrity }, null, 2));
   } finally {
     await db.end();

@@ -13,7 +13,6 @@ export class AdminDashboardService {
     }).format(new Date());
     return this.db.transaction('REPEATABLE READ', async tx => {
       const overview = await this.bookings.overview(tx, { ...query, page: 1, pageSize: 6 }, serviceDate);
-      // Scheduled trips belong to the shuttle catalog, independently of charter booking filters.
       const trips = await tx.query(`SELECT CAST(t.id AS CHAR) AS id,CAST(t.airport_id AS CHAR) AS airport_id,CAST(t.city_id AS CHAR) AS city_id,t.direction,
         DATE_FORMAT(t.trip_date,'%Y-%m-%d') AS trip_date,TIME_FORMAT(t.departure_time,'%H:%i:%s') AS departure_time,
         t.status,t.seat_capacity,CAST(t.driver_id AS CHAR) AS driver_id,d.full_name AS driver_name,

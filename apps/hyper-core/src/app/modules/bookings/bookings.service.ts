@@ -9,14 +9,14 @@ import { AccountProfile, BookingStatus } from '@hyperlane-shuttle/api-contracts'
 import { enqueue, idempotent } from '../../shared/database/commands';
 import { assertTransition } from '../../shared/database/transitions';
 import {
-  AmendCharterInput, AttendanceInput, BookerInput, CancelBookingInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
+  AttendanceInput, BookerInput, CancelBookingInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
   QuoteInput, RescheduleInput, StatusInput, bookingId,
 } from './booking.dto';
 import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
 
 const dispatchRoles = ['super_admin','airport_admin','dispatcher'];
 interface Booking {
-  id: number; user_id: number; account_type: string; service_mode: string; trip_id: number | null;
+  id: number; user_id: number; account_type: string; trip_id: number | null;
   passenger_total: number; status: BookingStatus; payment_status: string; payment_method: string;
   stripe_session_id: string | null; stripe_payment_intent: string | null;
   pickup_address_id: string | null; dropoff_address_id: string | null;
@@ -110,11 +110,11 @@ export class BookingsService {
     const pickupAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.pickup?.address);
     const dropoffAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.dropoff?.address);
     const inserted = await tx.query(`INSERT INTO shuttle_bookings
-      (booking_number,user_id,account_type,service_mode,trip_id,pickup_point_id,dropoff_point_id,pickup_address_id,dropoff_address_id,
+      (booking_number,user_id,account_type,trip_id,pickup_point_id,dropoff_point_id,pickup_address_id,dropoff_address_id,
        passenger_adult,passenger_child,passenger_infant,passenger_total,booker_name,booker_email,booker_phone,customer_notes,
        child_safety_agreed,status,payment_method,payment_status,custom_location_fee,subtotal_amount,discount_amount,total_amount,promo_code)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [bookingNumber, ownerId, owner.account_type, input.serviceMode, input.tripId ?? null, input.pickup?.pointId ?? null,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [bookingNumber, ownerId, owner.account_type, input.tripId ?? null, input.pickup?.pointId ?? null,
       input.dropoff?.pointId ?? null, pickupAddress, dropoffAddress, input.adults, input.children, input.infants, quote.passengerTotal,
       ...bookerColumns(input.booker), Number(input.childSafetyAgreed), status, method, method === 'free' ? 'paid' : method === 'card' ? 'unpaid' : 'manual',
       money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
@@ -191,7 +191,7 @@ export class BookingsService {
 
   private async cancellationBooking(tx: EntityManager, actor: AccountProfile, id: string, revision: number): Promise<Booking> {
     if (!bookingId.test(id) || !['customer', 'hotel', 'corporate'].includes(actor.role)) throw new NotFoundException('Booking not found');
-    const [booking]: Booking[] = await tx.query('SELECT * FROM shuttle_bookings WHERE id=? FOR UPDATE', [id]);
+    const [booking]: Booking[] = await tx.query("SELECT * FROM shuttle_bookings WHERE id=? AND trip_id IS NOT NULL FOR UPDATE", [id]);
     if (!booking || String(booking.user_id) !== actor.id) throw new NotFoundException('Booking not found');
     if (booking.status === 'cancelled') return booking;
     if (booking.hyper_core_revision !== revision) throw new ConflictException('Booking changed. Reload it before cancelling');
@@ -203,7 +203,7 @@ export class BookingsService {
 
   reschedule(actor: AccountProfile, id: string, input: RescheduleInput) {
     return this.mutate(actor, id, input.revision, async (tx, booking) => {
-      if (booking.service_mode !== 'shuttle' || !booking.trip_id) throw new ConflictException('Charters need a separate amendment');
+      if (!booking.trip_id) throw new ConflictException('Booking has no scheduled trip');
       await this.pricing.lockTrips(tx, booking.trip_id, input.tripId);
       await this.requireEditable(tx, booking);
       const oldTrip = await this.pricing.trip(tx, booking.trip_id);
@@ -241,18 +241,6 @@ export class BookingsService {
     });
   }
 
-  amendCharter(actor: AccountProfile, id: string, input: AmendCharterInput) {
-    this.requireDispatch(actor);
-    return this.mutate(actor, id, input.revision, async (tx, booking) => {
-      if (booking.service_mode !== 'private_charter') throw new ConflictException('Booking is not a charter');
-      await this.requireEditable(tx, booking);
-      this.pricing.requireCharterTime(input.requestedDeparture);
-      await tx.query('UPDATE shuttle_private_charter_bookings SET trip_datetime=?,pickup_address=?,dropoff_address=? WHERE booking_id=?',
-        [input.requestedDeparture.replace('T', ' ') + ':00', input.pickup, input.dropoff, id]);
-      await this.audit(tx, id, actor.id, 'amend_charter', { reason: input.reason, requestedDeparture: input.requestedDeparture });
-    });
-  }
-
   status(actor: AccountProfile, id: string, input: StatusInput) {
     this.requireDispatch(actor);
     return this.mutate(actor, id, input.revision, async (tx, booking) => {
@@ -274,10 +262,7 @@ export class BookingsService {
       if (reactivation) {
         if (booking.payment_status === 'refunded') throw new ConflictException('Refunded bookings cannot be reactivated');
         if (booking.trip_id) await this.pricing.requireSeats(tx, await this.pricing.trip(tx, booking.trip_id, true), booking.passenger_total, booking.id);
-        else if (booking.service_mode === 'private_charter') {
-          const [charter] = await tx.query('SELECT trip_datetime FROM shuttle_private_charter_bookings WHERE booking_id=?', [id]);
-          if (!charter || charter.trip_datetime <= localNow()) throw new ConflictException('Charter departure has passed');
-        } else throw new ConflictException('Booking has no trip to reactivate');
+ else throw new ConflictException('Booking has no trip to reactivate');
       }
       const promo = booking.promo_code && cents(booking.discount_amount) > 0
         ? await this.pricing.promo(tx, booking.promo_code, true) : null;
@@ -340,10 +325,10 @@ export class BookingsService {
     this.requireWrites();
     if (!bookingId.test(id)) throw new NotFoundException('Booking not found');
     return writeTransaction(this.db, async tx => {
-      const [booking]: Booking[] = await tx.query(`SELECT id,user_id,account_type,service_mode,trip_id,passenger_total,status,
+      const [booking]: Booking[] = await tx.query(`SELECT id,user_id,account_type,trip_id,passenger_total,status,
         payment_status,payment_method,stripe_session_id,stripe_payment_intent,pickup_address_id,dropoff_address_id,
         pickup_point_id,dropoff_point_id,booker_name,promo_code,discount_amount,hyper_core_revision
-        FROM shuttle_bookings WHERE id=? FOR UPDATE`, [id]);
+        FROM shuttle_bookings WHERE id=? AND trip_id IS NOT NULL FOR UPDATE`, [id]);
       if (!booking) throw new NotFoundException('Booking not found');
       const staff = dispatchRoles.includes(actor.role);
       const owns = ['customer','hotel','corporate'].includes(actor.role) && String(booking.user_id) === actor.id;
@@ -365,9 +350,6 @@ export class BookingsService {
       const trip = await this.pricing.trip(tx, booking.trip_id);
       if (!trip.departure_time || ['departed','completed','cancelled'].includes(trip.status) ||
           `${trip.trip_date} ${trip.departure_time}` <= localNow()) throw new ConflictException('Trip can no longer be edited');
-    } else if (booking.service_mode === 'private_charter') {
-      const [charter] = await tx.query('SELECT trip_datetime FROM shuttle_private_charter_bookings WHERE booking_id=?', [booking.id]);
-      if (!charter || charter.trip_datetime <= localNow()) throw new ConflictException('Charter can no longer be edited');
     } else throw new ConflictException('Booking has no editable trip');
   }
 

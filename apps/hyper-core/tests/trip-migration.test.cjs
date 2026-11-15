@@ -20,6 +20,12 @@ const mergeMigration = fs.readFileSync(path.join(database, 'migrations/20261115-
 const endpointMigration = fs.readFileSync(path.join(database, 'migrations/20261115-rename-location-endpoints.sql'), 'utf8')
   .replace(/^--.*$/gm, '').replace(/^DELIMITER .*$/gm, '').split('//')
   .map(statement => statement.trim().replace(/\s+/g, ' ')).filter(Boolean).join(';\n') + ';\n';
+const retirementMigration = fs.readFileSync(path.join(database, 'migrations/20261115-remove-private-charters.sql'), 'utf8')
+  .replace(/^--.*$/gm, '').replace(/^DELIMITER .*$/gm, '').split('//')
+  .map(statement => statement.trim().replace(/\s+/g, ' ')).filter(Boolean).join(';\n') + ';\n';
+const bookingCleanup = fs.readFileSync(path.join(database, 'migrations/20261115-cleanup-booking-columns.sql'), 'utf8')
+  .replace(/^--.*$/gm, '').replace(/^DELIMITER .*$/gm, '').split('//')
+  .map(statement => statement.trim().replace(/\s+/g, ' ')).filter(Boolean).join(';\n') + ';\n';
 const locationLegacy = `
 CREATE TABLE shuttle_airports(id INT PRIMARY KEY, name VARCHAR(255), code VARCHAR(30), region_name VARCHAR(255));
 CREATE TABLE shuttle_cities(id INT PRIMARY KEY, name VARCHAR(255), airport_id INT, region_name VARCHAR(255));
@@ -64,7 +70,7 @@ test('MariaDB schema and migration preserve trip/charter history, reject bad loc
       const result = spawnSync('mariadbd', ['--no-defaults', '--bootstrap', `--datadir=${dir}`, '--skip-networking', `--log-error=${dir}/server.log`], { input: sql, encoding: 'utf8' });
       return { status: result.status, log: result.stderr + (fs.existsSync(`${dir}/server.log`) ? fs.readFileSync(`${dir}/server.log`, 'utf8') : '') };
     };
-    let result = run('CREATE DATABASE fresh;\nUSE fresh;\n' + fs.readFileSync(path.join(database, 'schema.sql'), 'utf8') + migration + locationMigration + mergeMigration + endpointMigration + endpointMigration);
+    let result = run('CREATE DATABASE fresh;\nUSE fresh;\n' + fs.readFileSync(path.join(database, 'schema.sql'), 'utf8') + migration + locationMigration + mergeMigration + endpointMigration + endpointMigration + retirementMigration + bookingCleanup);
     assert.equal(result.status, 0, result.log);
     result = run('CREATE DATABASE migrated;\nUSE migrated;\n' + legacy + migration + migration + check(`(SELECT COUNT(*) FROM shuttle_trips WHERE airport_id=1 AND city_id=9)=3 AND (SELECT direction FROM shuttle_trips WHERE id=2)='city_to_airport' AND (SELECT active FROM shuttle_trips WHERE id=3)=0 AND (SELECT trip_id FROM shuttle_bookings WHERE id=1)=1 AND (SELECT direction FROM shuttle_private_charter_bookings WHERE id=1)='city_to_airport' AND (SELECT booking_id FROM shuttle_private_charter_bookings WHERE id=1)=2 AND NOT EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_routes')`, 'Migration lost trip or charter history'));
     assert.equal(result.status, 0, result.log);
@@ -107,5 +113,17 @@ test('MariaDB schema and migration preserve trip/charter history, reject bad loc
       result = run('USE ' + name + ';\n' + check("(SELECT remapped FROM hyper_core_location_merge_state WHERE id=1)=1 AND (SELECT city_id FROM shuttle_trips WHERE id=2)=10", 'Expected remapped checkpoint before rename') + rename + mergeMigration + endpointMigration + mergeMigration + check(mergedCheck.replaceAll('from_id', 'from_location_id'), 'Merge retry with renamed endpoints lost references') + check("(SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('shuttle_trips','shuttle_private_charter_bookings') AND COLUMN_NAME IN ('from_location_id','to_location_id') AND REFERENCED_TABLE_NAME='shuttle_locations')=4", 'Renamed endpoint foreign keys were not installed'));
       assert.equal(result.status, 0, result.log);
     }
+    result = run("USE merged;\nALTER TABLE shuttle_bookings ADD service_mode ENUM('shuttle','private_charter') NOT NULL DEFAULT 'shuttle';\nUPDATE shuttle_bookings SET service_mode='private_charter' WHERE id=2;\nCREATE TABLE preserved_payments (id INT PRIMARY KEY, booking_id INT NOT NULL, FOREIGN KEY(booking_id) REFERENCES shuttle_bookings(id)) ENGINE=InnoDB;\nINSERT INTO preserved_payments VALUES(1,2);\n" + retirementMigration + retirementMigration + endpointMigration + check("NOT EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_private_charter_bookings') AND (SELECT COUNT(*) FROM shuttle_bookings)=2 AND (SELECT booking_id FROM preserved_payments WHERE id=1)=2 AND (SELECT service_mode FROM shuttle_bookings WHERE id=2)='private_charter' AND (SELECT trip_id FROM shuttle_bookings WHERE id=1)=1", 'Charter removal lost booking/payment history'));
+    assert.equal(result.status, 0, result.log);
+    result = run('CREATE DATABASE retirement_blocked;\nUSE retirement_blocked;\nCREATE TABLE hyper_core_location_merge_state(id INT PRIMARY KEY);\nCREATE TABLE shuttle_private_charter_bookings(id INT PRIMARY KEY);\n' + retirementMigration);
+    assert.notEqual(result.status, 0, 'Incomplete location migration must block charter removal');
+    result = run('USE retirement_blocked;\n' + check("EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_private_charter_bookings')", 'Blocked retirement removed charter table'));
+    assert.equal(result.status, 0, result.log);
+    result = run("USE merged;\nALTER TABLE shuttle_bookings ADD alt_phone VARCHAR(50) NULL, ADD address TEXT NULL, ADD INDEX idx_shuttle_bookings_service_mode(service_mode), ADD CONSTRAINT legacy_service_trip CHECK(service_mode='shuttle' AND trip_id IS NOT NULL OR service_mode='private_charter' AND trip_id IS NULL);\nCREATE TABLE preserved_user_profile(id INT PRIMARY KEY,alt_phone VARCHAR(50),address TEXT);\nINSERT INTO preserved_user_profile VALUES(1,'+15555550101','Profile address');\n" + bookingCleanup + bookingCleanup + check("NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_bookings' AND COLUMN_NAME IN ('alt_phone','address','service_mode')) AND (SELECT COUNT(*) FROM shuttle_bookings)=2 AND (SELECT trip_id IS NULL FROM shuttle_bookings WHERE id=2) AND (SELECT trip_id FROM shuttle_bookings WHERE id=1)=1 AND (SELECT booking_id FROM preserved_payments WHERE id=1)=2 AND (SELECT address FROM preserved_user_profile WHERE id=1)='Profile address'", 'Booking cleanup lost history or changed profile columns'));
+    assert.equal(result.status, 0, result.log);
+    result = run("CREATE DATABASE cleanup_ambiguous;\nUSE cleanup_ambiguous;\nCREATE TABLE shuttle_bookings(id INT PRIMARY KEY,trip_id INT,service_mode VARCHAR(30),alt_phone VARCHAR(50),address TEXT);\nINSERT INTO shuttle_bookings VALUES(1,7,'private_charter',NULL,NULL);\n" + bookingCleanup);
+    assert.notEqual(result.status, 0, 'Ambiguous retired trip links must prevent cleanup');
+    result = run('USE cleanup_ambiguous;\n' + check("EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_bookings' AND COLUMN_NAME='service_mode')", 'Blocked cleanup removed service marker'));
+    assert.equal(result.status, 0, result.log);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

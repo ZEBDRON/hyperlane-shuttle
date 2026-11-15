@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { PaginationDto } from '../../shared/http/pagination.dto';
 import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 import {
-  AmendCharterInput, AttendanceInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
+  AttendanceInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
   QuoteInput, RescheduleInput, StatusInput, TravellerInput, bookingId,
 } from './booking.dto';
 import { BookingsService } from './bookings.service';
@@ -40,10 +40,7 @@ export class BookingWriteController {
     return this.bookings.status(request.principal, id, input);
   }
 
-  @Patch(':id/charter')
-  charter(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() input: AmendCharterInput) {
-    return this.bookings.amendCharter(request.principal, id, input);
-  }
+
 }
 
 @Controller('passengers')

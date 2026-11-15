@@ -78,13 +78,6 @@ export class StatusInput extends RevisionInput {
   @IsString() @Matches(nonBlank) @MaxLength(500) reason: string;
 }
 
-export class AmendCharterInput extends RevisionInput {
-  @Matches(/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/) requestedDeparture: string;
-  @IsString() @Matches(nonBlank) @MaxLength(4096) pickup: string;
-  @IsString() @Matches(nonBlank) @MaxLength(4096) dropoff: string;
-  @IsString() @Matches(nonBlank) @MaxLength(500) reason: string;
-}
-
 export class EditTravellerInput extends TravellerInput {
   @IsInt() @Min(0) @Max(4294967294) revision: number;
 }

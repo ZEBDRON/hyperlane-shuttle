@@ -36,6 +36,9 @@ const { AdminDriversController } = load('modules/admin/admin-drivers.controller'
 const { AdminScopeQuery, AdminBookingsQuery } = load('modules/admin/admin.dto');
 const { ADMIN_ROLES } = load('modules/admin/admin.roles');
 const { RolesGuard, SessionGuard } = load('shared/http/security');
+const { BookingsService } = load('modules/bookings/bookings.service');
+const { BookingWriteController } = load('modules/bookings/bookings.controller');
+const { BookingAccess } = load('modules/auth/booking-access.controller');
 const { Database } = load('shared/database/database.module');
 const { StatusInput } = load('modules/bookings/booking.dto');
 const { CatalogService } = load('modules/catalog/catalog.service');
@@ -139,9 +142,9 @@ test('guards allow admin reads, reject customer reads and restrict all writes', 
 });
 
 test('validated filters reject unknown fields, malformed IDs, dates, services, statuses and pagination', async () => {
-  const valid = await validate({ date: '2026-11-15', serviceMode: 'private_charter', q: ' Olivia ', page: '2', pageSize: '25' }, AdminBookingsQuery);
+  const valid = await validate({ date: '2026-11-15', serviceMode: 'shuttle', q: ' Olivia ', page: '2', pageSize: '25' }, AdminBookingsQuery);
   assert.equal(valid.q, 'Olivia'); assert.equal(valid.page, 2); assert.equal(valid.pageSize, 25);
-  for (const input of [{ page: 0 }, { page: 1001 }, { pageSize: 101 }, { cityId: '1 OR 1=1' }, { date: '2026-02-30' }, { date: '2026-11-15T12:00:00Z' }, { serviceMode: 'shared_shuttle' }, { status: 'invented' }, { sql: 'DROP TABLE' }, { q: 'a'.repeat(201) }]) {
+  for (const input of [{ page: 0 }, { page: 1001 }, { pageSize: 101 }, { cityId: '1 OR 1=1' }, { date: '2026-02-30' }, { date: '2026-11-15T12:00:00Z' }, { serviceMode: 'shared_shuttle' }, { serviceMode: 'private_charter' }, { status: 'invented' }, { sql: 'DROP TABLE' }, { q: 'a'.repeat(201) }]) {
     await assert.rejects(validate(input, AdminBookingsQuery), e => e.getStatus() === 400);
   }
   await assert.rejects(validate({ status: 'confirmed' }, AdminScopeQuery), e => e.getStatus() === 400);
@@ -149,10 +152,10 @@ test('validated filters reject unknown fields, malformed IDs, dates, services, s
 });
 
 test('search filters bind SQL values and count and list share one transaction and scope', async () => {
-  const query = Object.assign(new AdminBookingsQuery(), { date: '2026-11-15', serviceMode: 'private_charter', status: 'confirmed', cityId: '9', q: "%' OR 1=1 --", page: 2, pageSize: 10 });
+  const query = Object.assign(new AdminBookingsQuery(), { date: '2026-11-15', serviceMode: 'shuttle', status: 'confirmed', cityId: '9', q: "%' OR 1=1 --", page: 2, pageSize: 10 });
   const filter = bookingFilter(query);
   assert(!filter.where.includes(query.q));
-  assert.deepEqual(filter.params, [query.date, query.serviceMode, query.status, query.cityId, query.q]);
+  assert.deepEqual(filter.params, [query.date, query.status, query.cityId, query.q]);
   const seen = [];
   const tx = { query: async (sql, params) => { seen.push({ sql, params }); return sql.includes('COUNT(*)') ? [{ total: '21' }] : [{ id: 3, passengerTotal: '2', revision: '4' }]; } };
   const db = { transaction: async (isolation, fn) => { assert.equal(isolation, 'REPEATABLE READ'); return fn(tx); } };
@@ -161,18 +164,16 @@ test('search filters bind SQL values and count and list share one transaction an
   assert(seen.every(q => q.sql.includes(filter.where)));
   assert.deepEqual(seen[0].params, filter.params);
   assert.deepEqual(seen[1].params, [...filter.params, 10, 10]);
-  assert(seen[1].sql.includes('DATE(c.trip_datetime)'));
-  assert(seen[1].sql.includes('pc.booking_id IS NULL'));
-  assert(seen[1].sql.includes('LIMIT 1)'));
+  assert(seen[1].sql.includes('t.trip_date'));
+  assert(seen.every(q => q.sql.includes('JOIN shuttle_trips t ON t.id=b.trip_id') && !q.sql.includes('shuttle_private_charter_bookings')));
 });
 
-test('booking details normalize charter dates and status writes delegate the revision and audit reason', async () => {
+test('booking details use shuttle data and status writes delegate the revision and audit reason', async () => {
   let forwarded;
-  const charter = { serviceMode: 'private_charter', charterRouteId: '3', charterDeparture: '2026-11-15 10:30:00', charterPickup: 'Airport', charterDropoff: 'Hotel' };
-  const controller = new AdminBookingsController({}, { detail: async () => charter }, { status: (...args) => { forwarded = args; return { revision: 5 }; } });
+  const booking = { serviceMode: 'shuttle', tripDate: '2026-11-15', departureTime: '10:30:00', pickupName: 'Airport', dropoffName: 'Hotel' };
+  const controller = new AdminBookingsController({}, { detail: async () => booking }, { status: (...args) => { forwarded = args; return { revision: 5 }; } });
   const req = { principal: { id: '12', role: 'dispatcher' } };
-  const detail = await controller.detail(req, '3');
-  assert.equal(detail.tripDate, '2026-11-15'); assert.equal(detail.departureTime, '10:30:00'); assert.equal(detail.pickupName, 'Airport');
+  assert.deepEqual(await controller.detail(req, '3'), booking);
   await assert.rejects(controller.detail(req, 'HL-42'), e => e.getStatus() === 404);
   const input = { status: 'confirmed', revision: 4, reason: 'Reviewed with dispatch' };
   assert.equal(controller.status(req, '3', input).revision, 5);
@@ -333,4 +334,54 @@ test('airport and city catalog aliases filter the same table by type for reads a
     await repository.find(tx, resource, '1', true);
     assert(seen.splice(0).every(sql => sql.includes('shuttle_locations') && sql.includes("type='" + type + "'")));
   }
+});
+
+test('booking reads operate without charter tables and retain the real booking revision', async () => {
+  const seen = [];
+  const tx = { query: async sql => {
+    seen.push(sql);
+    if (sql.includes('information_schema.COLUMNS')) return [{ columns_found: 1 }];
+    if (sql.includes('shuttle_booking_passengers')) return [];
+    if (sql.includes('COUNT(*) AS total')) return [{ total: 1 }];
+    return [{ id: 1, revision: 9, serviceMode: 'shuttle' }];
+  } };
+  const access = new BookingAccess({ transaction: async (_, fn) => fn(tx), query: tx.query });
+  const user = { id: '12', role: 'customer' };
+  const detail = await access.detail(user, '1');
+  assert.equal(detail.revision, 9);
+  await access.list(user, { page: 1, pageSize: 10 });
+  await access.dashboard(user);
+  assert(seen.every(sql => !sql.includes('shuttle_private_charter_bookings')));
+  assert(seen.filter(sql => sql.includes('FROM shuttle_bookings')).every(sql => sql.includes('JOIN shuttle_trips t ON t.id=b.trip_id')));
+  assert.equal(BookingWriteController.prototype.charter, undefined);
+});
+
+test('retired service bookings are excluded from cancellation and mutation lookups', async () => {
+  const queries = [];
+  const tx = { query: async sql => { queries.push(sql); return []; } };
+  const service = new BookingsService({ transaction: async (_, fn) => fn(tx) }, { get: () => true }, {});
+  await assert.rejects(service.cancellationBooking(tx, { id: '1', role: 'customer' }, '2', 0), e => e.getStatus() === 404);
+  await assert.rejects(service.status({ id: '1', role: 'dispatcher' }, '2', { revision: 0, status: 'confirmed', reason: 'Test' }), e => e.getStatus() === 404);
+  assert.equal(queries.length, 2);
+  assert(queries.every(sql => sql.includes('trip_id IS NOT NULL')));
+});
+
+test('booking reservation writes the simplified columns and keeps insert values aligned', async () => {
+  const queries = [];
+  const tx = { query: async (sql, args) => {
+    queries.push({ sql, args });
+    if (sql.includes('SELECT account_type,is_active')) return [{ account_type: 'individual', is_active: 1 }];
+    return { insertId: 42 };
+  } };
+  const quote = { passengerTotal: 1, totalCents: 1050, subtotalCents: 1000, discountCents: 0, customFeeCents: 0, promoCode: null };
+  const pricing = { lockTrips: async () => {}, quote: async () => quote, snapshot: async () => null };
+  const service = new BookingsService({}, { get: () => false }, pricing);
+  await service.reserve(tx, '1', '1', { serviceMode: 'shuttle', tripId: '7', pickup: { pointId: '2' }, dropoff: { pointId: '3' }, adults: 1, children: 0, infants: 0, travellers: [{ fullName: 'Test' }], booker: { name: 'Test', email: 'test@example.invalid', phone: '+15555550100' }, childSafetyAgreed: false, paymentMethod: 'manual' }, 'public');
+  const insert = queries.find(query => query.sql.includes('INSERT INTO shuttle_bookings'));
+  const columns = insert.sql.match(/shuttle_bookings\s*\(([^)]+)\)/)[1].split(',').map(column => column.trim());
+  assert.equal(columns.length, insert.args.length);
+  assert.equal((insert.sql.match(/\?/g) || []).length, insert.args.length);
+  assert.equal(insert.args[columns.indexOf('trip_id')], '7');
+  assert.equal(insert.args[columns.indexOf('booker_email')], 'test@example.invalid');
+  for (const field of ['service_mode', 'alt_phone', 'address']) assert(!columns.includes(field));
 });

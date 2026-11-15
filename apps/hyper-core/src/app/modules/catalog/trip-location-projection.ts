@@ -1,4 +1,4 @@
-// Location projections shared by scheduled trips and historical charters.
+// Location projections for scheduled shuttle trips.
 const airportToCity = "from_type='airport' AND to_type='city'";
 const cityToAirport = "from_type='city' AND to_type='airport'";
 export const tripLocationProjection = {

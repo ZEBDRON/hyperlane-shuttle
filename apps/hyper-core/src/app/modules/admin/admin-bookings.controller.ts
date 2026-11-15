@@ -21,14 +21,7 @@ export class AdminBookingsController {
   @Get(':id')
   async detail(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     if (!/^[1-9]\d{0,9}$/.test(id)) throw new NotFoundException('Booking not found');
-    const booking = await this.access.detail(request.principal, id);
-    if (booking.serviceMode !== 'private_charter') return booking;
-    return {
-      ...booking, airportId: booking.charterAirportId, cityId: booking.charterCityId, direction: booking.charterDirection,
-      tripDate: booking.charterDeparture?.slice(0, 10) ?? null,
-      departureTime: booking.charterDeparture?.slice(11, 19) ?? null,
-      pickupName: booking.charterPickup, dropoffName: booking.charterDropoff,
-    };
+    return this.access.detail(request.principal, id);
   }
 
   @Patch(':id/status')

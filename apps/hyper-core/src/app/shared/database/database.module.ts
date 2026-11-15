@@ -8,7 +8,6 @@ import { bookingPassengerEntity } from '../../modules/bookings/booking-passenger
 import { messageEntity } from '../../modules/notifications/message.entity';
 import { paymentEntity } from '../../modules/payments/payment.entity';
 import { pickupPointEntity } from '../../modules/catalog/pickup-point.entity';
-import { privateCharterBookingEntity } from '../../modules/bookings/private-charter-booking.entity';
 import { promoCodeEntity } from '../../modules/bookings/promo-code.entity';
 import { savedPassengerEntity } from '../../modules/bookings/saved-passenger.entity';
 import { tripEntity } from '../../modules/catalog/trip.entity';
@@ -40,7 +39,6 @@ export class Database {
         messageEntity,
         paymentEntity,
         pickupPointEntity,
-        privateCharterBookingEntity,
         promoCodeEntity,
         savedPassengerEntity,
         tripEntity,

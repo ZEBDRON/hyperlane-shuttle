@@ -34,7 +34,6 @@ export const bookingEntity = tableSchema('shuttle_bookings', {
   updated_at: { type: 'timestamp', nullable: true },
   booking_request_notified_at: { type: 'datetime', nullable: true },
   reminder_2_sent: { type: 'tinyint', width: 1 },
-  service_mode: { type: 'enum', enum: ['shuttle','private_charter'] },
   pickup_address_id: { type: 'bigint', nullable: true },
   dropoff_address_id: { type: 'bigint', nullable: true },
   custom_location_fee: { type: 'decimal', precision: 10, scale: 2 },
@@ -48,7 +47,6 @@ export const bookingEntity = tableSchema('shuttle_bookings', {
     { name: 'fk_shuttle_bookings_user', columns: ['user_id'] },
     { name: 'fk_shuttle_booking_dropoff_address', columns: ['dropoff_address_id'] },
     { name: 'fk_shuttle_booking_pickup_address', columns: ['pickup_address_id'] },
-    { name: 'idx_shuttle_bookings_service_mode', columns: ['service_mode'] },
   ],
   foreignKeys: [
     {

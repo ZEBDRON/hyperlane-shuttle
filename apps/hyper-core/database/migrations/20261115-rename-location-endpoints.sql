@@ -14,7 +14,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_private_charter_bookings' AND COLUMN_NAME='from_id') THEN
     ALTER TABLE shuttle_private_charter_bookings RENAME COLUMN from_id TO from_location_id, RENAME COLUMN to_id TO to_location_id;
   END IF;
-  IF (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('shuttle_trips','shuttle_private_charter_bookings') AND COLUMN_NAME IN ('from_location_id','to_location_id'))<>4 THEN
+  IF (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_trips' AND COLUMN_NAME IN ('from_location_id','to_location_id'))<>2
+    OR (EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_private_charter_bookings') AND (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_private_charter_bookings' AND COLUMN_NAME IN ('from_location_id','to_location_id'))<>2) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Incomplete endpoint schema: expected both location IDs on trips and charters';
   END IF;
 END//

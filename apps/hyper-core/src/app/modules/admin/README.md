@@ -27,7 +27,7 @@ All endpoints below require an admin session except CSRF bootstrap and login. Al
 | POST | `/auth/logout` | End admin account session |
 | GET | `/dashboard` | Summary, status distribution, next 5 trips, next 6 bookings, missing assignments |
 | GET | `/bookings` | Paginated booking search including passenger names, contacts, dates and revision |
-| GET | `/bookings/:id` | Booking detail with passengers and normalized charter departure/pickup/drop-off |
+| GET | `/bookings/:id` | Shuttle booking detail with passengers, departure and pickup/drop-off |
 | PATCH | `/bookings/:id/status` | Writers only; `{ revision, status, reason }` |
 | GET | `/catalog/:resource` | Admin catalog, including inactive records and staff assignments |
 | POST | `/catalog/:resource` | Writers only; existing resource-specific validated creation payload |
@@ -43,14 +43,14 @@ Catalog resources: `locations`, `airports`, `cities`, `stops`, `vehicles`, `trip
 
 - `q`: literal, case-insensitive search over booking number, passenger name, email, airport name and city name; maximum 200 characters.
 - `date`: exact service date, `YYYY-MM-DD`.
-- `serviceMode`: `shuttle` or `private_charter`.
+- `serviceMode`: optional compatibility value `shuttle`; other values are rejected. No service-mode column is queried.
 - `status`: `pending_payment`, `pending_confirmation`, `confirmed`, `rejected`, `cancelled`, `completed`, `no_show`.
 - `cityId`: destination city positive numeric ID, represented as a string.
 - Standard `page` and `pageSize`.
 
 Example: `/api/v1/admin/bookings?status=pending_confirmation&serviceMode=shuttle&q=Olivia&page=1&pageSize=25`.
 
-Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL syntax or wildcard instructions. Count and page use one repeatable-read transaction. Charter locations/date/time come from the charter record, including the booking-number fallback for older PHP records. Shuttle dates come from the scheduled trip.
+Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL syntax or wildcard instructions. Count and page use one repeatable-read transaction. Bookings are limited to the shuttle service; dates and endpoints come from the scheduled trip. Retired private charter parent records are excluded by requiring a scheduled trip.
 
 ### Dashboard scope
 
@@ -60,7 +60,7 @@ Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL sy
 
 Status changes delegate to `BookingsService.status`: revision checking, payment verification, allowed transitions, trip locks, seat capacity, audit entries and notifications are preserved. A stale revision returns HTTP 409. The client retries only a middleware `CSRF_INVALID` response, never a permission failure, conflict or generic failure.
 
-Use the existing deployed Hyper Core schema, including booking revisions, linked charter bookings, sessions and authentication tables. This module creates no new tables, seed accounts or credentials. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`, and enable `BOOKING_WRITES_ENABLED` when operational booking writes are intended. A successful read does not imply writes are enabled. Production origins must match the deployed admin app.
+Use the existing deployed Hyper Core schema, including booking revisions, unified locations, sessions and authentication tables. This module creates no new tables, seed accounts or credentials. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`, and enable `BOOKING_WRITES_ENABLED` when operational booking writes are intended. A successful read does not imply writes are enabled. Production origins must match the deployed admin app.
 
 ## Verification
 

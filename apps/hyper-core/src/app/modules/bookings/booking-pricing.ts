@@ -144,13 +144,6 @@ export class BookingPricing {
     await tx.query('UPDATE shuttle_promo_codes SET used_count=? WHERE id=?', [await this.promoUsage(tx, promo.code), promo.id]);
   }
 
-  requireCharterTime(value: string) {
-    const date = value.slice(0, 10);
-    const parsed = new Date(date + 'T00:00:00Z');
-    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date ||
-        value.replace('T',' ') + ':00' <= localNow()) throw new BadRequestException('Choose a valid future Vancouver charter departure');
-  }
-
   private async city(tx: EntityManager, id: number) {
     const [city] = await tx.query('SELECT name FROM shuttle_locations WHERE type=\'city\' AND id=? AND active=1', [id]);
     return city ? cityKey(city.name) : '';

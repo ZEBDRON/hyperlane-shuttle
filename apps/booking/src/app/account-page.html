@@ -101,7 +101,6 @@
                           @if (booking.departureTime) { <span>at {{ booking.departureTime.slice(0, 5) }}</span> }
                         </p>
                       }
-                      @if (booking.serviceMode === 'private_charter') { <p>Private charter</p> }
                       @if (booking.passengerTotal !== undefined) { <p>Passengers <strong>{{ booking.passengerTotal }}</strong></p> }
                       @if (booking.paymentStatus) { <p>Payment <span class="booking-status">{{ statusLabel(booking.paymentStatus) }}</span></p> }
                       <div class="booking-actions">
