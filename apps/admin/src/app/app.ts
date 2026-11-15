@@ -4,9 +4,9 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AdminAuthClient } from './admin-auth';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
-import { AdminApi, Booking, CatalogItem, CatalogResource, Dashboard, Driver, Location, Query, Route, Trip, Vehicle } from './admin-api';
+import { AdminApi, Booking, CatalogItem, CatalogResource, Dashboard, Driver, Location, Query, Trip, Vehicle } from './admin-api';
 import { CatalogEditor } from './catalog-editor';
-type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Routes' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
+type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
 @Component({
     imports: [FormsModule, DatePipe, CatalogEditor], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
 })
@@ -24,7 +24,6 @@ export class App implements OnInit, OnDestroy {
     readonly demo = signal(false);
     readonly bookings = signal<Booking[]>([]);
     readonly trips = signal<Trip[]>([]);
-    readonly routes = signal<Route[]>([]);
     readonly vehicles = signal<Vehicle[]>([]);
     readonly selected = signal<Booking | null>(null);
     readonly overview = signal<Dashboard | null>(null);
@@ -50,7 +49,7 @@ export class App implements OnInit, OnDestroy {
     search = '';
     status = '';
     service = '';
-    routeFilter = '';
+    cityFilter = '';
     date = '';
     page = 1;
     pageSize = 6;
@@ -65,7 +64,7 @@ export class App implements OnInit, OnDestroy {
         icon: string;
     }[] = [
         { label: 'Dashboard', icon: 'pi-th-large' }, { label: 'Bookings', icon: 'pi-ticket' },
-        { label: 'Trips', icon: 'pi-directions' }, { label: 'Routes', icon: 'pi-map' }, { label: 'Fleet', icon: 'pi-car' },
+        { label: 'Trips', icon: 'pi-directions' }, { label: 'Fleet', icon: 'pi-car' },
         { label: 'Locations', icon: 'pi-map-marker' }, { label: 'Drivers', icon: 'pi-id-card' }, { label: 'Accounts', icon: 'pi-shield' },
     ];
     readonly bookingStatuses = ['pending_confirmation', 'confirmed', 'completed', 'pending_payment', 'cancelled', 'rejected', 'no_show'];
@@ -86,7 +85,7 @@ export class App implements OnInit, OnDestroy {
     get canWrite() { return !this.demo() && ['super_admin', 'airport_admin', 'dispatcher'].includes(this.profile()?.role || ''); }
     get isSuperAdmin() { return this.profile()?.role === 'super_admin'; }
     get visibleNav() { return this.nav.filter(item => item.label !== 'Accounts' || this.isSuperAdmin); }
-    get catalogResource(): CatalogResource | null { return this.view === 'Trips' ? 'trips' : this.view === 'Routes' ? 'routes' : this.view === 'Fleet' ? 'vehicles' : this.view === 'Locations' ? this.locationResource : null; }
+    get catalogResource(): CatalogResource | null { return this.view === 'Trips' ? 'trips' : this.view === 'Fleet' ? 'vehicles' : this.view === 'Locations' ? this.locationResource : null; }
     get initials() { return (this.profile()?.fullName || 'Admin').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase(); }
     get firstName() { return this.profile()?.fullName?.split(' ')[0] || 'Admin'; }
     label(value: string) {
@@ -94,7 +93,13 @@ export class App implements OnInit, OnDestroy {
             return 'Shared shuttle';
         return (value || '—').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     }
-    routeName(id: string | null) { return this.routes().find(r => r.id === id)?.route_name || (id ? `Route #${id}` : 'Private charter'); }
+    tripName(item: Trip | Booking) {
+        const airportId = 'airport_id' in item ? item.airport_id : item.airportId;
+        const cityId = 'city_id' in item ? item.city_id : item.cityId;
+        const airport = this.airports().find(value => value.id === airportId)?.name || 'Airport';
+        const city = this.cities().find(value => value.id === cityId)?.name || 'City';
+        return item.direction === 'city_to_airport' ? city + ' → ' + airport : airport + ' → ' + city;
+    }
     driverName(id: string | null) { if (id === '0')
         return 'Unassigned'; return this.drivers().find(driver => driver.id === id)?.fullName || (id ? `Driver #${id}` : 'Unassigned'); }
     vehicleName(id: string | null) { if (id === '0')
@@ -142,7 +147,6 @@ export class App implements OnInit, OnDestroy {
         this.demo.set(false);
         this.bookings.set([]);
         this.trips.set([]);
-        this.routes.set([]);
         this.vehicles.set([]);
         this.drivers.set([]);
         this.airports.set([]);
@@ -152,7 +156,7 @@ export class App implements OnInit, OnDestroy {
         this.resultTotal.set(0);
         this.view = 'Dashboard';
         this.loading.set(false);
-        this.search = this.status = this.service = this.routeFilter = this.date = this.assignmentFilter = '';
+        this.search = this.status = this.service = this.cityFilter = this.date = this.assignmentFilter = '';
         this.accountId = this.accountName = this.password = this.email = '';
         this.page = 1;
     }
@@ -187,7 +191,7 @@ export class App implements OnInit, OnDestroy {
         this.error.set(Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : error instanceof Error && !(error instanceof HttpErrorResponse) ? error.message : fallback);
     }
     private bookingQuery(): Query {
-        return { q: this.search.trim(), date: this.date, serviceMode: this.service, status: this.status, routeId: this.routeFilter };
+        return { q: this.search.trim(), date: this.date, serviceMode: this.service, status: this.status, cityId: this.cityFilter };
     }
     async refresh() {
         if (this.demo() || this.loading() || !this.profile())
@@ -199,17 +203,16 @@ export class App implements OnInit, OnDestroy {
         this.error.set('');
         this.loadFailed = false;
         try {
-            const [routes, vehicles, airports, cities, stops, drivers] = await Promise.all([
-                this.api.catalog<Route>('routes'), this.api.catalog<Vehicle>('vehicles'),
-                this.api.catalog<Location>('airports'), this.api.catalog<Location>('cities'),
+            const [vehicles, locations, stops, drivers] = await Promise.all([
+                this.api.catalog<Vehicle>('vehicles'),
+                this.api.catalog<Location>('locations'),
                 this.api.catalog<Location>('stops'), this.api.drivers(),
             ]);
             if (session !== this.sessionVersion)
                 return;
-            this.routes.set(routes);
             this.vehicles.set(vehicles);
-            this.airports.set(airports);
-            this.cities.set(cities);
+            this.airports.set(locations.filter(location => location.type === 'airport'));
+            this.cities.set(locations.filter(location => location.type === 'city'));
             this.stops.set(stops);
             this.drivers.set(drivers);
             if (request === this.requestVersion)
@@ -254,7 +257,7 @@ export class App implements OnInit, OnDestroy {
                 }
             }
             else if (this.view === 'Trips') {
-                const result = await this.api.catalog<Trip>('trips', { trip_date: this.date, route_id: this.routeFilter });
+                const result = await this.api.catalog<Trip>('trips', { trip_date: this.date, city_id: this.cityFilter });
                 if (current())
                     this.trips.set(result);
             }
@@ -295,7 +298,7 @@ export class App implements OnInit, OnDestroy {
         this.search = '';
         this.status = status;
         this.service = '';
-        this.routeFilter = '';
+        this.cityFilter = '';
         this.date = '';
         this.assignmentFilter = '';
         this.page = 1;
@@ -313,12 +316,12 @@ export class App implements OnInit, OnDestroy {
         this.service = service;
         void this.loadView();
     }
-    openTrips(assignment = '', routeId = '') {
+    openTrips(assignment = '', cityId = '') {
         const day = this.view === 'Dashboard' ? this.overview()?.serviceDate || this.date || this.today : this.date;
         this.navigate('Trips', '', false);
         this.date = day;
         this.assignmentFilter = assignment;
-        this.routeFilter = routeId;
+        this.cityFilter = cityId;
         void this.loadView();
     }
     resetFilters() {
@@ -326,12 +329,12 @@ export class App implements OnInit, OnDestroy {
         this.search = '';
         this.status = '';
         this.service = '';
-        this.routeFilter = '';
+        this.cityFilter = '';
         this.date = '';
         this.page = 1;
         void this.loadView();
     }
-    get hasFilters() { return !!(this.search || this.status || this.service || this.routeFilter || this.date || this.assignmentFilter); }
+    get hasFilters() { return !!(this.search || this.status || this.service || this.cityFilter || this.date || this.assignmentFilter); }
     get scopedBookings() { return this.bookings().filter(b => (!this.date || this.day(b.tripDate) === this.date) && (!this.service || b.serviceMode === this.service)); }
     get pending() { if (!this.demo())
         return this.overview()?.summary.pendingConfirmation ?? 0; return this.scopedBookings.filter(b => b.status === 'pending_confirmation').length; }
@@ -350,12 +353,12 @@ export class App implements OnInit, OnDestroy {
         return this.overview()?.summary.passengers ?? 0; return this.scopedBookings.filter(b => this.day(b.tripDate) === (this.date || this.today) && ['confirmed', 'pending_confirmation', 'completed'].includes(b.status)).reduce((sum, b) => sum + Number(b.passengerTotal), 0); }
     get visibleTrips() {
         const source = this.view === 'Dashboard' ? this.activeTrips : this.trips();
-        return source.filter(t => (!this.assignmentFilter || (t.active && t.status !== 'cancelled' && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.routeFilter || t.route_id === this.routeFilter) && `${this.routeName(t.route_id)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
+        return source.filter(t => (!this.assignmentFilter || (t.active && t.status !== 'cancelled' && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.cityFilter || t.city_id === this.cityFilter) && `${this.tripName(t)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
     }
     get filteredBookings() {
         if (!this.demo())
             return this.view === 'Dashboard' ? this.overview()?.upcomingBookings ?? [] : this.bookings();
-        return this.scopedBookings.filter(b => (this.view !== 'Dashboard' || (!['cancelled', 'rejected', 'no_show'].includes(b.status) && (!b.tripDate || this.day(b.tripDate) >= (this.date || this.today)))) && (!this.status || b.status === this.status) && (!this.routeFilter || b.routeId === this.routeFilter) && `${b.bookingNumber} ${b.bookerName || ''} ${b.bookerEmail || ''} ${this.routeName(b.routeId)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.tripDate || '9999'}${a.departureTime}`.localeCompare(`${b.tripDate || '9999'}${b.departureTime}`));
+        return this.scopedBookings.filter(b => (this.view !== 'Dashboard' || (!['cancelled', 'rejected', 'no_show'].includes(b.status) && (!b.tripDate || this.day(b.tripDate) >= (this.date || this.today)))) && (!this.status || b.status === this.status) && (!this.cityFilter || b.cityId === this.cityFilter) && `${b.bookingNumber} ${b.bookerName || ''} ${b.bookerEmail || ''} ${this.tripName(b)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.tripDate || '9999'}${a.departureTime}`.localeCompare(`${b.tripDate || '9999'}${b.departureTime}`));
     }
     get bookingTotal() { return this.demo() || this.view === 'Dashboard' ? this.filteredBookings.length : this.resultTotal(); }
     get totalScopedBookings() { return this.demo() ? this.scopedBookings.length : this.overview()?.statuses.reduce((total, item) => total + item.count, 0) ?? 0; }
@@ -363,7 +366,6 @@ export class App implements OnInit, OnDestroy {
         return this.filteredBookings; return this.filteredBookings.slice((this.page - 1) * this.pageSize, this.page * this.pageSize); }
     get pageCount() { return Math.max(1, Math.min(1000, Math.ceil(this.bookingTotal / this.pageSize))); }
     get rangeEnd() { return Math.min(this.page * this.pageSize, this.bookingTotal); }
-    get filteredRoutes() { return this.routes().filter(r => `${r.route_name} ${r.direction}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(r.active) === this.status)); }
     get filteredVehicles() { return this.vehicles().filter(v => `${v.unit_number} ${v.make_model} ${v.plate_number}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(v.active) === this.status)); }
     get distribution() {
         const total = this.totalScopedBookings;
@@ -429,7 +431,7 @@ export class App implements OnInit, OnDestroy {
             if (session !== this.sessionVersion || !this.profile())
                 return;
             const cell = (value: unknown) => '"' + String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replace(/"/g, '""') + '"';
-            const rows = [['Booking', 'Passenger', 'Email', 'Route', 'Date', 'Time', 'Passengers', 'Service', 'Status'], ...bookings.map(b => [b.bookingNumber, b.bookerName, b.bookerEmail, b.routeName || this.routeName(b.routeId), this.day(b.tripDate), b.departureTime, b.passengerTotal, this.label(b.serviceMode), this.label(b.status)])];
+            const rows = [['Booking', 'Passenger', 'Email', 'Journey', 'Date', 'Time', 'Passengers', 'Service', 'Status'], ...bookings.map(b => [b.bookingNumber, b.bookerName, b.bookerEmail, this.tripName(b), this.day(b.tripDate), b.departureTime, b.passengerTotal, this.label(b.serviceMode), this.label(b.status)])];
             const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
             const link = document.createElement('a');
             link.href = url;
@@ -447,7 +449,7 @@ export class App implements OnInit, OnDestroy {
     get filteredDrivers() { return this.drivers().filter(driver => `${driver.fullName} ${driver.phone || ''} ${driver.id}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(driver.active) === this.status)); }
     get filteredLocations() {
         const source = this.locationResource === 'airports' ? this.airports() : this.locationResource === 'cities' ? this.cities() : this.stops();
-        return source.filter(item => `${item.name} ${item.code || ''} ${item.address || ''} ${item.region_name || ''}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(item.active) === this.status));
+        return source.filter(item => `${item.name} ${item.address || ''}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(item.active) === this.status));
     }
     locationOwner(item: Location) {
         return item.point_type === 'city' ? this.cities().find(city => city.id === item.city_id)?.name || 'City #' + item.city_id : this.airports().find(airport => airport.id === item.airport_id)?.name || (item.airport_id ? 'Airport #' + item.airport_id : '—');
@@ -493,22 +495,19 @@ export class App implements OnInit, OnDestroy {
         this.error.set('');
         this.demo.set(true);
         this.profile.set({ id: 'preview', fullName: 'Alex Morgan', email: 'admin@hyperlanesolutions.com', role: 'super_admin', accountType: 'admin', companyName: null, phone: null, altPhone: null, address: null, emailVerified: true, phoneVerified: false });
-        this.routes.set([
-            { id: '1', route_name: 'Vancouver Airport → Whistler', active: true, direction: 'airport_to_city' },
-            { id: '2', route_name: 'Whistler → Vancouver Airport', active: true, direction: 'city_to_airport' },
-            { id: '3', route_name: 'Vancouver Airport → Squamish', active: true, direction: 'airport_to_city' },
-        ]);
+        this.airports.set([{ id: '1', name: 'Vancouver International Airport', active: true }]);
+        this.cities.set([{ id: '2', name: 'Whistler', active: true }, { id: '3', name: 'Squamish', active: true }]);
         this.vehicles.set([
             { id: '1', unit_number: 'HL-001', plate_number: 'BC 4829', make_model: 'Mercedes-Benz Sprinter', passenger_capacity: 14, active: true, colour: 'Black' },
             { id: '2', unit_number: 'HL-002', plate_number: 'BC 7261', make_model: 'Ford Transit', passenger_capacity: 12, active: true, colour: 'White' },
             { id: '3', unit_number: 'HL-003', plate_number: 'BC 3918', make_model: 'Mercedes-Benz Sprinter', passenger_capacity: 14, active: false, colour: 'Silver' },
         ]);
-        this.trips.set(['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00'].map((time, i) => ({ id: String(i + 1), route_id: String(i % 3 + 1), trip_date: this.today, departure_time: time, seat_capacity: 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'scheduled', active: true, fare_cents: 7500, booking_cutoff_minutes: 60 })));
+        this.trips.set(['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00'].map((time, i) => ({ id: String(i + 1), airport_id: '1', city_id: i % 3 === 2 ? '3' : '2', direction: i % 3 === 1 ? 'city_to_airport' : 'airport_to_city', trip_date: this.today, departure_time: time, seat_capacity: 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'scheduled', active: true, fare_cents: 7500, booking_cutoff_minutes: 60 })));
         const names = ['Olivia Bennett', 'James Wilson', 'Sophia Chen', 'Liam Anderson', 'Emma Thompson', 'Noah Patel', 'Amelia Garcia', 'Ethan Brooks'];
-        this.bookings.set(Array.from({ length: 36 }, (_, i) => ({ id: String(i + 1), bookingNumber: `HL-${String(2048 + i)}`, bookerName: names[i % 8], bookerEmail: names[i % 8].toLowerCase().replace(' ', '.') + '@example.com', bookerPhone: '+1 604 555 0100', passengerTotal: i % 4 + 1, routeId: String(i % 3 + 1), tripId: String(i % 8 + 1), tripDate: this.today, departureTime: this.trips()[i % 8].departure_time, serviceMode: i % 5 === 0 ? 'private_charter' : 'shuttle', status: i < 7 ? 'pending_confirmation' : i < 25 ? 'confirmed' : i < 33 ? 'completed' : 'cancelled', paymentStatus: 'paid', revision: 0, pickupName: 'Vancouver International Airport', dropoffName: 'Whistler Village' })));
+        this.bookings.set(Array.from({ length: 36 }, (_, i) => ({ id: String(i + 1), bookingNumber: `HL-${String(2048 + i)}`, bookerName: names[i % 8], bookerEmail: names[i % 8].toLowerCase().replace(' ', '.') + '@example.com', bookerPhone: '+1 604 555 0100', passengerTotal: i % 4 + 1, airportId: '1', cityId: i % 3 === 2 ? '3' : '2', direction: i % 3 === 1 ? 'city_to_airport' : 'airport_to_city', tripId: String(i % 8 + 1), tripDate: this.today, departureTime: this.trips()[i % 8].departure_time, serviceMode: i % 5 === 0 ? 'private_charter' : 'shuttle', status: i < 7 ? 'pending_confirmation' : i < 25 ? 'confirmed' : i < 33 ? 'completed' : 'cancelled', paymentStatus: 'paid', revision: 0, pickupName: 'Vancouver International Airport', dropoffName: 'Whistler Village' })));
         this.drivers.set(this.trips().filter(trip => trip.driver_id).map(trip => ({ id: String(trip.driver_id), fullName: 'Sample driver ' + trip.driver_id, phone: '+1 604 555 0100', active: true })));
-        this.airports.set([{ id: '1', name: 'Vancouver International Airport', code: 'YVR', active: true }]);
-        this.cities.set([{ id: '1', name: 'Whistler', airport_id: '1', active: true }]);
+        this.airports.set([{ id: '1', name: 'Vancouver International Airport', active: true }]);
+        this.cities.set([{ id: '2', name: 'Whistler', airport_id: '1', active: true }, { id: '3', name: 'Squamish', airport_id: '1', active: true }]);
         this.stops.set([{ id: '1', name: 'YVR arrivals', point_type: 'airport', airport_id: '1', active: true }]);
         this.navigate('Dashboard');
     }

@@ -13,11 +13,11 @@ export const usesPromo = (status: string) => status !== 'cancelled' && status !=
 export const money = (cents: number) => (cents / 100).toFixed(2);
 export const cents = (amount: string | number) => Math.round(Number(amount) * 100);
 
-interface Route {
-  id: number; active: number; from_type: string; from_id: number; to_type: string; to_id: number;
+interface TripLocations {
+  id: number; active: number; from_type: string; from_location_id: number; to_type: string; to_location_id: number;
 }
-export interface Trip extends Route {
-  route_id: number; trip_date: string; departure_time: string; booking_cutoff_minutes: number;
+export interface Trip extends TripLocations {
+  trip_date: string; departure_time: string; booking_cutoff_minutes: number;
   status: string; fare: string; seat_capacity: number | null; vehicle_active: number | null;
 }
 interface Promo {
@@ -60,10 +60,10 @@ export class BookingPricing {
   }
 
   async requireKioskTrip(tx: EntityManager, tripId: string | undefined) {
-    const [row] = await tx.query(`SELECT t.id FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id
-      JOIN shuttle_airports a ON a.id=r.from_id AND r.from_type='airport'
-      JOIN shuttle_cities c ON c.id=r.to_id AND r.to_type='city'
-      WHERE t.id=? AND a.active=1 AND UPPER(TRIM(a.code))='YXT'
+    const [row] = await tx.query(`SELECT t.id FROM shuttle_trips t
+      JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND t.from_type='airport'
+      JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND t.to_type='city'
+      WHERE t.id=? AND a.active=1 AND c.airport_id=a.id
         AND c.active=1 AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')`, [tripId ?? null]);
     if (!row) throw new BadRequestException('Trip is unavailable at this kiosk');
   }
@@ -75,9 +75,9 @@ export class BookingPricing {
   }
 
   async trip(tx: EntityManager, id: string | number, lock = false): Promise<Trip> {
-    const [trip] = await tx.query(`SELECT t.id,t.route_id,t.trip_date,t.departure_time,t.booking_cutoff_minutes,t.status,t.fare,
-      (t.active=1 AND r.active=1) AS active,r.from_type,r.from_id,r.to_type,r.to_id,
-      LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_routes r ON r.id=t.route_id
+    const [trip] = await tx.query(`SELECT t.id,t.trip_date,t.departure_time,t.booking_cutoff_minutes,t.status,t.fare,
+      (t.active=1 AND a.active=1 AND c.active=1) AS active,t.from_type,t.from_location_id,t.to_type,t.to_location_id,
+      LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_locations a ON a.type='airport' AND a.id=t.airport_id JOIN shuttle_locations c ON c.type='city' AND c.id=t.city_id
       LEFT JOIN shuttle_vehicles v ON v.id=t.vehicle_id WHERE t.id=?` + (lock ? ' FOR UPDATE' : ''), [id]);
     if (!trip) throw new BadRequestException('Trip not found');
     return trip;
@@ -93,18 +93,18 @@ export class BookingPricing {
     if (Number(row.reserved) + total > trip.seat_capacity) throw new ConflictException('Insufficient seats');
   }
 
-  async stop(tx: EntityManager, route: Route, side: 'from' | 'to', choice: StopChoice) {
+  async stop(tx: EntityManager, trip: TripLocations, side: 'from' | 'to', choice: StopChoice) {
     if (!!choice.pointId === !!choice.address) throw new BadRequestException('Choose one standard stop or one custom address');
-    const type = side === 'from' ? route.from_type : route.to_type;
-    const id = side === 'from' ? route.from_id : route.to_id;
+    const type = side === 'from' ? trip.from_type : trip.to_type;
+    const id = side === 'from' ? trip.from_location_id : trip.to_location_id;
     if (choice.pointId) {
       const [point] = await tx.query(`SELECT id FROM shuttle_pickup_points
         WHERE id=? AND active=1 AND user_address_id IS NULL AND point_type=? AND ${type === 'airport' ? 'airport_id' : 'city_id'}=?`,
       [choice.pointId, type, id]);
-      if (!point) throw new BadRequestException('Stop does not match the selected route endpoint');
+      if (!point) throw new BadRequestException('Stop does not match the selected trip endpoint');
       return 0;
     }
-    if (type !== 'city' || route.from_type === route.to_type) throw new BadRequestException('Custom addresses are available on the city side of airport trips');
+    if (type !== 'city' || trip.from_type === trip.to_type) throw new BadRequestException('Custom addresses are available on the city side of airport trips');
     const city = await this.city(tx, id);
     if (city !== cityKey(choice.address.city) || !['kitimat','prince rupert'].includes(city)) {
       throw new BadRequestException('Custom address must match the selected BC city');
@@ -152,7 +152,7 @@ export class BookingPricing {
   }
 
   private async city(tx: EntityManager, id: number) {
-    const [city] = await tx.query('SELECT name FROM shuttle_cities WHERE id=? AND active=1', [id]);
+    const [city] = await tx.query('SELECT name FROM shuttle_locations WHERE type=\'city\' AND id=? AND active=1', [id]);
     return city ? cityKey(city.name) : '';
   }
 }

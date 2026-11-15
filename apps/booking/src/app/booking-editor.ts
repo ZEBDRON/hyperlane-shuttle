@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ToastService } from '@hyperlane-shuttle/shuttle-auth';
-import { BookingApi, Departure, RouteOption, Stop, bookingError } from './booking-api';
+import { BookingApi, Departure, Stop, bookingError } from './booking-api';
 
 @Component({
   selector: 'app-booking-editor',
@@ -16,7 +16,7 @@ export class BookingEditor implements OnInit {
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly destroy = inject(DestroyRef);
   private revision = 0;
-  private routeId = '';
+  private locations: Record<string, string> = {};
   private scheduleVersion = 0;
   readonly bookingId = input.required<string>();
   readonly saved = output<void>();
@@ -45,24 +45,22 @@ export class BookingEditor implements OnInit {
     if (this.saving()) return;
     this.loading.set(true);
     try {
-      const [booking, routes, stops] = await Promise.all([
+      const [booking, stops] = await Promise.all([
         this.api.detail(this.bookingId()),
-        this.api.list<RouteOption>('/catalog/routes'),
         this.api.list<Stop>('/catalog/stops'),
       ]);
       if (this.destroy.destroyed) return;
-      if (booking.serviceMode !== 'shuttle' || !booking.routeId || !booking.tripId ||
+      if (booking.serviceMode !== 'shuttle' || !booking.airportId || !booking.cityId || !booking.direction || !booking.tripId ||
           !['pending_payment', 'pending_confirmation', 'confirmed'].includes(booking.status)) {
         this.toast.warning('This booking cannot be modified online. Please contact dispatch.');
         this.closed.emit();
         return;
       }
-      const route = routes.find(value => String(value.id) === booking.routeId);
-      if (!route) throw new Error('Route unavailable');
-      this.routeId = booking.routeId;
+      this.locations = { airport_id: booking.airportId, city_id: booking.cityId, direction: booking.direction };
       this.revision = Number(booking.revision);
-      this.pickupOptions.set(this.stopsFor(stops, route.from_type, route.from_id));
-      this.dropoffOptions.set(this.stopsFor(stops, route.to_type, route.to_id));
+      const outbound = booking.direction === 'airport_to_city';
+      this.pickupOptions.set(this.stopsFor(stops, outbound ? 'airport' : 'city', outbound ? booking.airportId : booking.cityId));
+      this.dropoffOptions.set(this.stopsFor(stops, outbound ? 'city' : 'airport', outbound ? booking.cityId : booking.airportId));
       this.customPickup.set(booking.pickupAddressId ? booking.pickupName || 'Custom pickup address' : '');
       this.customDropoff.set(booking.dropoffAddressId ? booking.dropoffName || 'Custom drop-off address' : '');
       this.form.controls.pickupPointId.setValidators(booking.pickupAddressId ? [] : [Validators.required]);
@@ -95,7 +93,7 @@ export class BookingEditor implements OnInit {
     }
     this.loadingTrips.set(true);
     try {
-      const trips = await this.api.list<Departure>('/catalog/trips', { route_id: this.routeId, trip_date: date });
+      const trips = await this.api.list<Departure>('/catalog/trips', { ...this.locations, trip_date: date });
       if (this.destroy.destroyed || version !== this.scheduleVersion) return;
       this.trips.set(trips);
       if (trips.some(trip => String(trip.id) === selected)) this.form.controls.tripId.setValue(selected);

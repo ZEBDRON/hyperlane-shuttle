@@ -1,6 +1,6 @@
 <section class="booking-editor" aria-label="Modify booking" [attr.aria-busy]="loading() || saving()">
   <h4>Modify Booking</h4>
-  <p>Choose a new shuttle date, time, pickup, and drop-off on the same route. Times are shown in Pacific time.</p>
+  <p>Choose a new shuttle date, time, pickup, and drop-off between the same departure and destination. Times are shown in Pacific time.</p>
   @if (loading()) {
     <p role="status">Loading booking details…</p>
   } @else {

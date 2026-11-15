@@ -6,9 +6,8 @@ import { ShuttleAuthClient } from '@hyperlane-shuttle/shuttle-auth';
 
 export type LocationType = 'airport' | 'city';
 export type PaymentMethod = 'card' | 'manual' | 'free';
-export interface Place { id: string; name: string; code?: string }
+export interface Place { id: string; name: string; type: LocationType }
 export interface Stop { id: string; name: string; address: string | null; point_type: LocationType; airport_id: string | null; city_id: string | null; is_default: boolean }
-export interface RouteOption { id: string; from_type: LocationType; from_id: string; to_type: LocationType; to_id: string }
 export interface Departure { id: string; departure_time: string; fare_cents: number }
 export interface StopChoice {
   pointId?: string;
@@ -41,7 +40,9 @@ export interface BookingDetail {
   paymentStatus?: string;
   revision: number;
   serviceMode: string;
-  routeId: string | null;
+  airportId: string | null;
+  cityId: string | null;
+  direction: string | null;
   tripId: string | null;
   tripDate: string | null;
   pickupPointId: string | null;

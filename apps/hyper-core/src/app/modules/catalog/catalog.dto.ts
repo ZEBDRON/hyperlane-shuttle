@@ -15,14 +15,16 @@ class NamedInput extends ActiveInput {
   @IsString() @Matches(/\S/) @MaxLength(255) name: string;
 }
 
+export class LocationInput extends NamedInput {
+  @IsIn(locationTypes) type: LocationType;
+  @IsOptional() @Matches(id) airport_id?: string;
+}
+
 export class AirportInput extends NamedInput {
-  @IsOptional() @IsString() @MaxLength(30) code?: string;
-  @IsOptional() @IsString() @MaxLength(255) region_name?: string;
 }
 
 export class CityInput extends NamedInput {
   @IsOptional() @Matches(id) airport_id?: string;
-  @IsOptional() @IsString() @MaxLength(255) region_name?: string;
 }
 
 export class StopInput extends NamedInput {
@@ -30,13 +32,6 @@ export class StopInput extends NamedInput {
   @Matches(id) owner_id: string;
   @IsOptional() @IsString() @MaxLength(4096) address?: string;
   @IsBoolean() is_default: boolean;
-}
-
-export class RouteInput extends ActiveInput {
-  @Matches(id) airport_id: string;
-  @Matches(id) city_id: string;
-  @IsIn(['airport_to_city', 'city_to_airport']) direction: 'airport_to_city' | 'city_to_airport';
-  @IsOptional() @IsString() @MaxLength(255) route_name?: string;
 }
 
 export class VehicleInput extends ActiveInput {
@@ -50,7 +45,9 @@ export class VehicleInput extends ActiveInput {
 
 export class TripInput extends ActiveInput {
   @IsOptional() @IsInt() @Min(1) @Max(2147483647) seat_capacity?: number;
-  @Matches(id) route_id: string;
+  @Matches(id) airport_id: string;
+  @Matches(id) city_id: string;
+  @IsIn(['airport_to_city', 'city_to_airport']) direction: 'airport_to_city' | 'city_to_airport';
   @Matches(serviceDate) @IsDateString({ strict: true }) trip_date: string;
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) departure_time: string;
   @IsOptional() @Matches(id) driver_id?: string;
@@ -61,6 +58,8 @@ export class TripInput extends ActiveInput {
 }
 
 export class CatalogQuery extends PaginationDto {
-  @IsOptional() @Matches(id) route_id?: string;
+  @IsOptional() @Matches(id) airport_id?: string;
+  @IsOptional() @Matches(id) city_id?: string;
+  @IsOptional() @IsIn(['airport_to_city', 'city_to_airport']) direction?: string;
   @IsOptional() @Matches(serviceDate) @IsDateString({ strict: true }) trip_date?: string;
 }

@@ -82,14 +82,19 @@ CREATE TABLE `hyper_core_stripe_events` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
-CREATE TABLE `shuttle_airports` (
+CREATE TABLE `shuttle_locations` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
+  `type` enum('airport','city') NOT NULL,
   `name` varchar(255) NOT NULL,
-  `code` varchar(30) DEFAULT NULL,
-  `region_name` varchar(255) DEFAULT NULL,
+  `airport_id` int(11) DEFAULT NULL,
   `active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_shuttle_location_type` (`id`,`type`),
+  KEY `idx_shuttle_locations_type_active` (`type`,`active`),
+  KEY `fk_shuttle_location_airport` (`airport_id`),
+  CONSTRAINT `chk_shuttle_location_airport_owner` CHECK (`type`='city' OR `airport_id` IS NULL),
+  CONSTRAINT `fk_shuttle_location_airport` FOREIGN KEY (`airport_id`) REFERENCES `shuttle_locations` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_promo_codes` (
@@ -144,18 +149,6 @@ CREATE TABLE `shuttle_vehicles` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
-CREATE TABLE `shuttle_cities` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `airport_id` int(11) DEFAULT NULL,
-  `name` varchar(255) NOT NULL,
-  `region_name` varchar(255) DEFAULT NULL,
-  `active` tinyint(1) NOT NULL DEFAULT 1,
-  `created_at` timestamp NULL DEFAULT current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `fk_shuttle_cities_airport` (`airport_id`),
-  CONSTRAINT `fk_shuttle_cities_airport` FOREIGN KEY (`airport_id`) REFERENCES `shuttle_airports` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
-
 CREATE TABLE `shuttle_saved_passengers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -193,8 +186,9 @@ CREATE TABLE `shuttle_user_addresses` (
 CREATE TABLE `shuttle_pickup_points` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `point_type` enum('airport','city') NOT NULL,
-  `airport_id` int(11) DEFAULT NULL,
-  `city_id` int(11) DEFAULT NULL,
+  `location_id` int(11) DEFAULT NULL,
+  `airport_id` int(11) GENERATED ALWAYS AS (CASE WHEN point_type='airport' THEN location_id END) STORED,
+  `city_id` int(11) GENERATED ALWAYS AS (CASE WHEN point_type='city' THEN location_id END) STORED,
   `name` varchar(255) NOT NULL,
   `address` text DEFAULT NULL,
   `is_default` tinyint(1) NOT NULL DEFAULT 0,
@@ -202,37 +196,22 @@ CREATE TABLE `shuttle_pickup_points` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `user_address_id` bigint(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `fk_shuttle_points_airport` (`airport_id`),
-  KEY `fk_shuttle_points_city` (`city_id`),
+  KEY `fk_shuttle_point_location` (`location_id`,`point_type`),
   KEY `fk_shuttle_point_address` (`user_address_id`),
   CONSTRAINT `fk_shuttle_point_address` FOREIGN KEY (`user_address_id`) REFERENCES `shuttle_user_addresses` (`id`),
-  CONSTRAINT `fk_shuttle_points_airport` FOREIGN KEY (`airport_id`) REFERENCES `shuttle_airports` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_shuttle_points_city` FOREIGN KEY (`city_id`) REFERENCES `shuttle_cities` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `chk_shuttle_standard_stop_owner` CHECK (`user_address_id` is not null or `point_type` = 'airport' and `airport_id` is not null and `city_id` is null or `point_type` = 'city' and `city_id` is not null and `airport_id` is null)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
-
-CREATE TABLE `shuttle_routes` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `from_type` enum('airport','city') NOT NULL,
-  `from_id` int(11) NOT NULL,
-  `to_type` enum('airport','city') NOT NULL,
-  `to_id` int(11) NOT NULL,
-  `route_name` varchar(255) DEFAULT NULL,
-  `active` tinyint(1) NOT NULL DEFAULT 1,
-  `created_at` timestamp NULL DEFAULT current_timestamp(),
-  `airport_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `from_id` when `from_type` = 'city' and `to_type` = 'airport' then `to_id` end) STORED,
-  `city_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `to_id` when `from_type` = 'city' and `to_type` = 'airport' then `from_id` end) STORED,
-  `direction` varchar(15) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then 'airport_to_city' when `from_type` = 'city' and `to_type` = 'airport' then 'city_to_airport' end) STORED,
-  PRIMARY KEY (`id`),
-  KEY `fk_shuttle_routes_airport` (`airport_id`),
-  KEY `fk_shuttle_routes_city` (`city_id`),
-  CONSTRAINT `fk_shuttle_routes_airport` FOREIGN KEY (`airport_id`) REFERENCES `shuttle_airports` (`id`),
-  CONSTRAINT `fk_shuttle_routes_city` FOREIGN KEY (`city_id`) REFERENCES `shuttle_cities` (`id`)
+  CONSTRAINT `fk_shuttle_point_location` FOREIGN KEY (`location_id`,`point_type`) REFERENCES `shuttle_locations` (`id`,`type`),
+  CONSTRAINT `chk_shuttle_standard_stop_owner` CHECK (`user_address_id` IS NOT NULL OR `location_id` IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_trips` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `route_id` int(11) NOT NULL,
+  `from_type` enum('airport','city') NOT NULL,
+  `from_location_id` int(11) NOT NULL,
+  `to_type` enum('airport','city') NOT NULL,
+  `to_location_id` int(11) NOT NULL,
+  `airport_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `from_location_id` when `from_type` = 'city' and `to_type` = 'airport' then `to_location_id` end) STORED,
+  `city_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `to_location_id` when `from_type` = 'city' and `to_type` = 'airport' then `from_location_id` end) STORED,
+  `direction` varchar(15) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then 'airport_to_city' when `from_type` = 'city' and `to_type` = 'airport' then 'city_to_airport' end) STORED,
   `trip_date` date NOT NULL,
   `departure_time` time DEFAULT NULL,
   `seat_capacity` int(11) NOT NULL,
@@ -245,14 +224,16 @@ CREATE TABLE `shuttle_trips` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `fk_shuttle_trips_route` (`route_id`),
+  KEY `fk_shuttle_trips_from` (`from_location_id`,`from_type`),
+  KEY `fk_shuttle_trips_to` (`to_location_id`,`to_type`),
   KEY `fk_shuttle_trips_driver` (`driver_id`),
   KEY `fk_shuttle_trips_vehicle` (`vehicle_id`),
-  KEY `idx_shuttle_trips_route_date` (`route_id`,`trip_date`),
+  KEY `idx_shuttle_trips_locations_date` (`airport_id`,`city_id`,`direction`,`trip_date`),
   KEY `idx_shuttle_trips_reminder_departure` (`trip_date`,`departure_time`),
   CONSTRAINT `chk_shuttle_trip_capacity` CHECK (`seat_capacity` > 0),
   CONSTRAINT `fk_shuttle_trips_driver` FOREIGN KEY (`driver_id`) REFERENCES `shuttle_users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_shuttle_trips_route` FOREIGN KEY (`route_id`) REFERENCES `shuttle_routes` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_shuttle_trips_from` FOREIGN KEY (`from_location_id`,`from_type`) REFERENCES `shuttle_locations` (`id`,`type`),
+  CONSTRAINT `fk_shuttle_trips_to` FOREIGN KEY (`to_location_id`,`to_type`) REFERENCES `shuttle_locations` (`id`,`type`),
   CONSTRAINT `fk_shuttle_trips_vehicle` FOREIGN KEY (`vehicle_id`) REFERENCES `shuttle_vehicles` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
@@ -379,7 +360,13 @@ CREATE TABLE `shuttle_payments` (
 CREATE TABLE `shuttle_private_charter_bookings` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `booking_number` varchar(40) NOT NULL,
-  `route_id` int(11) NOT NULL,
+  `from_type` enum('airport','city') NOT NULL,
+  `from_location_id` int(11) NOT NULL,
+  `to_type` enum('airport','city') NOT NULL,
+  `to_location_id` int(11) NOT NULL,
+  `airport_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `from_location_id` when `from_type` = 'city' and `to_type` = 'airport' then `to_location_id` end) STORED,
+  `city_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `to_location_id` when `from_type` = 'city' and `to_type` = 'airport' then `from_location_id` end) STORED,
+  `direction` varchar(15) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then 'airport_to_city' when `from_type` = 'city' and `to_type` = 'airport' then 'city_to_airport' end) STORED,
   `trip_datetime` datetime NOT NULL,
   `pickup_address` text NOT NULL,
   `dropoff_address` text NOT NULL,
@@ -387,10 +374,12 @@ CREATE TABLE `shuttle_private_charter_bookings` (
   PRIMARY KEY (`booking_id`),
   UNIQUE KEY `booking_number` (`booking_number`),
   UNIQUE KEY `uq_shuttle_charter_legacy_id` (`id`),
-  KEY `fk_shuttle_private_charters_route` (`route_id`),
+  KEY `fk_shuttle_charters_from` (`from_location_id`,`from_type`),
+  KEY `fk_shuttle_charters_to` (`to_location_id`,`to_type`),
   CONSTRAINT `fk_shuttle_charter_primary_booking` FOREIGN KEY (`booking_id`) REFERENCES `shuttle_bookings` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_shuttle_private_charters_booking` FOREIGN KEY (`booking_number`) REFERENCES `shuttle_bookings` (`booking_number`) ON DELETE CASCADE,
-  CONSTRAINT `fk_shuttle_private_charters_route` FOREIGN KEY (`route_id`) REFERENCES `shuttle_routes` (`id`)
+  CONSTRAINT `fk_shuttle_charters_from` FOREIGN KEY (`from_location_id`,`from_type`) REFERENCES `shuttle_locations` (`id`,`type`),
+  CONSTRAINT `fk_shuttle_charters_to` FOREIGN KEY (`to_location_id`,`to_type`) REFERENCES `shuttle_locations` (`id`,`type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `hyper_core_card_attempts` (

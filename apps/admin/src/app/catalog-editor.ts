@@ -1,7 +1,7 @@
 import { AfterViewInit, OnInit, Component, ElementRef, ViewChild, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { AdminApi, CatalogItem, CatalogResource, Driver, Location, Route, Vehicle } from './admin-api';
+import { AdminApi, CatalogItem, CatalogResource, Driver, Location, Vehicle } from './admin-api';
 type Values = Record<string, string | number | boolean>;
 interface Field {
     key: string;
@@ -36,7 +36,7 @@ interface Field {
         }
         <label class="checkbox-label"><input name="active" type="checkbox" [(ngModel)]="values['active']" [disabled]="busy()"> Active</label>
         @if (resource() === 'stops') { <label class="checkbox-label"><input name="is_default" type="checkbox" [(ngModel)]="values['is_default']" [disabled]="busy()"> Default pickup point</label> }
-        @if (resource() === 'routes' && item()) { <p>To change route endpoints, create a separate route.</p> }
+
         @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
         <button class="button primary" [disabled]="busy() || !form.valid || !allowed()">{{ busy() ? 'Saving…' : item() ? 'Save changes' : 'Create ' + singular }}</button>
       </form>
@@ -53,7 +53,6 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     readonly allowed = input(false);
     readonly airports = input<Location[]>([]);
     readonly cities = input<Location[]>([]);
-    readonly routes = input<Route[]>([]);
     readonly vehicles = input<Vehicle[]>([]);
     readonly drivers = input<Driver[]>([]);
     readonly saved = output<void>();
@@ -61,7 +60,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     readonly busy = signal(false);
     readonly error = signal('');
     values: Values = {};
-    get singular() { return ({ airports: 'airport', cities: 'city', stops: 'pickup point', routes: 'route', vehicles: 'vehicle', trips: 'trip' })[this.resource()]; }
+    get singular() { return ({ airports: 'airport', cities: 'city', stops: 'pickup point', vehicles: 'vehicle', trips: 'trip' })[this.resource()]; }
     private options(rows: {
         id: string;
         active?: boolean;
@@ -82,12 +81,11 @@ export class CatalogEditor implements OnInit, AfterViewInit {
         const airports = this.options(this.airports(), row => String(row['name']), 'airport_id');
         const cities = this.options(this.cities(), row => String(row['name']), 'city_id');
         switch (this.resource()) {
-            case 'airports': return [text('name', 'Airport name', true), text('code', 'Airport code', false, 30), text('region_name', 'Region')];
-            case 'cities': return [text('name', 'City name', true), select('airport_id', 'Associated airport', airports), text('region_name', 'Region')];
+            case 'airports': return [text('name', 'Airport name', true)];
+            case 'cities': return [text('name', 'City name', true), select('airport_id', 'Associated airport', airports)];
             case 'stops': return [text('name', 'Pickup point name', true), select('point_type', 'Location type', [{ value: 'airport', label: 'Airport' }, { value: 'city', label: 'City' }], true), select('owner_id', this.values['point_type'] === 'city' ? 'City' : 'Airport', this.options(this.values['point_type'] === 'city' ? this.cities() : this.airports(), row => String(row['name']), 'owner_id'), true), { key: 'address', label: 'Address', kind: 'textarea', max: 4096 }];
-            case 'routes': return [text('route_name', 'Route name'), select('airport_id', 'Airport', airports, true, !!this.item()), select('city_id', 'City', cities, true, !!this.item()), select('direction', 'Direction', [{ value: 'airport_to_city', label: 'Airport → city' }, { value: 'city_to_airport', label: 'City → airport' }], true, !!this.item())];
             case 'vehicles': return [text('unit_number', 'Unit number', true, 100), text('plate_number', 'License plate', false, 100), text('make_model', 'Make and model'), text('colour', 'Colour', false, 100), number('passenger_capacity', 'Passenger capacity', 1), { key: 'description', label: 'Description', kind: 'textarea', max: 4096 }];
-            case 'trips': return [select('route_id', 'Route', this.options(this.routes(), row => String(row['route_name'] || 'Route #' + row['id']), 'route_id'), true), { key: 'trip_date', label: 'Service date (Vancouver)', kind: 'date', required: true }, { key: 'departure_time', label: 'Departure time (Vancouver)', kind: 'time', required: true }, select('driver_id', 'Driver', this.options(this.drivers(), row => String(row['fullName']), 'driver_id')), select('vehicle_id', 'Vehicle', this.options(this.vehicles(), row => String(row['unit_number']) + ' · ' + String(row['passenger_capacity']) + ' seats', 'vehicle_id')), number('seat_capacity', 'Seat capacity', 1), { ...number('fare_dollars', 'Fare per passenger (CAD)', 0, 99999999.99), step: '0.01' }, number('booking_cutoff_minutes', 'Booking cutoff before departure (minutes)', 0), select('status', 'Trip status', ['scheduled', 'open', 'full', 'delayed', 'departed', 'completed', 'cancelled'].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })), true)];
+            case 'trips': return [select('airport_id', 'Airport', airports, true), select('city_id', 'City', cities, true), select('direction', 'Direction', [{ value: 'airport_to_city', label: 'Airport → city' }, { value: 'city_to_airport', label: 'City → airport' }], true), { key: 'trip_date', label: 'Service date (Vancouver)', kind: 'date', required: true }, { key: 'departure_time', label: 'Departure time (Vancouver)', kind: 'time', required: true }, select('driver_id', 'Driver', this.options(this.drivers(), row => String(row['fullName']), 'driver_id')), select('vehicle_id', 'Vehicle', this.options(this.vehicles(), row => String(row['unit_number']) + ' · ' + String(row['passenger_capacity']) + ' seats', 'vehicle_id')), number('seat_capacity', 'Seat capacity', 1), { ...number('fare_dollars', 'Fare per passenger (CAD)', 0, 99999999.99), step: '0.01' }, number('booking_cutoff_minutes', 'Booking cutoff before departure (minutes)', 0), select('status', 'Trip status', ['scheduled', 'open', 'full', 'delayed', 'departed', 'completed', 'cancelled'].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })), true)];
         }
     }
     ngOnInit() {

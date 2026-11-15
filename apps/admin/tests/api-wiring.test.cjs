@@ -54,7 +54,7 @@ function load(filename, api, auth, http) {
 }
 const plain = value => JSON.parse(JSON.stringify(value));
 const profile = { id: '1', role: 'super_admin', fullName: 'Admin' };
-const booking = { id: '2', bookingNumber: 'HL-2', status: 'confirmed', passengerTotal: 2, revision: 7, routeId: '1' };
+const booking = { id: '2', bookingNumber: 'HL-2', status: 'confirmed', passengerTotal: 2, revision: 7, cityId: '1' };
 function appFixture(overrides = {}) {
   const calls = [];
   const api = {
@@ -87,10 +87,10 @@ test('typed API reads all admin endpoints with credentials and encoded, defined 
   const { AdminApi } = load('admin-api.ts', {}, {}, http);
   const api = new AdminApi();
   await api.dashboard({ date: '2026-11-15', serviceMode: 'shuttle', unused: undefined });
-  await api.bookings({ q: 'Olivia & Co', status: 'confirmed', routeId: '3', page: 2, pageSize: 6 });
+  await api.bookings({ q: 'Olivia & Co', status: 'confirmed', cityId: '3', page: 2, pageSize: 6 });
   await api.booking('2');
   await api.drivers();
-  for (const resource of ['airports', 'cities', 'stops', 'routes', 'vehicles', 'trips']) await api.catalog(resource);
+  for (const resource of ['airports', 'cities', 'stops', 'vehicles', 'trips']) await api.catalog(resource);
   assert(calls.every(call => call.options.withCredentials));
   assert.equal(calls[0].url, 'http://localhost:3000/api/v1/admin/dashboard');
   assert.deepEqual(plain(calls[0].options.params.values), { date: '2026-11-15', serviceMode: 'shuttle' });
@@ -98,7 +98,7 @@ test('typed API reads all admin endpoints with credentials and encoded, defined 
   assert.equal(calls[1].options.params.values.page, '2');
   assert.equal(calls[2].url, 'http://localhost:3000/api/v1/admin/bookings/2');
   assert.equal(calls[3].url, 'http://localhost:3000/api/v1/admin/drivers');
-  assert.deepEqual(calls.slice(4).map(call => call.url.split('/').pop()), ['airports', 'cities', 'stops', 'routes', 'vehicles', 'trips']);
+  assert.deepEqual(calls.slice(4).map(call => call.url.split('/').pop()), ['airports', 'cities', 'stops', 'vehicles', 'trips']);
 });
 
 test('all writes use the CSRF-protected admin client and exact backend methods/payloads', async () => {
@@ -107,7 +107,7 @@ test('all writes use the CSRF-protected admin client and exact backend methods/p
   const api = new AdminApi();
   await api.updateBookingStatus('2', 7, 'confirmed', 'Reviewed');
   assert.deepEqual(plain(writes[0]), ['/admin/bookings/2/status', { revision: 7, status: 'confirmed', reason: 'Reviewed' }, 'PATCH']);
-  for (const resource of ['airports', 'cities', 'stops', 'routes', 'vehicles', 'trips']) {
+  for (const resource of ['airports', 'cities', 'stops', 'vehicles', 'trips']) {
     await api.saveCatalog(resource, { active: true });
     await api.saveCatalog(resource, { active: false }, '4');
   }
@@ -142,9 +142,9 @@ test('dashboard uses aggregate counts rather than the six upcoming booking rows'
 test('booking search and pages are sent to the backend and totals use the server response', async () => {
   const { app, calls } = appFixture();
   app.view = 'Bookings'; app.search = ' Olivia '; app.status = 'confirmed'; app.date = '2026-11-15';
-  app.service = 'shuttle'; app.routeFilter = '3'; app.page = 2;
+  app.service = 'shuttle'; app.cityFilter = '3'; app.page = 2;
   await app.loadView();
-  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', serviceMode: 'shuttle', status: 'confirmed', routeId: '3', page: 2, pageSize: 6 }]);
+  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', serviceMode: 'shuttle', status: 'confirmed', cityId: '3', page: 2, pageSize: 6 }]);
   assert.equal(app.bookingTotal, 80); assert.equal(app.pageCount, 14); assert.equal(app.bookingPage.length, 1);
 });
 
@@ -189,23 +189,19 @@ test('catalog editor preserves trip fields, converts CAD to cents and omits empt
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true);
-  editor.item.set({ id: '7', route_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled', active: true });
+  editor.item.set({ id: '7', airport_id: '1', city_id: '3', direction: 'airport_to_city', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled', active: true });
   editor.ngOnInit(); editor.values.driver_id = ''; editor.values.vehicle_id = ''; await editor.save();
-  assert.deepEqual(plain(writes[0]), ['trips', { active: true, route_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled' }, '7']);
+  assert.deepEqual(plain(writes[0]), ['trips', { active: true, airport_id: '1', city_id: '3', direction: 'airport_to_city', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled' }, '7']);
   editor.allowed.set(false); await editor.save(); assert.equal(writes.length, 1);
 });
 
-test('route edits preserve locked endpoints and stop edits map the selected owner', async () => {
+test('stop edits map the selected owner', async () => {
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
-  const route = new CatalogEditor(); route.resource.set('routes'); route.allowed.set(true);
-  route.item.set({ id: '2', route_name: 'YVR to Whistler', airport_id: '1', city_id: '9', direction: 'airport_to_city', active: true });
-  route.ngOnInit(); await route.save();
-  assert.deepEqual(plain(writes[0][1]), { active: true, route_name: 'YVR to Whistler', airport_id: '1', city_id: '9', direction: 'airport_to_city' });
   const stop = new CatalogEditor(); stop.resource.set('stops'); stop.allowed.set(true);
   stop.item.set({ id: '3', name: 'Village', point_type: 'city', city_id: '9', address: 'Main St', active: true, is_default: true });
   stop.ngOnInit(); await stop.save();
-  assert.equal(writes[1][1].owner_id, '9'); assert.equal(writes[1][1].is_default, true);
+  assert.equal(writes[0][1].owner_id, '9'); assert.equal(writes[0][1].is_default, true);
   stop.changed('point_type'); assert.equal(stop.values.owner_id, '');
 });
 
@@ -213,8 +209,23 @@ test('trip editor rejects fractional cents and invalid capacities before calling
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true); editor.ngOnInit();
-  Object.assign(editor.values, { route_id: '1', trip_date: '2026-11-15', departure_time: '08:30', fare_dollars: 75.999 });
+  Object.assign(editor.values, { airport_id: '1', city_id: '3', direction: 'airport_to_city', trip_date: '2026-11-15', departure_time: '08:30', fare_dollars: 75.999 });
   await editor.save(); assert.match(editor.error(), /two decimal places/); assert.equal(writes.length, 0);
   editor.values.fare_dollars = 75; editor.values.seat_capacity = 1.5;
   await editor.save(); assert.match(editor.error(), /seat capacity/); assert.equal(writes.length, 0);
+});
+
+test('refresh loads one unified location catalog and separates the airport and city controls', async () => {
+  const rows = [
+    { id: '1', type: 'airport', name: 'Terrace', active: true },
+    { id: '2', type: 'city', name: 'Kitimat', airport_id: '1', active: true },
+    { id: '3', type: 'city', name: 'Prince Rupert', airport_id: '1', active: false },
+  ];
+  const resources = [];
+  const { app } = appFixture({ catalog: async resource => { resources.push(resource); return resource === 'locations' ? rows : []; } });
+  await app.refresh();
+  assert.deepEqual(resources.sort(), ['locations', 'stops', 'vehicles']);
+  assert.deepEqual(plain(app.airports()).map(row => row.id), ['1']);
+  assert.deepEqual(plain(app.cities()).map(row => row.id), ['2', '3']);
+  assert.equal(app.cities()[0].airport_id, '1');
 });

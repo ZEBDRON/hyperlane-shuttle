@@ -22,7 +22,7 @@ async function review() {
     const [[engine]] = await db.query('SELECT VERSION() AS version');
     const [[size]] = await db.query(`SELECT (SELECT COUNT(*) FROM shuttle_trips) AS trips,
       (SELECT COUNT(*) FROM shuttle_bookings) AS bookings`);
-    const [[trip]] = await db.query("SELECT route_id,CAST(trip_date AS CHAR) AS day FROM shuttle_trips WHERE active=1 ORDER BY id DESC LIMIT 1");
+    const [[trip]] = await db.query("SELECT airport_id,city_id,direction,CAST(trip_date AS CHAR) AS day FROM shuttle_trips WHERE active=1 ORDER BY id DESC LIMIT 1");
     const [[owner]] = await db.query('SELECT user_id FROM shuttle_bookings GROUP BY user_id ORDER BY COUNT(*) DESC,user_id LIMIT 1');
     const [[driver]] = await db.query('SELECT driver_id FROM shuttle_trips WHERE driver_id IS NOT NULL GROUP BY driver_id ORDER BY COUNT(*) DESC,driver_id LIMIT 1');
     const day = trip?.day ?? '2000-01-01';
@@ -30,7 +30,7 @@ async function review() {
       : [day,day,day,day,'00:00:00',day,day,'23:59:59'];
     const queries = {
       dashboard: ['SELECT b.status,COUNT(*) AS count FROM shuttle_bookings b LEFT JOIN shuttle_trips t ON t.id=b.trip_id WHERE b.user_id=? GROUP BY b.status ORDER BY b.status', [owner?.user_id ?? 0]],
-      schedule: ["SELECT id,route_id,trip_date,departure_time,fare,status,active FROM shuttle_trips WHERE route_id=? AND trip_date=? AND active=1 AND status IN ('scheduled','open') ORDER BY trip_date,departure_time,id LIMIT 20", [trip?.route_id ?? 0,day]],
+      schedule: ["SELECT id,airport_id,city_id,direction,trip_date,departure_time,fare,status,active FROM shuttle_trips WHERE airport_id=? AND city_id=? AND direction=? AND trip_date=? AND active=1 AND status IN ('scheduled','open') ORDER BY trip_date,departure_time,id LIMIT 20", [trip?.airport_id ?? 0,trip?.city_id ?? 0,trip?.direction ?? 'airport_to_city',day]],
       driver: ['SELECT b.id,b.status,t.trip_date FROM shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id WHERE t.driver_id=? ORDER BY b.id DESC LIMIT 20', [driver?.driver_id ?? 0]],
       reminder: [`SELECT b.id FROM shuttle_trips t JOIN shuttle_bookings b ON b.trip_id=t.id WHERE ${dateRange}
         AND b.status='confirmed' AND t.active=1 AND t.status IN ('open','scheduled','full','delayed')

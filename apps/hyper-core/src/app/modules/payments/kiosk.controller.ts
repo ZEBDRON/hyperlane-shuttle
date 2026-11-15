@@ -11,9 +11,9 @@ import { BookingPricing, cents, localNow } from '../bookings/booking-pricing';
 import { BookingsService } from '../bookings/bookings.service';
 import { PaymentsService } from './payments.service';
 
-const routes = `FROM shuttle_routes r JOIN shuttle_airports a ON a.id=r.from_id AND r.from_type='airport'
-  JOIN shuttle_cities c ON c.id=r.to_id AND r.to_type='city'
-  WHERE a.active=1 AND UPPER(TRIM(a.code))='YXT' AND r.active=1 AND c.active=1
+const destinations = `FROM shuttle_trips t JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND t.from_type='airport'
+  JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND t.to_type='city'
+  WHERE a.active=1 AND c.airport_id=a.id AND t.active=1 AND c.active=1
   AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')`;
 
 @Controller('kiosk')
@@ -42,16 +42,16 @@ export class KioskController {
   @Get('catalog')
   async catalog(@Req() req: Request) {
     this.requireActive(req);
-    const rows = await this.db.query(`SELECT r.id AS routeId,a.id AS airportId,a.name AS airport,c.id AS cityId,c.name AS city ${routes} ORDER BY r.id`);
+    const rows = await this.db.query(`SELECT DISTINCT a.id AS airportId,a.name AS airport,c.id AS cityId,c.name AS city ${destinations} ORDER BY c.id`);
     const points = await this.db.query(`SELECT DISTINCT p.id,p.name,p.address,p.airport_id AS airportId,p.city_id AS cityId,p.is_default AS isDefault
-      FROM shuttle_pickup_points p JOIN (SELECT DISTINCT a.id AS airport_id,c.id AS city_id ${routes}) ends
+      FROM shuttle_pickup_points p JOIN (SELECT DISTINCT a.id AS airport_id,c.id AS city_id ${destinations}) ends
       ON (p.point_type='airport' AND p.airport_id=ends.airport_id) OR (p.point_type='city' AND p.city_id=ends.city_id)
       WHERE p.active=1 AND p.user_address_id IS NULL ORDER BY isDefault DESC,p.name,p.id`);
     const stringify = (row: Record<string, unknown>) => {
-      for (const name of ['id','routeId','airportId','cityId']) if (row[name] != null) row[name] = String(row[name]);
+      for (const name of ['id','airportId','cityId']) if (row[name] != null) row[name] = String(row[name]);
       return row;
     };
-    return { routes: rows.map(stringify), stops: points.map(stringify) };
+    return { destinations: rows.map(stringify), stops: points.map(stringify) };
   }
 
   @Get('schedule')
@@ -62,16 +62,16 @@ export class KioskController {
     if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date) {
       throw new BadRequestException('Date must be a valid calendar date');
     }
-    const routeIds = await this.db.query(`SELECT r.id ${routes}`);
-    if (!routeIds.length) return { items: [] };
-    const items = await this.db.query(`SELECT t.id,t.route_id AS routeId,t.trip_date AS date,t.departure_time AS departureTime,t.fare,
+    const items = await this.db.query(`SELECT t.id,t.airport_id AS airportId,t.city_id AS cityId,t.trip_date AS date,t.departure_time AS departureTime,t.fare,
       GREATEST(0,LEAST(t.seat_capacity,v.passenger_capacity)-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b
         WHERE b.trip_id=t.id AND b.status IN ('pending_payment','pending_confirmation','confirmed')),0)) AS remaining
       FROM shuttle_trips t JOIN shuttle_vehicles v ON v.id=t.vehicle_id AND v.active=1
+      JOIN shuttle_locations a ON a.type='airport' AND a.id=t.airport_id AND a.active=1 JOIN shuttle_locations c ON c.type='city' AND c.id=t.city_id AND c.active=1
       WHERE t.active=1 AND t.status IN ('open','scheduled') AND t.trip_date=?
-      AND t.route_id IN (?) AND TIMESTAMP(t.trip_date,t.departure_time)>TIMESTAMPADD(MINUTE,t.booking_cutoff_minutes,?)
-      ORDER BY t.departure_time,t.id LIMIT 200`, [date, routeIds.map(row => row.id), localNow()]);
-    return { items: items.map(({ fare, ...row }) => ({ ...row, id: String(row.id), routeId: String(row.routeId),
+      AND t.direction='airport_to_city' AND c.airport_id=a.id AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')
+      AND TIMESTAMP(t.trip_date,t.departure_time)>TIMESTAMPADD(MINUTE,t.booking_cutoff_minutes,?)
+      ORDER BY t.departure_time,t.id LIMIT 200`, [date, localNow()]);
+    return { items: items.map(({ fare, ...row }) => ({ ...row, id: String(row.id), airportId: String(row.airportId), cityId: String(row.cityId),
       remaining: Number(row.remaining), fareCents: cents(fare) })) };
   }
 

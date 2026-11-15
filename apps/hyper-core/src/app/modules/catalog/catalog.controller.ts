@@ -22,8 +22,8 @@ export class PublicCatalogController {
   @Get(':resource')
   list(@Param('resource', new ParseEnumPipe(CatalogResource)) resource: CatalogResource, @Query() query: CatalogQuery) {
     if (resource === CatalogResource.Vehicles) throw new NotFoundException();
-    if (resource === CatalogResource.Trips && (!query.route_id || !query.trip_date)) {
-      throw new BadRequestException('Trips require route_id and trip_date');
+    if (resource === CatalogResource.Trips && (!query.airport_id || !query.city_id || !query.direction || !query.trip_date)) {
+      throw new BadRequestException('Trips require airport_id, city_id, direction and trip_date');
     }
     return this.repository.list(resource, query, true);
   }

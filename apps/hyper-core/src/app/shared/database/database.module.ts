@@ -2,11 +2,9 @@ import { Global, Injectable, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
-import { routeEntity } from '../../modules/catalog/route.entity';
-import { airportEntity } from '../../modules/catalog/airport.entity';
+import { locationEntity } from '../../modules/catalog/location.entity';
 import { bookingEntity } from '../../modules/bookings/booking.entity';
 import { bookingPassengerEntity } from '../../modules/bookings/booking-passenger.entity';
-import { cityEntity } from '../../modules/catalog/city.entity';
 import { messageEntity } from '../../modules/notifications/message.entity';
 import { paymentEntity } from '../../modules/payments/payment.entity';
 import { pickupPointEntity } from '../../modules/catalog/pickup-point.entity';
@@ -36,16 +34,14 @@ export class Database {
       type: 'mysql',
       ...config.getOrThrow<Configuration['db']>('db'),
       entities: [
-        airportEntity,
+        locationEntity,
         bookingEntity,
         bookingPassengerEntity,
-        cityEntity,
         messageEntity,
         paymentEntity,
         pickupPointEntity,
         privateCharterBookingEntity,
         promoCodeEntity,
-        routeEntity,
         savedPassengerEntity,
         tripEntity,
         userEntity,

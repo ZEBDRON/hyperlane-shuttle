@@ -18,7 +18,7 @@ Run the following commands from the repository root.
    npm ci
    ```
 
-2. Follow the [Hyper Core local setup](../hyper-core/README.md#local-setup) to configure a development database and apply the migrations. The database needs catalog data for the routes, stops, and scheduled departures you want to test. Start the API in one terminal.
+2. Follow the [Hyper Core local setup](../hyper-core/README.md#local-setup) to configure a development database and apply the migrations. The database needs catalog data in `shuttle_locations` for airports and cities, plus stops and scheduled trips you want to test. Start the API in one terminal.
 
    ```sh
    npm run hyper-core:dev

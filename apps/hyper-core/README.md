@@ -4,7 +4,7 @@ HyperCore (`apps/hyper-core`, Nx project `hyper-core`) is the NestJS backend for
 
 The app is a modular monolith backed by MySQL/MariaDB. Controllers handle HTTP, services own business rules, and repositories handle SQL. Add feature modules when their behavior is implemented.
 
-The 15 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). [database/schema.sql](database/schema.sql) defines the initial MariaDB schema, including the infrastructure tables used by sessions, auth, payments and the worker. When changing the schema, update the SQL, the affected entity mappings and any affected raw queries. Apply the corresponding DDL separately to any existing database that needs to retain its data.
+The 13 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). [database/schema.sql](database/schema.sql) defines the initial MariaDB schema, including the infrastructure tables used by sessions, auth, payments and the worker. When changing the schema, update the SQL, the affected entity mappings and any affected raw queries. Apply the corresponding DDL separately to any existing database that needs to retain its data.
 
 ## What works today
 
@@ -17,6 +17,43 @@ The current code provides the backend foundation:
 - A notification provider with SMTP, Twilio and WhatsApp transports and a sandbox recipient allowlist.
 
 HyperCore provides authentication, catalog, booking, payment, receipt and kiosk APIs. Production use depends on the staging verification and writer cutover gates. The worker supports dispatch notices, reminders and payment reconciliation.
+
+## Adding a trip
+
+In the admin app, open **Trips → Add trip**. Choose the airport, city, direction, service date and departure time, then enter capacity and fare. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. A trip needs an active assigned vehicle before customers can book it; capacity cannot exceed the vehicle capacity.
+
+Trip locations live directly on `shuttle_trips`. The canonical `from_type`, `from_location_id`, `to_type`, `to_location_id` fields generate `airport_id`, `city_id` and `direction`. Existing charter bookings store their own locations so history is retained. Trip endpoints cannot change after bookings are attached.
+
+The admin trips create/update API takes `airport_id`, `city_id`, `direction` (`airport_to_city` or `city_to_airport`) instead of `route_id`. Public schedules use `/api/v1/catalog/trips?airport_id=1&city_id=9&direction=airport_to_city&trip_date=2030-11-15`. The routes catalog endpoint has been removed. Admin booking filters now use `cityId`; trip catalog filters use `city_id`.
+
+## Unified locations and database upgrade
+
+`shuttle_locations` stores both airports and cities using `type` (`airport` or `city`), `name`, `active` and an optional city `airport_id` association. There are no separate `shuttle_airports`, `shuttle_cities` or `shuttle_routes` tables in the fresh schema. `code` and `region_name` are removed.
+
+Trips and charter history reference unified location IDs through `from_location_id`/`from_type` and `to_location_id`/`to_type`. Database foreign keys enforce the location type. Pickup points store a single `location_id`; their `airport_id`/`city_id` fields are generated projections for the existing booking API. Trip `airport_id`/`city_id` and `direction` are also generated projections.
+
+The admin and booking apps load `/api/v1/catalog/locations`. Airport/city tabs and selectors keep their current mobile layout. `/catalog/airports` and `/catalog/cities` remain filtered aliases over the same table, including their admin write endpoints. `/admin/catalog/locations` also supports creating/updating locations with `type`, `name`, `active` and optional city `airport_id`. Location type cannot change after creation. New airports get a default pickup point automatically.
+
+For an existing database, back it up and stop **all writers**, including the API, worker and legacy PHP applications. Apply these migrations **in this order** before starting the updated apps:
+
+```sh
+mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-trip-locations.sql
+mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-location-fields.sql
+mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-merge-locations.sql
+mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-rename-location-endpoints.sql
+```
+
+The migrations require the current legacy schema, including `shuttle_private_charter_bookings.booking_id`. The trip migration derives locations from the legacy route endpoint fields (`from_type`, `from_id`, `to_type`, `to_id`); generated route `airport_id`/`city_id` columns are not required. It discovers existing route foreign-key names and tolerates a missing route/date index, preserving locations and disabled-route visibility before dropping routes. The field migration preserves the former YXT kiosk selection through the Kitimat/Prince Rupert cities' airport association, then removes codes and regions. Conflicting kiosk associations or duplicate YXT airports stop that migration for review.
+
+The [endpoint rename migration](database/migrations/20261115-rename-location-endpoints.sql) changes `from_id`/`to_id` to `from_location_id`/`to_location_id` on trips and charter history while preserving the location type foreign keys and generated projections. Apply it last; it is also safe to re-run.
+
+The [merge migration](database/migrations/20261115-merge-locations.sql) keeps airport IDs and offsets city IDs above the highest airport ID, so overlapping old IDs remain distinct. It remaps trips, standard and custom pickup-point associations, charter history, and city airport associations. Older schemas without `chk_shuttle_standard_stop_owner` are supported; the replacement ownership check is installed during pickup-point conversion. Trip, pickup-point and booking IDs stay unchanged. Old airport/city tables are dropped only after replacement foreign keys are installed. Clear/reload open booking and admin forms after the upgrade because their cached city IDs are stale.
+
+MariaDB DDL commits implicitly. The merge saves a transactional remapping checkpoint in `hyper_core_location_merge_state` so a retry cannot offset city IDs twice. It removes that temporary table on completion. The merge detects endpoint column names independently on trips and charters, so it can resume even if the endpoint rename ran after a partial merge. After a failure, keep writers stopped, fix the reported issue and re-run the migration; do not delete the checkpoint or use `--force`. Legacy PHP clients are incompatible with the merged schema and must stay stopped. Fresh databases use [schema.sql](database/schema.sql) directly.
+
+Kiosk trips remain limited to Kitimat and Prince Rupert and the airport associated with each city. Configure that association under **Locations → Cities**. Pricing, standard stop validation, custom city addresses and modification rules use the unified IDs.
+
+Regression tests run with `node --test apps/hyper-core/tests/*.test.cjs apps/admin/tests/*.test.cjs`. The migration test uses a disposable local MariaDB data directory with no network listener; it skips when MariaDB binaries are unavailable.
 
 ## Authentication tables
 

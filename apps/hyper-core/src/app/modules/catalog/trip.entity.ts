@@ -1,8 +1,15 @@
+import { tripLocationProjection } from './trip-location-projection';
 import { tableSchema } from '../../shared/database/table-schema';
 
 export const tripEntity = tableSchema('shuttle_trips', {
   id: { type: 'int', primary: true, generated: 'increment' },
-  route_id: { type: 'int' },
+  from_type: { type: 'enum', enum: ['airport', 'city'] },
+  from_location_id: { type: 'int' },
+  to_type: { type: 'enum', enum: ['airport', 'city'] },
+  to_location_id: { type: 'int' },
+  airport_id: { type: 'int', asExpression: tripLocationProjection.airport_id, generatedType: 'STORED', nullable: true, insert: false, update: false },
+  city_id: { type: 'int', asExpression: tripLocationProjection.city_id, generatedType: 'STORED', nullable: true, insert: false, update: false },
+  direction: { type: 'varchar', length: 15, asExpression: tripLocationProjection.direction, generatedType: 'STORED', nullable: true, insert: false, update: false },
   trip_date: { type: 'date' },
   departure_time: { type: 'time', nullable: true },
   seat_capacity: { type: 'int' },
@@ -16,21 +23,19 @@ export const tripEntity = tableSchema('shuttle_trips', {
   updated_at: { type: 'timestamp', nullable: true },
 }, {
   indices: [
+    { name: 'fk_shuttle_trips_from', columns: ['from_location_id', 'from_type'] },
+    { name: 'fk_shuttle_trips_to', columns: ['to_location_id', 'to_type'] },
     { name: 'fk_shuttle_trips_driver', columns: ['driver_id'] },
-    { name: 'fk_shuttle_trips_route', columns: ['route_id'] },
     { name: 'fk_shuttle_trips_vehicle', columns: ['vehicle_id'] },
-    { name: 'idx_shuttle_trips_route_date', columns: ['route_id', 'trip_date'] },
+    { name: 'idx_shuttle_trips_locations_date', columns: ['airport_id', 'city_id', 'direction', 'trip_date'] },
   ],
   foreignKeys: [
+    { name: 'fk_shuttle_trips_from', target: 'shuttle_locations', columnNames: ['from_location_id', 'from_type'], referencedColumnNames: ['id', 'type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
+    { name: 'fk_shuttle_trips_to', target: 'shuttle_locations', columnNames: ['to_location_id', 'to_type'], referencedColumnNames: ['id', 'type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
     {
       name: 'fk_shuttle_trips_driver', target: 'shuttle_users',
       columnNames: ['driver_id'], referencedColumnNames: ['id'],
       onDelete: 'SET NULL', onUpdate: 'RESTRICT',
-    },
-    {
-      name: 'fk_shuttle_trips_route', target: 'shuttle_routes',
-      columnNames: ['route_id'], referencedColumnNames: ['id'],
-      onDelete: 'CASCADE', onUpdate: 'RESTRICT',
     },
     {
       name: 'fk_shuttle_trips_vehicle', target: 'shuttle_vehicles',

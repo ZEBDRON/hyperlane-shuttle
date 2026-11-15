@@ -4,9 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { HYPER_CORE_API_BASE, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 
-interface RouteChoice { routeId: string; airportId: string; cityId: string; city: string }
+interface DestinationChoice { airportId: string; cityId: string; city: string }
 interface Stop { id: string; airportId: string | null; cityId: string | null; name: string }
-interface Trip { id: string; routeId: string; departureTime: string; remaining: number }
+interface Trip { id: string; airportId: string; cityId: string; departureTime: string; remaining: number }
 interface Checkout { bookingNumber: string; status: string; paymentStatus: string; checkoutUrl?: string }
 
 @Component({
@@ -81,7 +81,7 @@ export class KioskPage implements OnInit, OnDestroy {
   readonly total = signal<number | null>(null);
   readonly checkout = signal<Checkout | null>(null);
   readonly trips = signal<Trip[]>([]);
-  private routes: RouteChoice[] = [];
+  private destinations: DestinationChoice[] = [];
   private stops: Stop[] = [];
   date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   tripId = '';
@@ -118,9 +118,9 @@ export class KioskPage implements OnInit, OnDestroy {
       } catch (error) {
         if (!(error instanceof HttpErrorResponse && error.status === 404)) throw error;
       }
-      const catalog = await this.get<{ routes: RouteChoice[]; stops: Stop[] }>('catalog');
+      const catalog = await this.get<{ destinations: DestinationChoice[]; stops: Stop[] }>('catalog');
       if (epoch !== this.epoch) return;
-      this.routes = catalog.routes;
+      this.destinations = catalog.destinations;
       this.stops = catalog.stops;
       this.ready.set(true);
       await this.schedule(epoch);
@@ -139,9 +139,9 @@ export class KioskPage implements OnInit, OnDestroy {
     this.dropoffId = '';
   }
 
-  city(trip: Trip) { return this.routes.find(route => route.routeId === trip.routeId)?.city ?? ''; }
-  pickupStops() { return this.stops.filter(stop => stop.airportId === this.selectedRoute()?.airportId); }
-  dropoffStops() { return this.stops.filter(stop => stop.cityId === this.selectedRoute()?.cityId); }
+  city(trip: Trip) { return this.destinations.find(place => place.airportId === trip.airportId && place.cityId === trip.cityId)?.city ?? ''; }
+  pickupStops() { return this.stops.filter(stop => stop.airportId === this.selectedDestination()?.airportId); }
+  dropoffStops() { return this.stops.filter(stop => stop.cityId === this.selectedDestination()?.cityId); }
   amount() { return ((this.total() ?? 0) / 100).toFixed(2); }
 
   async submit() {
@@ -150,7 +150,7 @@ export class KioskPage implements OnInit, OnDestroy {
         serviceMode: 'shuttle', tripId: this.tripId, adults: this.adults, children: this.children, infants: this.infants,
         pickup: { pointId: this.pickupId },
         dropoff: this.dropoffId === 'custom'
-          ? { address: { addressLine1: this.street, city: this.selectedRoute()?.city, province: 'BC', postalCode: this.postal || undefined } }
+          ? { address: { addressLine1: this.street, city: this.selectedDestination()?.city, province: 'BC', postalCode: this.postal || undefined } }
           : { pointId: this.dropoffId },
       };
       if (this.total() === null) {
@@ -180,9 +180,9 @@ export class KioskPage implements OnInit, OnDestroy {
     finally { this.clear(); }
   }
 
-  private selectedRoute() {
-    const routeId = this.trips().find(trip => trip.id === this.tripId)?.routeId;
-    return this.routes.find(route => route.routeId === routeId);
+  private selectedDestination() {
+    const trip = this.trips().find(value => value.id === this.tripId);
+    return this.destinations.find(place => place.airportId === trip?.airportId && place.cityId === trip?.cityId);
   }
 
   private async schedule(epoch: number) {

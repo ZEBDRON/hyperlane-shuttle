@@ -80,7 +80,7 @@
               <div class="grid two">
                 @for (direction of ['from', 'to']; track direction) {
                   <label>{{ direction === 'from' ? 'From' : 'To' }}
-                    <select [formControlName]="direction" (change)="changeRoute()" required [attr.aria-invalid]="!!errorFor(trip.controls[direction === 'from' ? 'from' : 'to'])">
+                    <select [formControlName]="direction" (change)="changeLocations()" required [attr.aria-invalid]="!!errorFor(trip.controls[direction === 'from' ? 'from' : 'to'])">
                       <option value="">Select airport or city</option>
                       @for (place of places(direction === 'from' ? 'from' : 'to'); track place.value) {
                         <option [value]="place.value">{{ place.label }}</option>
@@ -112,7 +112,7 @@
                         </label>
                       }
                     </div>
-                  } @else if (selectedRoute && trip.controls.date.valid) {
+                  } @else if (selectedLocations && trip.controls.date.valid) {
                     <p class="muted" role="status">No shuttle times are available on this date.</p>
                   } @else {
                     <p class="muted">Choose from, to, and date to see available shuttle times.</p>
@@ -123,7 +123,7 @@
                 </fieldset>
               </div>
 
-              @if (selectedRoute) {
+              @if (selectedLocations) {
                 <div class="grid two point-grid">
                   @for (side of sides; track side.key) {
                     <div [formGroupName]="side.key">
@@ -156,8 +156,8 @@
                   }
                 </div>
               }
-              @if (trip.controls.from.value && trip.controls.to.value && !selectedRoute) {
-                <p class="field-error" role="alert">Choose an available route.</p>
+              @if (trip.controls.from.value && trip.controls.to.value && !selectedLocations) {
+                <p class="field-error" role="alert">Choose a departure and destination.</p>
               }
               <div class="step-actions single"><button class="btn primary" type="submit" [disabled]="loadingTrips()">Next →</button></div>
             </form>

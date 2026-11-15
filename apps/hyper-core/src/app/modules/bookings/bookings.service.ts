@@ -208,7 +208,10 @@ export class BookingsService {
       await this.requireEditable(tx, booking);
       const oldTrip = await this.pricing.trip(tx, booking.trip_id);
       const newTrip = await this.pricing.trip(tx, input.tripId, true);
-      if (oldTrip.route_id !== newTrip.route_id) throw new ConflictException('Rescheduling must stay on the same route');
+      if (oldTrip.from_type !== newTrip.from_type || oldTrip.from_location_id !== newTrip.from_location_id ||
+          oldTrip.to_type !== newTrip.to_type || oldTrip.to_location_id !== newTrip.to_location_id) {
+        throw new ConflictException('Rescheduling must keep the same departure and destination');
+      }
       await this.pricing.requireSeats(tx, newTrip, booking.passenger_total, booking.id);
       let pickupAddress = booking.pickup_address_id;
       let dropoffAddress = booking.dropoff_address_id;

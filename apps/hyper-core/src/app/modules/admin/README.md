@@ -35,22 +35,22 @@ All endpoints below require an admin session except CSRF bootstrap and login. Al
 | GET | `/drivers` | Paginated driver IDs, names, phone numbers, and active status; no credentials |
 | PUT | `/accounts/:id/active` | Super admin only; `{ active: boolean }`; cannot change self |
 
-Catalog resources: `airports`, `cities`, `stops`, `routes`, `vehicles`, `trips`. Existing `/admin/catalog` and `/admin/accounts` URLs are unchanged; their controllers have moved into this module and are registered only here.
+Catalog resources: `locations`, `airports`, `cities`, `stops`, `vehicles`, `trips`. Existing `/admin/catalog` and `/admin/accounts` URLs are unchanged; their controllers have moved into this module and are registered only here.
 
 ### Booking filters
 
 `GET /admin/bookings` accepts:
 
-- `q`: literal, case-insensitive search over booking number, passenger name, email and route name; maximum 200 characters.
+- `q`: literal, case-insensitive search over booking number, passenger name, email, airport name and city name; maximum 200 characters.
 - `date`: exact service date, `YYYY-MM-DD`.
 - `serviceMode`: `shuttle` or `private_charter`.
 - `status`: `pending_payment`, `pending_confirmation`, `confirmed`, `rejected`, `cancelled`, `completed`, `no_show`.
-- `routeId`: positive numeric ID, represented as a string.
+- `cityId`: destination city positive numeric ID, represented as a string.
 - Standard `page` and `pageSize`.
 
 Example: `/api/v1/admin/bookings?status=pending_confirmation&serviceMode=shuttle&q=Olivia&page=1&pageSize=25`.
 
-Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL syntax or wildcard instructions. Count and page use one repeatable-read transaction. Charter route/date/time come from the charter record, including the booking-number fallback for older PHP records. Shuttle dates come from the scheduled trip.
+Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL syntax or wildcard instructions. Count and page use one repeatable-read transaction. Charter locations/date/time come from the charter record, including the booking-number fallback for older PHP records. Shuttle dates come from the scheduled trip.
 
 ### Dashboard scope
 
@@ -73,3 +73,5 @@ npx ngc -p apps/admin/tsconfig.app.json --noEmit
 ```
 
 Tests load actual TypeScript services/controllers, exercise DTO validation and role metadata, check session creation and PHP bcrypt compatibility, validate SQL parameter binding, compile the Nest module, and inspect registered routes without listening on a port. SQL execution uses test doubles; production MySQL integration, browser cookie/CORS behavior and real payment/notification delivery require a running configured environment.
+
+Airports and cities are types in `shuttle_locations`. Their catalog endpoints are filtered aliases; the admin app reads the unified `locations` catalog. Location type is immutable, and cities can select an associated airport for kiosk eligibility.

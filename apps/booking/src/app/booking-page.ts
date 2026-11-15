@@ -9,7 +9,7 @@ import { MobileNavigation } from './mobile-navigation';
 import { ShuttleAuthClient, ShuttleAuthPage, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 import {
   BookingApi, BookingOptions, BookingResult, CreateBooking, Departure, Place, Quote, QuoteInput,
-  RouteOption, Stop, StopChoice, bookingError,
+  Stop, StopChoice, bookingError,
 } from './booking-api';
 
 const serviceClock = new Intl.DateTimeFormat('sv-SE', {
@@ -92,7 +92,6 @@ export class BookingPage implements OnInit {
   protected readonly returnId = signal('');
   protected readonly returned = signal('');
   protected readonly locations = signal<Location[]>([]);
-  protected readonly routes = signal<RouteOption[]>([]);
   private readonly stops = signal<Stop[]>([]);
   private scheduleVersion = 0;
   private appliedPromo = '';
@@ -134,15 +133,11 @@ export class BookingPage implements OnInit {
     this.loading.set(true);
     this.catalogError.set([]);
     try {
-      const [airports, cities, routes, stops, options] = await Promise.all([
-        this.api.list<Place>('/catalog/airports'), this.api.list<Place>('/catalog/cities'),
-        this.api.list<RouteOption>('/catalog/routes'), this.api.list<Stop>('/catalog/stops'), this.api.options(),
+      const [locations, stops, options] = await Promise.all([
+        this.api.list<Place>('/catalog/locations'),
+        this.api.list<Stop>('/catalog/stops'), this.api.options(),
       ]);
-      this.locations.set([
-        ...airports.map(place => ({ value: 'airport:' + place.id, name: place.name, label: place.code ? `${place.name} (${place.code})` : place.name })),
-        ...cities.map(place => ({ value: 'city:' + place.id, name: place.name, label: place.name })),
-      ]);
-      this.routes.set(routes);
+      this.locations.set(locations.map(place => ({ value: place.type + ':' + place.id, name: place.name, label: place.name })));
       this.stops.set(stops);
       this.options.set(options);
       this.payment.setValue(options.cardEnabled ? 'card' : 'manual');
@@ -158,10 +153,16 @@ export class BookingPage implements OnInit {
     return adults + children + infants;
   }
   protected get needsSafety() { return this.passengers.controls.children.value + this.passengers.controls.infants.value > 0; }
-  protected get selectedRoute() {
+  protected get selectedLocations() {
     const { from, to } = this.trip.getRawValue();
-    return this.routes().find(route =>
-      route.from_type + ':' + route.from_id === from && route.to_type + ':' + route.to_id === to);
+    const [fromType, fromId] = from.split(':');
+    const [toType, toId] = to.split(':');
+    if (!fromId || !toId || fromType === toType) return undefined;
+    return {
+      airport_id: fromType === 'airport' ? fromId : toId,
+      city_id: fromType === 'city' ? fromId : toId,
+      direction: fromType === 'airport' ? 'airport_to_city' : 'city_to_airport',
+    };
   }
   protected get departure() { return this.trips().find(trip => trip.id === this.trip.controls.tripId.value); }
   protected get dateLabel() {
@@ -176,9 +177,8 @@ export class BookingPage implements OnInit {
 
   protected places(direction: 'from' | 'to') {
     const from = this.trip.controls.from.value;
-    return this.locations().filter(place => this.routes().some(route =>
-      (direction === 'from' || !from || route.from_type + ':' + route.from_id === from) &&
-      route[direction + '_type' as 'from_type' | 'to_type'] + ':' + route[direction + '_id' as 'from_id' | 'to_id'] === place.value));
+    return this.locations().filter(place => direction === 'from' || !from ||
+      place.value.split(':')[0] !== from.split(':')[0]);
   }
 
   protected location(value: string) { return this.locations().find(place => place.value === value); }
@@ -209,7 +209,7 @@ export class BookingPage implements OnInit {
     return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
   }
 
-  protected async changeRoute() {
+  protected async changeLocations() {
     this.clearQuote();
     this.errors.set([]);
     if (!this.places('from').some(place => place.value === this.trip.controls.from.value)) this.trip.controls.from.reset();
@@ -225,7 +225,7 @@ export class BookingPage implements OnInit {
 
   protected async loadTrips() {
     const version = ++this.scheduleVersion;
-    const route = this.selectedRoute;
+    const locations = this.selectedLocations;
     const { date, tripId } = this.trip.controls;
     this.clearQuote();
     tripId.reset();
@@ -233,10 +233,10 @@ export class BookingPage implements OnInit {
     this.loadingTrips.set(false);
     this.scheduleError.set([]);
     date.updateValueAndValidity();
-    if (!route || date.invalid) return;
+    if (!locations || date.invalid) return;
     this.loadingTrips.set(true);
     try {
-      const trips = await this.api.list<Departure>('/catalog/trips', { route_id: route.id, trip_date: date.value });
+      const trips = await this.api.list<Departure>('/catalog/trips', { ...locations, trip_date: date.value });
       if (version === this.scheduleVersion) this.trips.set(trips);
     } catch (error) {
       if (version === this.scheduleVersion) this.scheduleError.set(bookingError(error, 'Could not load the schedule. Please try again.'));
@@ -312,7 +312,7 @@ export class BookingPage implements OnInit {
       case 0:
         this.trip.controls.date.updateValueAndValidity();
         this.trip.markAllAsTouched();
-        if (!this.selectedRoute || this.trip.invalid || !this.departure) {
+        if (!this.selectedLocations || this.trip.invalid || !this.departure) {
           this.focusInvalid();
           return;
         }

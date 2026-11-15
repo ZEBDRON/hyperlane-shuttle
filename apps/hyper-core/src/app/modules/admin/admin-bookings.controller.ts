@@ -24,7 +24,7 @@ export class AdminBookingsController {
     const booking = await this.access.detail(request.principal, id);
     if (booking.serviceMode !== 'private_charter') return booking;
     return {
-      ...booking, routeId: booking.charterRouteId,
+      ...booking, airportId: booking.charterAirportId, cityId: booking.charterCityId, direction: booking.charterDirection,
       tripDate: booking.charterDeparture?.slice(0, 10) ?? null,
       departureTime: booking.charterDeparture?.slice(11, 19) ?? null,
       pickupName: booking.charterPickup, dropoffName: booking.charterDropoff,

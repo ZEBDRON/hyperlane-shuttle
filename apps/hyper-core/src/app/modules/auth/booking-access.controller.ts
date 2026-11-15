@@ -5,7 +5,7 @@ import { PaginationDto } from '../../shared/http/pagination.dto';
 import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 
 const from = 'FROM shuttle_bookings b LEFT JOIN shuttle_trips t ON t.id=b.trip_id';
-const fields = 'b.id,b.booking_number AS bookingNumber,b.service_mode AS serviceMode,CAST(t.route_id AS CHAR) AS routeId,CAST(b.trip_id AS CHAR) AS tripId,b.status,b.passenger_total AS passengerTotal,t.trip_date AS tripDate,t.departure_time AS departureTime';
+const fields = 'b.id,b.booking_number AS bookingNumber,b.service_mode AS serviceMode,CAST(t.airport_id AS CHAR) AS airportId,CAST(t.city_id AS CHAR) AS cityId,t.direction,t.from_type,t.from_location_id,t.to_type,t.to_location_id,CAST(b.trip_id AS CHAR) AS tripId,b.status,b.passenger_total AS passengerTotal,t.trip_date AS tripDate,t.departure_time AS departureTime';
 
 @Injectable()
 export class BookingAccess {
@@ -67,7 +67,7 @@ export class BookingAccess {
         COALESCE(pa.address_line1,pp.name) AS pickupName,COALESCE(da.address_line1,dp.name) AS dropoffName,
         IF(pa.id IS NULL,pp.address,CONCAT_WS(', ',pa.address_line1,pa.city,pa.province,NULLIF(pa.postal_code,''))) AS pickupAddress,
         IF(da.id IS NULL,dp.address,CONCAT_WS(', ',da.address_line1,da.city,da.province,NULLIF(da.postal_code,''))) AS dropoffAddress,
-        c.trip_datetime AS charterDeparture,c.route_id AS charterRouteId,
+        c.trip_datetime AS charterDeparture,c.airport_id AS charterAirportId,c.city_id AS charterCityId,c.direction AS charterDirection,
         c.pickup_address AS charterPickup,c.dropoff_address AS charterDropoff
         ${user.role === 'driver' ? '' : ',b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,b.customer_notes AS notes,b.total_amount AS totalAmount,b.subtotal_amount AS subtotalAmount,b.discount_amount AS discountAmount,b.promo_code AS promoCode,b.payment_status AS paymentStatus'}
         ${from}
@@ -81,7 +81,7 @@ export class BookingAccess {
       if (!booking) throw new NotFoundException('Booking not found');
       const passengers = await tx.query(`SELECT id,full_name AS fullName,checkin_status AS checkInStatus
         FROM shuttle_booking_passengers WHERE booking_id=? ORDER BY id`, [id]);
-      for (const key of ['id','pickupPointId','dropoffPointId','charterRouteId']) {
+      for (const key of ['id','pickupPointId','dropoffPointId','charterAirportId','charterCityId']) {
         if (booking[key] != null) booking[key] = String(booking[key]);
       }
       if (booking.pickupAddressId) booking.pickupPointId = null;

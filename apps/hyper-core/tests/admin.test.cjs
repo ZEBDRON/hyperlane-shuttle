@@ -38,6 +38,12 @@ const { ADMIN_ROLES } = load('modules/admin/admin.roles');
 const { RolesGuard, SessionGuard } = load('shared/http/security');
 const { Database } = load('shared/database/database.module');
 const { StatusInput } = load('modules/bookings/booking.dto');
+const { CatalogService } = load('modules/catalog/catalog.service');
+const { CatalogRepository, CatalogResource } = load('modules/catalog/catalog.repository');
+const { PublicCatalogController } = load('modules/catalog/catalog.controller');
+const { CatalogQuery } = load('modules/catalog/catalog.dto');
+const { BookingPricing } = load('modules/bookings/booking-pricing');
+const { KioskController } = load('modules/payments/kiosk.controller');
 Module._resolveFilename = oldResolve;
 if (oldTs) require.extensions['.ts'] = oldTs;
 else delete require.extensions['.ts'];
@@ -135,7 +141,7 @@ test('guards allow admin reads, reject customer reads and restrict all writes', 
 test('validated filters reject unknown fields, malformed IDs, dates, services, statuses and pagination', async () => {
   const valid = await validate({ date: '2026-11-15', serviceMode: 'private_charter', q: ' Olivia ', page: '2', pageSize: '25' }, AdminBookingsQuery);
   assert.equal(valid.q, 'Olivia'); assert.equal(valid.page, 2); assert.equal(valid.pageSize, 25);
-  for (const input of [{ page: 0 }, { page: 1001 }, { pageSize: 101 }, { routeId: '1 OR 1=1' }, { date: '2026-02-30' }, { date: '2026-11-15T12:00:00Z' }, { serviceMode: 'shared_shuttle' }, { status: 'invented' }, { sql: 'DROP TABLE' }, { q: 'a'.repeat(201) }]) {
+  for (const input of [{ page: 0 }, { page: 1001 }, { pageSize: 101 }, { cityId: '1 OR 1=1' }, { date: '2026-02-30' }, { date: '2026-11-15T12:00:00Z' }, { serviceMode: 'shared_shuttle' }, { status: 'invented' }, { sql: 'DROP TABLE' }, { q: 'a'.repeat(201) }]) {
     await assert.rejects(validate(input, AdminBookingsQuery), e => e.getStatus() === 400);
   }
   await assert.rejects(validate({ status: 'confirmed' }, AdminScopeQuery), e => e.getStatus() === 400);
@@ -143,10 +149,10 @@ test('validated filters reject unknown fields, malformed IDs, dates, services, s
 });
 
 test('search filters bind SQL values and count and list share one transaction and scope', async () => {
-  const query = Object.assign(new AdminBookingsQuery(), { date: '2026-11-15', serviceMode: 'private_charter', status: 'confirmed', routeId: '9', q: "%' OR 1=1 --", page: 2, pageSize: 10 });
+  const query = Object.assign(new AdminBookingsQuery(), { date: '2026-11-15', serviceMode: 'private_charter', status: 'confirmed', cityId: '9', q: "%' OR 1=1 --", page: 2, pageSize: 10 });
   const filter = bookingFilter(query);
   assert(!filter.where.includes(query.q));
-  assert.deepEqual(filter.params, [query.date, query.serviceMode, query.status, query.routeId, query.q]);
+  assert.deepEqual(filter.params, [query.date, query.serviceMode, query.status, query.cityId, query.q]);
   const seen = [];
   const tx = { query: async (sql, params) => { seen.push({ sql, params }); return sql.includes('COUNT(*)') ? [{ total: '21' }] : [{ id: 3, passengerTotal: '2', revision: '4' }]; } };
   const db = { transaction: async (isolation, fn) => { assert.equal(isolation, 'REPEATABLE READ'); return fn(tx); } };
@@ -214,4 +220,117 @@ test('AdminModule resolves Nest dependencies and registers each admin route once
       assert.equal(routes.filter(r => r.path === '/api/v1' + route && r.methods.includes(method)).length, 1, `${method} ${route}`);
     }
   } finally { await app.close(); }
+});
+
+const tripInput = { active: true, airport_id: '1', city_id: '9', direction: 'airport_to_city', trip_date: '2030-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 60, status: 'scheduled' };
+function tripFixture(existing, booked = false) {
+  const writes = [], reads = [];
+  const tx = { query: async sql => sql.includes('SELECT id FROM shuttle_bookings') ? (booked ? [{ id: 1 }] : []) : [{ reserved: 0 }] };
+  const repository = {
+    find: async (_, resource, id) => {
+      reads.push(resource);
+      return resource === 'trips' ? existing || { id, ...tripInput } : { id };
+    },
+    write: async (_, resource, values) => { writes.push({ resource, values }); return '7'; },
+    present: value => value,
+  };
+  return { service: new CatalogService({ transaction: async fn => fn(tx) }, repository), writes, reads };
+}
+test('trip creation accepts direct locations in both directions with no route catalog prerequisite', async () => {
+  for (const direction of ['airport_to_city', 'city_to_airport']) {
+    const { service, writes, reads } = tripFixture();
+    await service.save(CatalogResource.Trips, { ...tripInput, direction });
+    assert.deepEqual(reads, ['airports', 'cities', 'trips']);
+    const values = writes[0].values;
+    assert.equal(values.from_type, direction === 'airport_to_city' ? 'airport' : 'city');
+    assert.equal(values.from_location_id, direction === 'airport_to_city' ? '1' : '9');
+    assert.equal(values.to_location_id, direction === 'airport_to_city' ? '9' : '1');
+    assert.equal(values.fare, '75.99');
+    assert.equal(values.route_id, undefined);
+    assert.equal(values.airport_id, undefined, 'Generated columns must not be written');
+  }
+  const { service, writes } = tripFixture();
+  for (const body of [{ ...tripInput, route_id: '1' }, { ...tripInput, airport_id: undefined }, { ...tripInput, direction: 'invalid' }]) {
+    await assert.rejects(service.save(CatalogResource.Trips, body), e => e.getStatus() === 400);
+  }
+  assert.equal(writes.length, 0);
+});
+test('trip edits preserve endpoints once bookings exist while allowing ordinary updates', async () => {
+  const { service, writes } = tripFixture({ id: 7, ...tripInput }, true);
+  for (const changes of [{ city_id: '8' }, { airport_id: '2' }, { direction: 'city_to_airport' }]) {
+    await assert.rejects(service.save(CatalogResource.Trips, { ...tripInput, ...changes }, '7'), e => e.getStatus() === 409);
+  }
+  await service.save(CatalogResource.Trips, { ...tripInput, fare_cents: 8000 }, '7');
+  assert.equal(writes.length, 1); assert.equal(writes[0].values.fare, '80.00');
+});
+test('public schedules require direct location filters and query active locations without routes', async () => {
+  const seen = [];
+  const tx = { query: async (sql, args) => { seen.push({ sql, args }); return sql.includes('COUNT(*)') ? [{ total: 0 }] : []; } };
+  const repository = new CatalogRepository({ transaction: async (_, fn) => fn(tx) });
+  const controller = new PublicCatalogController(repository, {});
+  const query = Object.assign(new CatalogQuery(), { airport_id: '1', city_id: '9', direction: 'city_to_airport', trip_date: '2030-11-15' });
+  await controller.list(CatalogResource.Trips, query);
+  assert.deepEqual(seen[1].args.slice(0, 4), ['1', '9', 'city_to_airport', '2030-11-15']);
+  assert(seen.every(({ sql }) => !sql.includes('shuttle_routes') && sql.includes('shuttle_locations') && sql.includes("type='airport'") && sql.includes("type='city'")));
+  assert.throws(() => controller.list(CatalogResource.Trips, new CatalogQuery()), e => e.getStatus() === 400);
+});
+test('pricing validates pickup and dropoff against the trip endpoints directly', async () => {
+  const seen = [];
+  const tx = { query: async (sql, args) => { seen.push({ sql, args }); return [{ id: 1 }]; } };
+  const pricing = new BookingPricing();
+  await pricing.stop(tx, { from_type: 'city', from_location_id: 9, to_type: 'airport', to_location_id: 1 }, 'from', { pointId: '4' });
+  await pricing.stop(tx, { from_type: 'city', from_location_id: 9, to_type: 'airport', to_location_id: 1 }, 'to', { pointId: '5' });
+  assert(seen[0].sql.includes('city_id=?')); assert.deepEqual(seen[0].args, ['4', 'city', 9]);
+  assert(seen[1].sql.includes('airport_id=?')); assert.deepEqual(seen[1].args, ['5', 'airport', 1]);
+});
+
+test('location writes accept only the name and city airport association, rejecting removed metadata', async () => {
+  const { service, writes } = tripFixture();
+  await service.save(CatalogResource.Airports, { name: 'Terrace Airport', active: true });
+  assert.deepEqual(writes[0].values, { type: 'airport', name: 'Terrace Airport', airport_id: null, active: 1 });
+  await service.save(CatalogResource.Cities, { name: 'Kitimat', airport_id: '1', active: true });
+  assert.deepEqual(writes[2].values, { type: 'city', name: 'Kitimat', airport_id: '1', active: 1 });
+  for (const resource of [CatalogResource.Airports, CatalogResource.Cities]) {
+    for (const metadata of [{ code: 'YXT' }, { region_name: 'BC' }]) {
+      await assert.rejects(service.save(resource, { name: 'Test', active: true, ...metadata }), e => e.getStatus() === 400);
+    }
+  }
+});
+test('kiosk eligibility uses the city airport association consistently without airport codes', async () => {
+  const seen = [];
+  const db = { query: async (sql, args) => { seen.push({ sql, args }); return []; } };
+  const controller = new KioskController(db, config, {}, {}, {});
+  controller.requireActive = () => undefined;
+  await controller.catalog({});
+  await controller.schedule({}, '2030-11-15');
+  const pricing = new BookingPricing();
+  await assert.rejects(pricing.requireKioskTrip(db, '1'), e => e.getStatus() === 400);
+  for (const { sql } of seen) {
+    assert(sql.includes('c.airport_id=a.id'));
+    assert(sql.includes("'kitimat','prince rupert'"));
+    assert(!sql.includes('a.code'));
+  }
+});
+
+test('unified locations preserve type, validate associated airports and create an airport pickup point', async () => {
+  const { service, writes } = tripFixture();
+  await service.save(CatalogResource.Locations, { type: 'airport', name: 'Terrace', active: true });
+  assert.equal(writes[0].resource, 'locations');
+  assert.deepEqual(writes[1].values, { point_type: 'airport', location_id: '7', name: 'Terrace', is_default: 1, active: 1 });
+  await service.save(CatalogResource.Locations, { type: 'city', name: 'Kitimat', airport_id: '7', active: true });
+  assert.equal(writes.length, 3);
+  await assert.rejects(service.save(CatalogResource.Locations, { type: 'airport', name: 'Terrace', airport_id: '7', active: true }), e => e.getStatus() === 400);
+  await assert.rejects(service.save(CatalogResource.Locations, { type: 'village', name: 'Test', active: true }), e => e.getStatus() === 400);
+  await assert.rejects(service.save(CatalogResource.Locations, { type: 'city', name: 'Test', active: true }, '7'), e => e.getStatus() === 409);
+});
+test('airport and city catalog aliases filter the same table by type for reads and locks', async () => {
+  const seen = [];
+  const tx = { query: async (sql, args) => { seen.push(sql); return sql.includes('COUNT(*)') ? [{ total: 0 }] : []; } };
+  const repository = new CatalogRepository({ transaction: async (_, fn) => fn(tx) });
+  for (const resource of [CatalogResource.Airports, CatalogResource.Cities]) {
+    const type = resource === 'airports' ? 'airport' : 'city';
+    await repository.list(resource, new CatalogQuery(), true);
+    await repository.find(tx, resource, '1', true);
+    assert(seen.splice(0).every(sql => sql.includes('shuttle_locations') && sql.includes("type='" + type + "'")));
+  }
 });

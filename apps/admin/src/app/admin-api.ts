@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { HYPER_CORE_API_BASE } from '@hyperlane-shuttle/shuttle-auth';
 import type { Page } from '@hyperlane-shuttle/api-contracts';
 import { AdminAuthClient } from './admin-auth';
-export type CatalogResource = 'airports' | 'cities' | 'stops' | 'routes' | 'vehicles' | 'trips';
+export type CatalogResource = 'airports' | 'cities' | 'stops' | 'vehicles' | 'trips';
 export type Query = Record<string, string | number | undefined>;
 export interface Booking {
     id: string;
@@ -15,9 +15,10 @@ export interface Booking {
     passengerTotal: number;
     tripDate: string | null;
     departureTime: string | null;
-    routeId: string | null;
+    airportId: string | null;
+    cityId: string | null;
+    direction: string | null;
     tripId: string | null;
-    routeName?: string;
     bookerName?: string;
     bookerEmail?: string;
     bookerPhone?: string;
@@ -33,7 +34,9 @@ export interface Booking {
 }
 export interface Trip {
     id: string;
-    route_id: string;
+    airport_id: string;
+    city_id: string;
+    direction: string;
     trip_date: string;
     departure_time: string | null;
     seat_capacity: number;
@@ -44,15 +47,6 @@ export interface Trip {
     fare_cents: number;
     booking_cutoff_minutes: number;
     driver_name?: string;
-    route_name?: string;
-}
-export interface Route {
-    id: string;
-    route_name: string;
-    active: boolean;
-    direction: string;
-    airport_id?: string;
-    city_id?: string;
 }
 export interface Vehicle {
     id: string;
@@ -65,11 +59,10 @@ export interface Vehicle {
     description?: string;
 }
 export interface Location {
+    type?: 'airport' | 'city';
     id: string;
     name: string;
     active: boolean;
-    code?: string;
-    region_name?: string;
     airport_id?: string | null;
     city_id?: string | null;
     point_type?: string;
@@ -82,7 +75,7 @@ export interface Driver {
     phone: string | null;
     active: boolean;
 }
-export type CatalogItem = Trip | Route | Vehicle | Location;
+export type CatalogItem = Trip | Vehicle | Location;
 export interface Dashboard {
     serviceDate: string;
     timeZone: string;
@@ -130,7 +123,7 @@ export class AdminApi {
             revision: number;
         }>('/admin/bookings/' + encodeURIComponent(id) + '/status', { revision, status, reason }, 'PATCH');
     }
-    catalog<T extends CatalogItem>(resource: CatalogResource, query: Query = {}) {
+    catalog<T extends CatalogItem>(resource: CatalogResource | 'locations', query: Query = {}) {
         return this.all<T>('/catalog/' + resource, query).then(rows => resource !== 'trips' ? rows : rows.map(row => {
             const trip = row as Trip;
             return { ...trip, driver_id: trip.driver_id === '0' ? null : trip.driver_id, vehicle_id: trip.vehicle_id === '0' ? null : trip.vehicle_id } as T;
