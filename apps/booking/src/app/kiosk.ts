@@ -4,16 +4,16 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { HYPER_CORE_API_BASE, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 
-interface DestinationChoice { airportId: string; cityId: string; city: string }
-interface Stop { id: string; airportId: string | null; cityId: string | null; name: string }
-interface Trip { id: string; airportId: string; cityId: string; departureTime: string; remaining: number }
+interface DestinationChoice { fromLocationId: string; toLocationId: string; airport: string; city: string }
+interface Stop { id: string; locationId: string; pointType: 'airport' | 'city'; name: string }
+interface Trip { id: string; fromLocationId: string; toLocationId: string; departureTime: string; remaining: number }
 interface Checkout { bookingNumber: string; status: string; paymentStatus: string; checkoutUrl?: string }
 
 @Component({
   imports: [FormsModule, ShuttlePhoneInput],
   template: `
     <main>
-      <h1>Terrace Airport Shuttle</h1>
+      <h1>Airport Shuttle</h1>
       @if (checkout(); as result) {
         <p>Booking {{ result.bookingNumber }} · {{ result.status }}</p>
         @if (result.checkoutUrl) { <a [href]="result.checkoutUrl">Continue to card payment</a> }
@@ -26,7 +26,7 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
             <select name="trip" [(ngModel)]="tripId" (ngModelChange)="changeTrip()" required>
               <option value="">Choose a departure</option>
               @for (trip of trips(); track trip.id) {
-                <option [value]="trip.id" [disabled]="trip.remaining < 1">{{ trip.departureTime }} · {{ city(trip) }} · {{ trip.remaining }} seats</option>
+                <option [value]="trip.id" [disabled]="trip.remaining < 1">{{ trip.departureTime }} · {{ route(trip) }} · {{ trip.remaining }} seats</option>
               }
             </select>
           </label>
@@ -139,9 +139,12 @@ export class KioskPage implements OnInit, OnDestroy {
     this.dropoffId = '';
   }
 
-  city(trip: Trip) { return this.destinations.find(place => place.airportId === trip.airportId && place.cityId === trip.cityId)?.city ?? ''; }
-  pickupStops() { return this.stops.filter(stop => stop.airportId === this.selectedDestination()?.airportId); }
-  dropoffStops() { return this.stops.filter(stop => stop.cityId === this.selectedDestination()?.cityId); }
+  route(trip: Trip) {
+    const destination = this.destinations.find(place => place.fromLocationId === trip.fromLocationId && place.toLocationId === trip.toLocationId);
+    return destination ? destination.airport + ' → ' + destination.city : '';
+  }
+  pickupStops() { return this.stops.filter(stop => stop.pointType === 'airport' && stop.locationId === this.selectedDestination()?.fromLocationId); }
+  dropoffStops() { return this.stops.filter(stop => stop.pointType === 'city' && stop.locationId === this.selectedDestination()?.toLocationId); }
   amount() { return ((this.total() ?? 0) / 100).toFixed(2); }
 
   async submit() {
@@ -182,7 +185,7 @@ export class KioskPage implements OnInit, OnDestroy {
 
   private selectedDestination() {
     const trip = this.trips().find(value => value.id === this.tripId);
-    return this.destinations.find(place => place.airportId === trip?.airportId && place.cityId === trip?.cityId);
+    return this.destinations.find(place => place.fromLocationId === trip?.fromLocationId && place.toLocationId === trip?.toLocationId);
   }
 
   private async schedule(epoch: number) {

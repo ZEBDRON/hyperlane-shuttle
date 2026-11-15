@@ -63,7 +63,7 @@ export class BookingPricing {
     const [row] = await tx.query(`SELECT t.id FROM shuttle_trips t
       JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND t.from_type='airport'
       JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND t.to_type='city'
-      WHERE t.id=? AND a.active=1 AND c.airport_id=a.id
+      WHERE t.id=? AND a.active=1
         AND c.active=1 AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')`, [tripId ?? null]);
     if (!row) throw new BadRequestException('Trip is unavailable at this kiosk');
   }
@@ -77,7 +77,7 @@ export class BookingPricing {
   async trip(tx: EntityManager, id: string | number, lock = false): Promise<Trip> {
     const [trip] = await tx.query(`SELECT t.id,t.trip_date,t.departure_time,t.booking_cutoff_minutes,t.status,t.fare,
       (t.active=1 AND a.active=1 AND c.active=1) AS active,t.from_type,t.from_location_id,t.to_type,t.to_location_id,
-      LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_locations a ON a.type='airport' AND a.id=t.airport_id JOIN shuttle_locations c ON c.type='city' AND c.id=t.city_id
+      LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_locations a ON a.type=t.from_type AND a.id=t.from_location_id JOIN shuttle_locations c ON c.type=t.to_type AND c.id=t.to_location_id
       LEFT JOIN shuttle_vehicles v ON v.id=t.vehicle_id WHERE t.id=?` + (lock ? ' FOR UPDATE' : ''), [id]);
     if (!trip) throw new BadRequestException('Trip not found');
     return trip;
@@ -99,7 +99,7 @@ export class BookingPricing {
     const id = side === 'from' ? trip.from_location_id : trip.to_location_id;
     if (choice.pointId) {
       const [point] = await tx.query(`SELECT id FROM shuttle_pickup_points
-        WHERE id=? AND active=1 AND user_address_id IS NULL AND point_type=? AND ${type === 'airport' ? 'airport_id' : 'city_id'}=?`,
+        WHERE id=? AND active=1 AND user_address_id IS NULL AND point_type=? AND location_id=?`,
       [choice.pointId, type, id]);
       if (!point) throw new BadRequestException('Stop does not match the selected trip endpoint');
       return 0;

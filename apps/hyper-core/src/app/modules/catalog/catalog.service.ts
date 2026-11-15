@@ -51,21 +51,18 @@ export class CatalogService {
     const active = input.active ? 1 : 0;
     switch (resource) {
       case CatalogResource.Locations: {
-        const { type, name, airport_id } = input as LocationInput;
+        const { type, name } = input as LocationInput;
         const existing = id ? await this.repository.find(tx, resource, id) : undefined;
         if (existing && existing.type !== type) throw new ConflictException('Location type cannot change');
-        if (type === 'airport' && airport_id) throw new BadRequestException('Only a city can have an associated airport');
-        if (airport_id) await this.requireLocation(tx, 'airport', airport_id);
-        return { type, name, airport_id: airport_id ?? null, active };
+        return { type, name, active };
       }
       case CatalogResource.Airports: {
         const { name } = input as AirportInput;
-        return { type: 'airport', name, airport_id: null, active };
+        return { type: 'airport', name, active };
       }
       case CatalogResource.Cities: {
-        const { name, airport_id } = input as CityInput;
-        if (airport_id) await this.requireLocation(tx, 'airport', airport_id);
-        return { type: 'city', name, airport_id: airport_id ?? null, active };
+        const { name } = input as CityInput;
+        return { type: 'city', name, active };
       }
       case CatalogResource.Stops: {
         const { point_type, owner_id, name, address, is_default } = input as StopInput;
@@ -83,17 +80,17 @@ export class CatalogService {
         };
       }
       case CatalogResource.Trips: {
-        const { airport_id, city_id, direction, trip_date, departure_time, driver_id, vehicle_id, fare_cents, booking_cutoff_minutes, status, seat_capacity } = input as TripInput;
+        const { from_type, from_location_id, to_type, to_location_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, booking_cutoff_minutes, status, seat_capacity } = input as TripInput;
         const existing = id ? await this.repository.find(tx, resource, id) : undefined;
         if (existing) {
-          if ((String(existing.airport_id) !== airport_id || String(existing.city_id) !== city_id || existing.direction !== direction) || (status === 'completed' && existing.status !== 'completed')) {
+          if ((String(existing.from_location_id) !== from_location_id || String(existing.to_location_id) !== to_location_id || existing.from_type !== from_type || existing.to_type !== to_type) || (status === 'completed' && existing.status !== 'completed')) {
             const [booking] = await tx.query('SELECT id FROM shuttle_bookings WHERE trip_id=? LIMIT 1 FOR UPDATE', [id]);
             if (booking) throw new ConflictException('Trip endpoints cannot change while bookings are attached. Use the existing trip workflow for completion');
           }
         }
-        await this.requireLocation(tx, 'airport', airport_id);
-        await this.requireLocation(tx, 'city', city_id);
-        const outbound = direction === 'airport_to_city';
+        if (from_type === to_type) throw new BadRequestException('Choose an airport and a city');
+        await this.requireLocation(tx, from_type, from_location_id);
+        await this.requireLocation(tx, to_type, to_location_id);
         const vehicle = vehicle_id ? await this.repository.find(tx, CatalogResource.Vehicles, vehicle_id, true) : undefined;
         if (vehicle_id && !vehicle) throw new BadRequestException('Unknown vehicle');
         const capacity = seat_capacity ?? (existing ? Number(existing.seat_capacity) : Number(vehicle?.passenger_capacity));
@@ -112,8 +109,7 @@ export class CatalogService {
         }
         const fare = `${Math.floor(fare_cents / 100)}.${String(fare_cents % 100).padStart(2, '0')}`;
         return {
-          from_type: outbound ? 'airport' : 'city', from_location_id: outbound ? airport_id : city_id,
-          to_type: outbound ? 'city' : 'airport', to_location_id: outbound ? city_id : airport_id,
+          from_type, from_location_id, to_type, to_location_id,
           trip_date, departure_time: `${departure_time}:00`,
           seat_capacity: capacity,
           driver_id: driver_id ?? null, vehicle_id: vehicle_id ?? null, fare,

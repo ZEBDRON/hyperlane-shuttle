@@ -17,14 +17,12 @@ class NamedInput extends ActiveInput {
 
 export class LocationInput extends NamedInput {
   @IsIn(locationTypes) type: LocationType;
-  @IsOptional() @Matches(id) airport_id?: string;
 }
 
 export class AirportInput extends NamedInput {
 }
 
 export class CityInput extends NamedInput {
-  @IsOptional() @Matches(id) airport_id?: string;
 }
 
 export class StopInput extends NamedInput {
@@ -45,9 +43,10 @@ export class VehicleInput extends ActiveInput {
 
 export class TripInput extends ActiveInput {
   @IsOptional() @IsInt() @Min(1) @Max(2147483647) seat_capacity?: number;
-  @Matches(id) airport_id: string;
-  @Matches(id) city_id: string;
-  @IsIn(['airport_to_city', 'city_to_airport']) direction: 'airport_to_city' | 'city_to_airport';
+  @IsIn(locationTypes) from_type: LocationType;
+  @Matches(id) from_location_id: string;
+  @IsIn(locationTypes) to_type: LocationType;
+  @Matches(id) to_location_id: string;
   @Matches(serviceDate) @IsDateString({ strict: true }) trip_date: string;
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) departure_time: string;
   @IsOptional() @Matches(id) driver_id?: string;
@@ -58,8 +57,10 @@ export class TripInput extends ActiveInput {
 }
 
 export class CatalogQuery extends PaginationDto {
-  @IsOptional() @Matches(id) airport_id?: string;
   @IsOptional() @Matches(id) city_id?: string;
-  @IsOptional() @IsIn(['airport_to_city', 'city_to_airport']) direction?: string;
+  @IsOptional() @IsIn(locationTypes) from_type?: LocationType;
+  @IsOptional() @Matches(id) from_location_id?: string;
+  @IsOptional() @IsIn(locationTypes) to_type?: LocationType;
+  @IsOptional() @Matches(id) to_location_id?: string;
   @IsOptional() @Matches(serviceDate) @IsDateString({ strict: true }) trip_date?: string;
 }

@@ -159,9 +159,7 @@ export class BookingPage implements OnInit {
     const [toType, toId] = to.split(':');
     if (!fromId || !toId || fromType === toType) return undefined;
     return {
-      airport_id: fromType === 'airport' ? fromId : toId,
-      city_id: fromType === 'city' ? fromId : toId,
-      direction: fromType === 'airport' ? 'airport_to_city' : 'city_to_airport',
+      from_type: fromType, from_location_id: fromId, to_type: toType, to_location_id: toId,
     };
   }
   protected get departure() { return this.trips().find(trip => trip.id === this.trip.controls.tripId.value); }
@@ -185,7 +183,7 @@ export class BookingPage implements OnInit {
 
   protected points(side: Side) {
     const value = this.trip.controls[side === 'pickup' ? 'from' : 'to'].value;
-    return this.stops().filter(stop => stop.point_type + ':' + stop[stop.point_type === 'city' ? 'city_id' : 'airport_id'] === value);
+    return this.stops().filter(stop => stop.point_type + ':' + stop.location_id === value);
   }
 
   protected canCustomize(side: Side) {

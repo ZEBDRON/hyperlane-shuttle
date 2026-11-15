@@ -4,7 +4,6 @@ export const userEntity = tableSchema('shuttle_users', {
   id: { type: 'int', primary: true },
   account_kind: { type: 'varchar', length: 10, charset: 'ascii', collation: 'ascii_bin', default: 'user' },
   role: { type: 'enum', enum: ['customer','hotel','corporate'] },
-  account_type: { type: 'enum', enum: ['individual','hotel','corporate','admin'] },
   company_name: { type: 'varchar', length: 255, nullable: true },
   full_name: { type: 'varchar', length: 255 },
   email: { type: 'varchar', length: 255 },

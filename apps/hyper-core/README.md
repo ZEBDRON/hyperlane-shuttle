@@ -22,17 +22,17 @@ HyperCore provides authentication, catalog, booking, payment, receipt and kiosk 
 
 In the admin app, open **Trips → Add trip**. Choose the airport, city, direction, service date and departure time, then enter capacity and fare. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. A trip needs an active assigned vehicle before customers can book it; capacity cannot exceed the vehicle capacity.
 
-Trip locations live directly on `shuttle_trips`. The canonical `from_type`, `from_location_id`, `to_type`, `to_location_id` fields generate `airport_id`, `city_id` and `direction`. Trip endpoints cannot change after bookings are attached.
+Trip locations live directly on `shuttle_trips`. The canonical `from_type`, `from_location_id`, `to_type`, `to_location_id` fields define the trip endpoints. Only `city_id` and `direction` remain as generated projections. Trip endpoints cannot change after bookings are attached.
 
-The admin trips create/update API takes `airport_id`, `city_id`, `direction` (`airport_to_city` or `city_to_airport`) instead of `route_id`. Public schedules use `/api/v1/catalog/trips?airport_id=1&city_id=9&direction=airport_to_city&trip_date=2030-11-15`. The routes catalog endpoint has been removed. Admin booking filters now use `cityId`; trip catalog filters use `city_id`.
+The admin trips create/update API takes `from_type`, `from_location_id`, `to_type` and `to_location_id` instead of `route_id`. Public schedules use `/api/v1/catalog/trips?from_type=airport&from_location_id=1&to_type=city&to_location_id=9&trip_date=2030-11-15`. The routes catalog endpoint has been removed. Admin booking filters now use `cityId`; trip catalog filters use `city_id`.
 
 ## Unified locations and database upgrade
 
-`shuttle_locations` stores both airports and cities using `type` (`airport` or `city`), `name`, `active` and an optional city `airport_id` association. There are no separate `shuttle_airports`, `shuttle_cities` or `shuttle_routes` tables in the fresh schema. `code` and `region_name` are removed.
+`shuttle_locations` stores both airports and cities using `type` (`airport` or `city`), `name` and `active`. Airport/city relationships are derived from trips. There are no separate `shuttle_airports`, `shuttle_cities` or `shuttle_routes` tables in the fresh schema. `code` and `region_name` are removed.
 
-Trips reference unified location IDs through `from_location_id`/`from_type` and `to_location_id`/`to_type`. Database foreign keys enforce the location type. Pickup points store a single `location_id`; their `airport_id`/`city_id` fields are generated projections for the existing booking API. Trip `airport_id`/`city_id` and `direction` are also generated projections.
+Trips reference unified location IDs through `from_location_id`/`from_type` and `to_location_id`/`to_type`. Database foreign keys enforce the location type. Pickup points store a single `location_id`; the stop API uses `location_id` with `point_type`. Only `city_id` and trip `direction` remain as generated projections for city filtering and display.
 
-The admin and booking apps load `/api/v1/catalog/locations`. Airport/city tabs and selectors keep their current mobile layout. `/catalog/airports` and `/catalog/cities` remain filtered aliases over the same table, including their admin write endpoints. `/admin/catalog/locations` also supports creating/updating locations with `type`, `name`, `active` and optional city `airport_id`. Location type cannot change after creation. New airports get a default pickup point automatically.
+The admin and booking apps load `/api/v1/catalog/locations`. Airport/city tabs and selectors keep their current mobile layout. `/catalog/airports` and `/catalog/cities` remain filtered aliases over the same table, including their admin write endpoints. `/admin/catalog/locations` also supports creating/updating locations with `type`, `name` and `active`. Location type cannot change after creation. New airports get a default pickup point automatically.
 
 For an existing database, back it up and stop **all writers**, including the API, worker and legacy PHP applications. Apply these migrations **in this order** before starting the updated apps:
 
@@ -43,6 +43,7 @@ mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-
 mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-rename-location-endpoints.sql
 mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-remove-private-charters.sql
 mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-cleanup-booking-columns.sql
+mariadb --host=YOUR_HOST --user=YOUR_USER --password YOUR_DATABASE < apps/hyper-core/database/migrations/20261115-remove-airport-id.sql
 ```
 
 The migrations require the current legacy schema, including `shuttle_private_charter_bookings.booking_id`. The trip migration derives locations from the legacy route endpoint fields (`from_type`, `from_id`, `to_type`, `to_id`); generated route `airport_id`/`city_id` columns are not required. It discovers existing route foreign-key names and tolerates a missing route/date index, preserving locations and disabled-route visibility before dropping routes. The field migration preserves the former YXT kiosk selection through the Kitimat/Prince Rupert cities' airport association, then removes codes and regions. Conflicting kiosk associations or duplicate YXT airports stop that migration for review.
@@ -235,3 +236,20 @@ Apply [20261115-minimal-admin-columns.sql](database/migrations/20261115-minimal-
 ## Minimal driver and customer account columns
 
 After the staff split, apply [20261115-minimal-driver-user-columns.sql](database/migrations/20261115-minimal-driver-user-columns.sql) with the matching backend code, writers stopped and a backup verified. Drivers keep identity, contact, credential, verification, active and timestamp fields; their constant role/account type are computed in responses. Customers retain business type, company and profile/contact fields. Both tables drop obsolete `otp_code`, `otp_channel` and `otp_expires_at`; current OTP challenges remain in `hyper_core_auth_challenges`.
+
+
+## Generic location IDs
+
+Apply [20261115-remove-airport-id.sql](database/migrations/20261115-remove-airport-id.sql) after the location merge, endpoint rename and private charter retirement. Install the matching API, admin and booking app versions together; stop all writers and verify a backup before running SQL. Do not restart old API/PHP clients afterward. Reload open forms to discard old payloads.
+
+The migration removes `airport_id` from `shuttle_locations`, `shuttle_trips` and `shuttle_pickup_points`, replacing the trip search index with `(from_location_id,to_location_id,trip_date)`. It preserves trip endpoints, stop ownership, bookings and their IDs. The city-to-airport association is discarded and can only be recovered from the backup. Kiosk destinations now come from future, active, open/scheduled airport-to-city trips to Kitimat or Prince Rupert, honoring the booking cutoff. A city can have trips from multiple airports.
+
+Trip create/update payloads and public schedule filters use `from_type`, `from_location_id`, `to_type`, `to_location_id`, plus the service date. Booking responses expose the same endpoints. Standard stops use `location_id` with `point_type`; location writes accept name/type/active with no airport association. Kiosk responses use `fromLocationId`/`toLocationId` for destinations and trips, and `locationId`/`pointType` for stops. Old airport-specific payloads are rejected. Generated `city_id` and `direction` remain for existing city filters and display compatibility.
+
+The SQL is re-runnable, validates canonical endpoints first, and refuses incomplete legacy migrations or unexpected external references. Historical migration scripts and their legacy fixtures intentionally retain the old column names to support upgrades. No application database is migrated automatically by applying source changes.
+
+## User account type cleanup
+
+Apply [20261115-remove-user-account-type.sql](database/migrations/20261115-remove-user-account-type.sql) after the staff split, with the matching backend installed, all writers stopped and a backup verified. It removes only `shuttle_users.account_type`. User roles determine the normalized API/profile `accountType`: `customer` → `individual`, `hotel` → `hotel`, `corporate` → `corporate`. Login, sessions, registration, kiosk registration and promotion eligibility retain this public contract. `shuttle_bookings.account_type` remains a historical pricing snapshot.
+
+The migration rejects mismatched legacy role/type combinations instead of rewriting business classifications. Review conflicts before re-running; do not use `--force`. Contact/company data, passwords, verification flags, IDs and timestamps are preserved. The SQL is safe to re-run and is not applied to your application database automatically.

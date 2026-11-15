@@ -3,20 +3,19 @@ import { DataSource } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { AdminBookingsQuery } from './admin.dto';
 
-const airportId = 't.airport_id';
 const cityId = 't.city_id';
 const direction = 't.direction';
 const tripDate = 't.trip_date';
 const departure = 't.departure_time';
 const joins = `FROM shuttle_bookings b
   JOIN shuttle_trips t ON t.id=b.trip_id
-  LEFT JOIN shuttle_locations a ON a.type='airport' AND a.id=${airportId}
-  LEFT JOIN shuttle_locations city ON city.type='city' AND city.id=${cityId}`;
+  LEFT JOIN shuttle_locations a ON a.type=t.from_type AND a.id=t.from_location_id
+  LEFT JOIN shuttle_locations city ON city.type=t.to_type AND city.id=t.to_location_id`;
 const fields = `CAST(b.id AS CHAR) AS id,b.booking_number AS bookingNumber,
   b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,
   'shuttle' AS serviceMode,b.status,b.payment_status AS paymentStatus,
   b.passenger_total AS passengerTotal,CAST(b.trip_id AS CHAR) AS tripId,
-  CAST(${airportId} AS CHAR) AS airportId,CAST(${cityId} AS CHAR) AS cityId,${direction} AS direction,
+  CAST(t.from_location_id AS CHAR) AS from_location_id,CAST(t.to_location_id AS CHAR) AS to_location_id,t.from_type,t.to_type,CAST(${cityId} AS CHAR) AS cityId,${direction} AS direction,
   DATE_FORMAT(${tripDate},'%Y-%m-%d') AS tripDate,
   TIME_FORMAT(${departure},'%H:%i:%s') AS departureTime,
   b.hyper_core_revision AS revision`;

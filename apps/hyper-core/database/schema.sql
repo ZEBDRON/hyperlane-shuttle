@@ -86,15 +86,11 @@ CREATE TABLE `shuttle_locations` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `type` enum('airport','city') NOT NULL,
   `name` varchar(255) NOT NULL,
-  `airport_id` int(11) DEFAULT NULL,
   `active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_shuttle_location_type` (`id`,`type`),
-  KEY `idx_shuttle_locations_type_active` (`type`,`active`),
-  KEY `fk_shuttle_location_airport` (`airport_id`),
-  CONSTRAINT `chk_shuttle_location_airport_owner` CHECK (`type`='city' OR `airport_id` IS NULL),
-  CONSTRAINT `fk_shuttle_location_airport` FOREIGN KEY (`airport_id`) REFERENCES `shuttle_locations` (`id`)
+  KEY `idx_shuttle_locations_type_active` (`type`,`active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_promo_codes` (
@@ -127,7 +123,6 @@ CREATE TABLE `shuttle_users` (
   `id` int(11) NOT NULL,
   `account_kind` varchar(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'user',
   `role` enum('customer','hotel','corporate') NOT NULL DEFAULT 'customer',
-  `account_type` enum('individual','hotel','corporate','admin') NOT NULL DEFAULT 'individual',
   `company_name` varchar(255) DEFAULT NULL,
   `full_name` varchar(255) NOT NULL,
   `email` varchar(255) NOT NULL,
@@ -232,7 +227,6 @@ CREATE TABLE `shuttle_pickup_points` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `point_type` enum('airport','city') NOT NULL,
   `location_id` int(11) DEFAULT NULL,
-  `airport_id` int(11) GENERATED ALWAYS AS (CASE WHEN point_type='airport' THEN location_id END) STORED,
   `city_id` int(11) GENERATED ALWAYS AS (CASE WHEN point_type='city' THEN location_id END) STORED,
   `name` varchar(255) NOT NULL,
   `address` text DEFAULT NULL,
@@ -254,7 +248,6 @@ CREATE TABLE `shuttle_trips` (
   `from_location_id` int(11) NOT NULL,
   `to_type` enum('airport','city') NOT NULL,
   `to_location_id` int(11) NOT NULL,
-  `airport_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `from_location_id` when `from_type` = 'city' and `to_type` = 'airport' then `to_location_id` end) STORED,
   `city_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `to_location_id` when `from_type` = 'city' and `to_type` = 'airport' then `from_location_id` end) STORED,
   `direction` varchar(15) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then 'airport_to_city' when `from_type` = 'city' and `to_type` = 'airport' then 'city_to_airport' end) STORED,
   `trip_date` date NOT NULL,
@@ -273,7 +266,7 @@ CREATE TABLE `shuttle_trips` (
   KEY `fk_shuttle_trips_to` (`to_location_id`,`to_type`),
   KEY `fk_shuttle_trips_driver` (`driver_id`),
   KEY `fk_shuttle_trips_vehicle` (`vehicle_id`),
-  KEY `idx_shuttle_trips_locations_date` (`airport_id`,`city_id`,`direction`,`trip_date`),
+  KEY `idx_shuttle_trips_locations_date` (`from_location_id`,`to_location_id`,`trip_date`),
   KEY `idx_shuttle_trips_reminder_departure` (`trip_date`,`departure_time`),
   CONSTRAINT `chk_shuttle_trip_capacity` CHECK (`seat_capacity` > 0),
   CONSTRAINT `fk_shuttle_trips_driver` FOREIGN KEY (`driver_id`) REFERENCES `shuttle_drivers` (`id`) ON DELETE SET NULL,

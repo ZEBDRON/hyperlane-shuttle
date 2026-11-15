@@ -12,14 +12,14 @@ export enum CatalogResource {
 }
 
 const tables: Record<CatalogResource, { name: string; columns: string }> = {
-  locations: { name: 'shuttle_locations', columns: 'id,type,name,airport_id,active' },
-  airports: { name: 'shuttle_locations', columns: 'id,type,name,airport_id,active' },
-  cities: { name: 'shuttle_locations', columns: 'id,type,name,airport_id,active' },
-  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,point_type,airport_id,city_id,name,address,is_default,active' },
+  locations: { name: 'shuttle_locations', columns: 'id,type,name,active' },
+  airports: { name: 'shuttle_locations', columns: 'id,type,name,active' },
+  cities: { name: 'shuttle_locations', columns: 'id,type,name,active' },
+  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,point_type,city_id,name,address,is_default,active' },
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
-    columns: 'id,airport_id,city_id,direction,from_type,from_location_id,to_type,to_location_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,booking_cutoff_minutes,status,active',
+    columns: 'id,city_id,direction,from_type,from_location_id,to_type,to_location_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,booking_cutoff_minutes,status,active',
   },
 };
 
@@ -45,9 +45,10 @@ export class CatalogRepository {
     if (resource === CatalogResource.Stops) where.push('user_address_id IS NULL');
     if (publicRead) where.push('active=1');
     if (resource === CatalogResource.Trips) {
-      if (query.airport_id) { where.push('airport_id=?'); params.push(query.airport_id); }
       if (query.city_id) { where.push('city_id=?'); params.push(query.city_id); }
-      if (query.direction) { where.push('direction=?'); params.push(query.direction); }
+      for (const key of ['from_type', 'from_location_id', 'to_type', 'to_location_id'] as const) {
+        if (query[key]) { where.push(key + '=?'); params.push(query[key]); }
+      }
       if (query.trip_date) { where.push('trip_date=?'); params.push(query.trip_date); }
       if (publicRead) {
         where.push("status IN ('scheduled','open') AND departure_time IS NOT NULL");
@@ -55,15 +56,15 @@ export class CatalogRepository {
         where.push('(trip_date > ? OR (trip_date = ? AND departure_time >= ?))');
         const today = `${clock.year}-${clock.month}-${clock.day}`;
         params.push(today, today, `${clock.hour}:${clock.minute}:${clock.second}`);
-        where.push("EXISTS (SELECT 1 FROM shuttle_locations a WHERE a.type='airport' AND a.id=shuttle_trips.airport_id AND a.active=1)");
-        where.push("EXISTS (SELECT 1 FROM shuttle_locations c WHERE c.type='city' AND c.id=shuttle_trips.city_id AND c.active=1)");
+        where.push("EXISTS (SELECT 1 FROM shuttle_locations a WHERE a.type=shuttle_trips.from_type AND a.id=shuttle_trips.from_location_id AND a.active=1)");
+        where.push("EXISTS (SELECT 1 FROM shuttle_locations c WHERE c.type=shuttle_trips.to_type AND c.id=shuttle_trips.to_location_id AND c.active=1)");
       }
     }
     const filter = where.join(' AND ');
     const order = resource === CatalogResource.Trips ? 'trip_date,departure_time,id' : 'id';
     // Keep staff assignments out of the public schedule.
     const selection = publicRead && resource === CatalogResource.Trips
-      ? 'id,airport_id,city_id,direction,from_type,from_location_id,to_type,to_location_id,trip_date,departure_time,fare,status,active'
+      ? 'id,city_id,direction,from_type,from_location_id,to_type,to_location_id,trip_date,departure_time,fare,status,active'
       : columns;
     return this.db.transaction('REPEATABLE READ', async tx => {
       const [count] = await tx.query(`SELECT COUNT(*) AS total FROM ${name} WHERE ${filter}`, params);

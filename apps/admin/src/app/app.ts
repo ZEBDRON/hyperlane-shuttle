@@ -94,11 +94,10 @@ export class App implements OnInit, OnDestroy {
         return (value || '—').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     }
     tripName(item: Trip | Booking) {
-        const airportId = 'airport_id' in item ? item.airport_id : item.airportId;
-        const cityId = 'city_id' in item ? item.city_id : item.cityId;
-        const airport = this.airports().find(value => value.id === airportId)?.name || 'Airport';
-        const city = this.cities().find(value => value.id === cityId)?.name || 'City';
-        return item.direction === 'city_to_airport' ? city + ' → ' + airport : airport + ' → ' + city;
+        const locations = [...this.airports(), ...this.cities()];
+        const from = locations.find(value => value.id === item.from_location_id)?.name || this.label(item.from_type);
+        const to = locations.find(value => value.id === item.to_location_id)?.name || this.label(item.to_type);
+        return from + ' → ' + to;
     }
     driverName(id: string | null) { if (id === '0')
         return 'Unassigned'; return this.drivers().find(driver => driver.id === id)?.fullName || (id ? `Driver #${id}` : 'Unassigned'); }
@@ -452,7 +451,7 @@ export class App implements OnInit, OnDestroy {
         return source.filter(item => `${item.name} ${item.address || ''}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(item.active) === this.status));
     }
     locationOwner(item: Location) {
-        return item.point_type === 'city' ? this.cities().find(city => city.id === item.city_id)?.name || 'City #' + item.city_id : this.airports().find(airport => airport.id === item.airport_id)?.name || (item.airport_id ? 'Airport #' + item.airport_id : '—');
+        return [...this.airports(), ...this.cities()].find(location => location.id === item.location_id)?.name || '—';
     }
     selectLocations(resource: 'airports' | 'cities' | 'stops') { this.locationResource = resource; this.search = ''; this.status = ''; }
     openEditor(item: CatalogItem | null = null) { if (!this.canWrite || !this.catalogResource)
@@ -502,13 +501,13 @@ export class App implements OnInit, OnDestroy {
             { id: '2', unit_number: 'HL-002', plate_number: 'BC 7261', make_model: 'Ford Transit', passenger_capacity: 12, active: true, colour: 'White' },
             { id: '3', unit_number: 'HL-003', plate_number: 'BC 3918', make_model: 'Mercedes-Benz Sprinter', passenger_capacity: 14, active: false, colour: 'Silver' },
         ]);
-        this.trips.set(['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00'].map((time, i) => ({ id: String(i + 1), airport_id: '1', city_id: i % 3 === 2 ? '3' : '2', direction: i % 3 === 1 ? 'city_to_airport' : 'airport_to_city', trip_date: this.today, departure_time: time, seat_capacity: 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'scheduled', active: true, fare_cents: 7500, booking_cutoff_minutes: 60 })));
+        this.trips.set(['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00'].map((time, i) => ({ id: String(i + 1), from_type: i % 3 === 1 ? 'city' : 'airport', from_location_id: i % 3 === 1 ? (i % 3 === 2 ? '3' : '2') : '1', to_type: i % 3 === 1 ? 'airport' : 'city', to_location_id: i % 3 === 1 ? '1' : (i % 3 === 2 ? '3' : '2'), city_id: i % 3 === 2 ? '3' : '2', direction: i % 3 === 1 ? 'city_to_airport' : 'airport_to_city', trip_date: this.today, departure_time: time, seat_capacity: 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'scheduled', active: true, fare_cents: 7500, booking_cutoff_minutes: 60 })));
         const names = ['Olivia Bennett', 'James Wilson', 'Sophia Chen', 'Liam Anderson', 'Emma Thompson', 'Noah Patel', 'Amelia Garcia', 'Ethan Brooks'];
-        this.bookings.set(Array.from({ length: 36 }, (_, i) => ({ id: String(i + 1), bookingNumber: `HL-${String(2048 + i)}`, bookerName: names[i % 8], bookerEmail: names[i % 8].toLowerCase().replace(' ', '.') + '@example.com', bookerPhone: '+1 604 555 0100', passengerTotal: i % 4 + 1, airportId: '1', cityId: i % 3 === 2 ? '3' : '2', direction: i % 3 === 1 ? 'city_to_airport' : 'airport_to_city', tripId: String(i % 8 + 1), tripDate: this.today, departureTime: this.trips()[i % 8].departure_time, serviceMode: 'shuttle', status: i < 7 ? 'pending_confirmation' : i < 25 ? 'confirmed' : i < 33 ? 'completed' : 'cancelled', paymentStatus: 'paid', revision: 0, pickupName: 'Vancouver International Airport', dropoffName: 'Whistler Village' })));
+        this.bookings.set(Array.from({ length: 36 }, (_, i) => ({ id: String(i + 1), bookingNumber: `HL-${String(2048 + i)}`, bookerName: names[i % 8], bookerEmail: names[i % 8].toLowerCase().replace(' ', '.') + '@example.com', bookerPhone: '+1 604 555 0100', passengerTotal: i % 4 + 1, from_type: this.trips()[i % 8].from_type, from_location_id: this.trips()[i % 8].from_location_id, to_type: this.trips()[i % 8].to_type, to_location_id: this.trips()[i % 8].to_location_id, cityId: i % 3 === 2 ? '3' : '2', direction: i % 3 === 1 ? 'city_to_airport' : 'airport_to_city', tripId: String(i % 8 + 1), tripDate: this.today, departureTime: this.trips()[i % 8].departure_time, serviceMode: 'shuttle', status: i < 7 ? 'pending_confirmation' : i < 25 ? 'confirmed' : i < 33 ? 'completed' : 'cancelled', paymentStatus: 'paid', revision: 0, pickupName: 'Vancouver International Airport', dropoffName: 'Whistler Village' })));
         this.drivers.set(this.trips().filter(trip => trip.driver_id).map(trip => ({ id: String(trip.driver_id), fullName: 'Sample driver ' + trip.driver_id, phone: '+1 604 555 0100', active: true })));
         this.airports.set([{ id: '1', name: 'Vancouver International Airport', active: true }]);
-        this.cities.set([{ id: '2', name: 'Whistler', airport_id: '1', active: true }, { id: '3', name: 'Squamish', airport_id: '1', active: true }]);
-        this.stops.set([{ id: '1', name: 'YVR arrivals', point_type: 'airport', airport_id: '1', active: true }]);
+        this.cities.set([{ id: '2', name: 'Whistler', active: true }, { id: '3', name: 'Squamish', active: true }]);
+        this.stops.set([{ id: '1', name: 'YVR arrivals', point_type: 'airport', location_id: '1', active: true }]);
         this.navigate('Dashboard');
     }
     @HostListener('document:keydown.escape')

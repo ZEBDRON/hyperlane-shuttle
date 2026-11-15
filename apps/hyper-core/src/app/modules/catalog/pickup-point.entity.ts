@@ -4,7 +4,6 @@ export const pickupPointEntity = tableSchema('shuttle_pickup_points', {
   id: { type: 'int', primary: true, generated: 'increment' },
   point_type: { type: 'enum', enum: ['airport','city'] },
   location_id: { type: 'int', nullable: true },
-  airport_id: { type: 'int', nullable: true, asExpression: "CASE WHEN point_type='airport' THEN location_id END", generatedType: 'STORED', insert: false, update: false },
   city_id: { type: 'int', nullable: true, asExpression: "CASE WHEN point_type='city' THEN location_id END", generatedType: 'STORED', insert: false, update: false },
   name: { type: 'varchar', length: 255 },
   address: { type: 'text', nullable: true },

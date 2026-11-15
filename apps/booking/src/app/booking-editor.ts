@@ -50,17 +50,16 @@ export class BookingEditor implements OnInit {
         this.api.list<Stop>('/catalog/stops'),
       ]);
       if (this.destroy.destroyed) return;
-      if (booking.serviceMode !== 'shuttle' || !booking.airportId || !booking.cityId || !booking.direction || !booking.tripId ||
+      if (booking.serviceMode !== 'shuttle' || !booking.from_location_id || !booking.to_location_id || !booking.from_type || !booking.to_type || !booking.tripId ||
           !['pending_payment', 'pending_confirmation', 'confirmed'].includes(booking.status)) {
         this.toast.warning('This booking cannot be modified online. Please contact dispatch.');
         this.closed.emit();
         return;
       }
-      this.locations = { airport_id: booking.airportId, city_id: booking.cityId, direction: booking.direction };
+      this.locations = { from_type: booking.from_type, from_location_id: booking.from_location_id, to_type: booking.to_type, to_location_id: booking.to_location_id };
       this.revision = Number(booking.revision);
-      const outbound = booking.direction === 'airport_to_city';
-      this.pickupOptions.set(this.stopsFor(stops, outbound ? 'airport' : 'city', outbound ? booking.airportId : booking.cityId));
-      this.dropoffOptions.set(this.stopsFor(stops, outbound ? 'city' : 'airport', outbound ? booking.cityId : booking.airportId));
+      this.pickupOptions.set(this.stopsFor(stops, booking.from_type, booking.from_location_id));
+      this.dropoffOptions.set(this.stopsFor(stops, booking.to_type, booking.to_location_id));
       this.customPickup.set(booking.pickupAddressId ? booking.pickupName || 'Custom pickup address' : '');
       this.customDropoff.set(booking.dropoffAddressId ? booking.dropoffName || 'Custom drop-off address' : '');
       this.form.controls.pickupPointId.setValidators(booking.pickupAddressId ? [] : [Validators.required]);
@@ -145,6 +144,6 @@ export class BookingEditor implements OnInit {
 
   private stopsFor(stops: Stop[], type: 'airport' | 'city', id: string | number) {
     return stops.filter(stop => stop.point_type === type &&
-      String(type === 'airport' ? stop.airport_id : stop.city_id) === String(id));
+      String(stop.location_id) === String(id));
   }
 }

@@ -85,8 +85,8 @@ export class BookingsService {
         await tx.query("INSERT INTO shuttle_account_identities (email,account_kind) VALUES (?,'user') ON DUPLICATE KEY UPDATE id=id", [email]);
         const [identity] = await tx.query('SELECT id,account_kind FROM shuttle_account_identities WHERE email=? FOR UPDATE', [email]);
         if (!identity || identity.account_kind !== 'user') throw new ConflictException('This email belongs to a staff account');
-        await tx.query(`INSERT INTO shuttle_users (id,role,account_type,full_name,email,phone,password_hash)
-          VALUES (?,'customer','individual',?,?,?,'!kiosk-unset') ON DUPLICATE KEY UPDATE id=id`, [identity.id, input.booker.name, email, input.booker.phone]);
+        await tx.query(`INSERT INTO shuttle_users (id,role,full_name,email,phone,password_hash)
+          VALUES (?,'customer',?,?,?,'!kiosk-unset') ON DUPLICATE KEY UPDATE id=id`, [identity.id, input.booker.name, email, input.booker.phone]);
         const [owner] = await tx.query('SELECT id FROM shuttle_users WHERE email=?', [email]);
         const result = await this.reserve(tx, String(owner.id), null, input, 'kiosk');
         await tx.query('UPDATE hyper_core_kiosk_checkout SET booking_id=? WHERE session_hash=?', [result.id, sessionHash]);

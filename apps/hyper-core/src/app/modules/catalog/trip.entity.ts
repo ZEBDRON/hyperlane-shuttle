@@ -7,7 +7,6 @@ export const tripEntity = tableSchema('shuttle_trips', {
   from_location_id: { type: 'int' },
   to_type: { type: 'enum', enum: ['airport', 'city'] },
   to_location_id: { type: 'int' },
-  airport_id: { type: 'int', asExpression: tripLocationProjection.airport_id, generatedType: 'STORED', nullable: true, insert: false, update: false },
   city_id: { type: 'int', asExpression: tripLocationProjection.city_id, generatedType: 'STORED', nullable: true, insert: false, update: false },
   direction: { type: 'varchar', length: 15, asExpression: tripLocationProjection.direction, generatedType: 'STORED', nullable: true, insert: false, update: false },
   trip_date: { type: 'date' },
@@ -27,7 +26,7 @@ export const tripEntity = tableSchema('shuttle_trips', {
     { name: 'fk_shuttle_trips_to', columns: ['to_location_id', 'to_type'] },
     { name: 'fk_shuttle_trips_driver', columns: ['driver_id'] },
     { name: 'fk_shuttle_trips_vehicle', columns: ['vehicle_id'] },
-    { name: 'idx_shuttle_trips_locations_date', columns: ['airport_id', 'city_id', 'direction', 'trip_date'] },
+    { name: 'idx_shuttle_trips_locations_date', columns: ['from_location_id', 'to_location_id', 'trip_date'] },
   ],
   foreignKeys: [
     { name: 'fk_shuttle_trips_from', target: 'shuttle_locations', columnNames: ['from_location_id', 'from_type'], referencedColumnNames: ['id', 'type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },

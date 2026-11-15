@@ -15,7 +15,10 @@ export interface Booking {
     passengerTotal: number;
     tripDate: string | null;
     departureTime: string | null;
-    airportId: string | null;
+    from_type: 'airport' | 'city';
+    from_location_id: string;
+    to_type: 'airport' | 'city';
+    to_location_id: string;
     cityId: string | null;
     direction: string | null;
     tripId: string | null;
@@ -34,7 +37,10 @@ export interface Booking {
 }
 export interface Trip {
     id: string;
-    airport_id: string;
+    from_type: 'airport' | 'city';
+    from_location_id: string;
+    to_type: 'airport' | 'city';
+    to_location_id: string;
     city_id: string;
     direction: string;
     trip_date: string;
@@ -63,7 +69,7 @@ export interface Location {
     id: string;
     name: string;
     active: boolean;
-    airport_id?: string | null;
+    location_id?: string | null;
     city_id?: string | null;
     point_type?: string;
     address?: string;

@@ -68,8 +68,8 @@ export class AuthService {
           ON DUPLICATE KEY UPDATE expires_at=VALUES(expires_at)`, [key]);
         if ((await this.findByContact(tx, 'phone', phone)).length) throw new ConflictException('Account already exists');
         const identity = await tx.query("INSERT INTO shuttle_account_identities (email,account_kind) VALUES (?,'user')", [email]);
-        await tx.query(`INSERT INTO shuttle_users (id,role,account_type,full_name,email,phone,password_hash)
-          VALUES (?,'customer','individual',?,?,?,?)`, [identity.insertId, input.fullName, email, phone, password]);
+        await tx.query(`INSERT INTO shuttle_users (id,role,full_name,email,phone,password_hash)
+          VALUES (?,'customer',?,?,?,?)`, [identity.insertId, input.fullName, email, phone, password]);
       });
     } catch (error) {
       if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Account already exists');
