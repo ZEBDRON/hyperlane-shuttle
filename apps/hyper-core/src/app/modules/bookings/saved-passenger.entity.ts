@@ -13,7 +13,7 @@ export const savedPassengerEntity = tableSchema('shuttle_saved_passengers', {
   ],
   foreignKeys: [
     {
-      name: 'fk_shuttle_saved_passengers_user', target: 'shuttle_users',
+      name: 'fk_shuttle_saved_passengers_user', target: 'shuttle_account_identities',
       columnNames: ['user_id'], referencedColumnNames: ['id'],
       onDelete: 'CASCADE', onUpdate: 'RESTRICT',
     },

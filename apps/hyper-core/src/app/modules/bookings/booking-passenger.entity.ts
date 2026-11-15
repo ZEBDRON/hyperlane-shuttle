@@ -22,7 +22,7 @@ export const bookingPassengerEntity = tableSchema('shuttle_booking_passengers', 
       onDelete: 'CASCADE', onUpdate: 'RESTRICT',
     },
     {
-      name: 'fk_shuttle_passengers_driver', target: 'shuttle_users',
+      name: 'fk_shuttle_passengers_driver', target: 'shuttle_account_identities',
       columnNames: ['checked_by_driver_id'], referencedColumnNames: ['id'],
       onDelete: 'SET NULL', onUpdate: 'RESTRICT',
     },

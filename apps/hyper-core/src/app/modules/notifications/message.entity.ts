@@ -29,7 +29,7 @@ export const messageEntity = tableSchema('shuttle_messages', {
       onDelete: 'SET NULL', onUpdate: 'RESTRICT',
     },
     {
-      name: 'fk_shuttle_messages_user', target: 'shuttle_users',
+      name: 'fk_shuttle_messages_user', target: 'shuttle_account_identities',
       columnNames: ['sent_by_user_id'], referencedColumnNames: ['id'],
       onDelete: 'SET NULL', onUpdate: 'RESTRICT',
     },

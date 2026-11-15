@@ -107,7 +107,7 @@ export class CatalogService {
           if (Number(seats.reserved) > capacity) throw new ConflictException('Seat capacity is below reserved seats');
         }
         if (driver_id) {
-          const [driver] = await tx.query("SELECT id FROM shuttle_users WHERE id=? AND role='driver' FOR UPDATE", [driver_id]);
+          const [driver] = await tx.query("SELECT id FROM shuttle_drivers WHERE id=? FOR UPDATE", [driver_id]);
           if (!driver) throw new BadRequestException('Unknown driver');
         }
         const fare = `${Math.floor(fare_cents / 100)}.${String(fare_cents % 100).padStart(2, '0')}`;

@@ -113,9 +113,20 @@ CREATE TABLE `shuttle_promo_codes` (
   UNIQUE KEY `code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
-CREATE TABLE `shuttle_users` (
+CREATE TABLE `shuttle_account_identities` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `role` enum('super_admin','airport_admin','dispatcher','driver','read_only','customer','hotel','corporate') NOT NULL DEFAULT 'customer',
+  `email` varchar(255) NOT NULL,
+  `account_kind` varchar(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `email` (`email`),
+  UNIQUE KEY `identity_binding` (`id`,`email`,`account_kind`),
+  CONSTRAINT `chk_identity_kind` CHECK (`account_kind` IN ('user','driver','admin'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+CREATE TABLE `shuttle_users` (
+  `id` int(11) NOT NULL,
+  `account_kind` varchar(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'user',
+  `role` enum('customer','hotel','corporate') NOT NULL DEFAULT 'customer',
   `account_type` enum('individual','hotel','corporate','admin') NOT NULL DEFAULT 'individual',
   `company_name` varchar(255) DEFAULT NULL,
   `full_name` varchar(255) NOT NULL,
@@ -124,16 +135,50 @@ CREATE TABLE `shuttle_users` (
   `alt_phone` varchar(50) DEFAULT NULL,
   `address` text DEFAULT NULL,
   `password_hash` varchar(255) NOT NULL,
-  `otp_code` varchar(12) DEFAULT NULL,
-  `otp_channel` enum('phone','email') DEFAULT NULL,
-  `otp_expires_at` datetime DEFAULT NULL,
   `phone_verified` tinyint(1) NOT NULL DEFAULT 0,
   `email_verified` tinyint(1) NOT NULL DEFAULT 0,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `email` (`email`)
+  UNIQUE KEY `email` (`email`),
+  CONSTRAINT `fk_shuttle_users_identity` FOREIGN KEY (`id`,`email`,`account_kind`) REFERENCES `shuttle_account_identities` (`id`,`email`,`account_kind`),
+  CONSTRAINT `chk_shuttle_users_kind` CHECK (`account_kind`='user')
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+CREATE TABLE `shuttle_drivers` (
+  `id` int(11) NOT NULL,
+  `account_kind` varchar(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'driver',
+  `full_name` varchar(255) NOT NULL,
+  `email` varchar(255) NOT NULL,
+  `phone` varchar(50) DEFAULT NULL,
+  `alt_phone` varchar(50) DEFAULT NULL,
+  `password_hash` varchar(255) NOT NULL,
+  `phone_verified` tinyint(1) NOT NULL DEFAULT 0,
+  `email_verified` tinyint(1) NOT NULL DEFAULT 0,
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `email` (`email`),
+  CONSTRAINT `fk_shuttle_drivers_identity` FOREIGN KEY (`id`,`email`,`account_kind`) REFERENCES `shuttle_account_identities` (`id`,`email`,`account_kind`),
+  CONSTRAINT `chk_shuttle_drivers_kind` CHECK (`account_kind`='driver')
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+CREATE TABLE `shuttle_admins` (
+  `id` int(11) NOT NULL,
+  `account_kind` varchar(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'admin',
+  `role` enum('super_admin','airport_admin','dispatcher','read_only') NOT NULL DEFAULT 'read_only',
+  `full_name` varchar(255) NOT NULL,
+  `email` varchar(255) NOT NULL,
+  `password_hash` varchar(255) NOT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `email` (`email`),
+  CONSTRAINT `fk_shuttle_admins_identity` FOREIGN KEY (`id`,`email`,`account_kind`) REFERENCES `shuttle_account_identities` (`id`,`email`,`account_kind`),
+  CONSTRAINT `chk_shuttle_admins_kind` CHECK (`account_kind`='admin')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_vehicles` (
@@ -158,7 +203,7 @@ CREATE TABLE `shuttle_saved_passengers` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `fk_shuttle_saved_passengers_user` (`user_id`),
-  CONSTRAINT `fk_shuttle_saved_passengers_user` FOREIGN KEY (`user_id`) REFERENCES `shuttle_users` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_shuttle_saved_passengers_user` FOREIGN KEY (`user_id`) REFERENCES `shuttle_account_identities` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_user_addresses` (
@@ -180,7 +225,7 @@ CREATE TABLE `shuttle_user_addresses` (
   KEY `idx_city` (`city`),
   KEY `idx_postal` (`postal_code`),
   KEY `fk_shuttle_address_user` (`user_id`),
-  CONSTRAINT `fk_shuttle_address_user` FOREIGN KEY (`user_id`) REFERENCES `shuttle_users` (`id`)
+  CONSTRAINT `fk_shuttle_address_user` FOREIGN KEY (`user_id`) REFERENCES `shuttle_account_identities` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_pickup_points` (
@@ -231,7 +276,7 @@ CREATE TABLE `shuttle_trips` (
   KEY `idx_shuttle_trips_locations_date` (`airport_id`,`city_id`,`direction`,`trip_date`),
   KEY `idx_shuttle_trips_reminder_departure` (`trip_date`,`departure_time`),
   CONSTRAINT `chk_shuttle_trip_capacity` CHECK (`seat_capacity` > 0),
-  CONSTRAINT `fk_shuttle_trips_driver` FOREIGN KEY (`driver_id`) REFERENCES `shuttle_users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_shuttle_trips_driver` FOREIGN KEY (`driver_id`) REFERENCES `shuttle_drivers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_shuttle_trips_from` FOREIGN KEY (`from_location_id`,`from_type`) REFERENCES `shuttle_locations` (`id`,`type`),
   CONSTRAINT `fk_shuttle_trips_to` FOREIGN KEY (`to_location_id`,`to_type`) REFERENCES `shuttle_locations` (`id`,`type`),
   CONSTRAINT `fk_shuttle_trips_vehicle` FOREIGN KEY (`vehicle_id`) REFERENCES `shuttle_vehicles` (`id`) ON DELETE SET NULL
@@ -285,7 +330,7 @@ CREATE TABLE `shuttle_bookings` (
   KEY `fk_shuttle_booking_dropoff_address` (`dropoff_address_id`),
   CONSTRAINT `fk_shuttle_booking_dropoff_address` FOREIGN KEY (`dropoff_address_id`) REFERENCES `shuttle_user_addresses` (`id`),
   CONSTRAINT `fk_shuttle_booking_history_trip` FOREIGN KEY (`trip_id`) REFERENCES `shuttle_trips` (`id`),
-  CONSTRAINT `fk_shuttle_booking_history_user` FOREIGN KEY (`user_id`) REFERENCES `shuttle_users` (`id`),
+  CONSTRAINT `fk_shuttle_booking_history_user` FOREIGN KEY (`user_id`) REFERENCES `shuttle_account_identities` (`id`),
   CONSTRAINT `fk_shuttle_booking_pickup_address` FOREIGN KEY (`pickup_address_id`) REFERENCES `shuttle_user_addresses` (`id`),
   CONSTRAINT `fk_shuttle_bookings_dropoff` FOREIGN KEY (`dropoff_point_id`) REFERENCES `shuttle_pickup_points` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_shuttle_bookings_pickup` FOREIGN KEY (`pickup_point_id`) REFERENCES `shuttle_pickup_points` (`id`) ON DELETE SET NULL,
@@ -316,7 +361,7 @@ CREATE TABLE `shuttle_booking_passengers` (
   KEY `fk_shuttle_passengers_booking` (`booking_id`),
   KEY `fk_shuttle_passengers_driver` (`checked_by_driver_id`),
   CONSTRAINT `fk_shuttle_passengers_booking` FOREIGN KEY (`booking_id`) REFERENCES `shuttle_bookings` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_shuttle_passengers_driver` FOREIGN KEY (`checked_by_driver_id`) REFERENCES `shuttle_users` (`id`) ON DELETE SET NULL
+  CONSTRAINT `fk_shuttle_passengers_driver` FOREIGN KEY (`checked_by_driver_id`) REFERENCES `shuttle_account_identities` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_messages` (
@@ -336,7 +381,7 @@ CREATE TABLE `shuttle_messages` (
   KEY `fk_shuttle_messages_user` (`sent_by_user_id`),
   CONSTRAINT `fk_shuttle_messages_booking` FOREIGN KEY (`booking_id`) REFERENCES `shuttle_bookings` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_shuttle_messages_trip` FOREIGN KEY (`trip_id`) REFERENCES `shuttle_trips` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_shuttle_messages_user` FOREIGN KEY (`sent_by_user_id`) REFERENCES `shuttle_users` (`id`) ON DELETE SET NULL
+  CONSTRAINT `fk_shuttle_messages_user` FOREIGN KEY (`sent_by_user_id`) REFERENCES `shuttle_account_identities` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_payments` (

@@ -326,7 +326,7 @@ test('unified locations preserve type, validate associated airports and create a
 });
 test('airport and city catalog aliases filter the same table by type for reads and locks', async () => {
   const seen = [];
-  const tx = { query: async (sql, args) => { seen.push(sql); return sql.includes('COUNT(*)') ? [{ total: 0 }] : []; } };
+  const tx = { query: async sql => { seen.push(sql); return sql.includes('COUNT(*)') ? [{ total: 0 }] : []; } };
   const repository = new CatalogRepository({ transaction: async (_, fn) => fn(tx) });
   for (const resource of [CatalogResource.Airports, CatalogResource.Cities]) {
     const type = resource === 'airports' ? 'airport' : 'city';
@@ -374,7 +374,7 @@ test('booking reservation writes the simplified columns and keeps insert values 
     return { insertId: 42 };
   } };
   const quote = { passengerTotal: 1, totalCents: 1050, subtotalCents: 1000, discountCents: 0, customFeeCents: 0, promoCode: null };
-  const pricing = { lockTrips: async () => {}, quote: async () => quote, snapshot: async () => null };
+  const pricing = { lockTrips: async () => undefined, quote: async () => quote, snapshot: async () => null };
   const service = new BookingsService({}, { get: () => false }, pricing);
   await service.reserve(tx, '1', '1', { serviceMode: 'shuttle', tripId: '7', pickup: { pointId: '2' }, dropoff: { pointId: '3' }, adults: 1, children: 0, infants: 0, travellers: [{ fullName: 'Test' }], booker: { name: 'Test', email: 'test@example.invalid', phone: '+15555550100' }, childSafetyAgreed: false, paymentMethod: 'manual' }, 'public');
   const insert = queries.find(query => query.sql.includes('INSERT INTO shuttle_bookings'));
@@ -384,4 +384,165 @@ test('booking reservation writes the simplified columns and keeps insert values 
   assert.equal(insert.args[columns.indexOf('trip_id')], '7');
   assert.equal(insert.args[columns.indexOf('booker_email')], 'test@example.invalid');
   for (const field of ['service_mode', 'alt_phone', 'address']) assert(!columns.includes(field));
+});
+
+test('existing global session IDs resolve to each concrete account table', async () => {
+  for (const [kind, role, table] of [['user','customer','shuttle_users'], ['driver','driver','shuttle_drivers'], ['admin','super_admin','shuttle_admins']]) {
+    const user = { ...account, role };
+    const queries = [];
+    const manager = { query: async sql => { queries.push(sql); return sql.includes('SELECT account_kind') ? [{ account_kind: kind }] : [user]; } };
+    const service = new AuthService({ manager }, config, {});
+    const req = { session: { userId: String(user.id), authVersion: service.version(user) } };
+    const result = await service.principal(req);
+    assert.equal(result.role, role); assert.equal(result.id, String(user.id));
+    assert(queries.some(sql => sql.includes('FROM ' + table + ' u')));
+    assert.equal(result.password_hash, undefined);
+  }
+});
+
+test('profile updates and account activation use the concrete staff table and lock the global identity', async () => {
+  for (const [kind, role, table] of [['driver','driver','shuttle_drivers'], ['admin','super_admin','shuttle_admins']]) {
+    const queries = [];
+    const user = { ...account, role };
+    const query = async (sql, args) => {
+      queries.push({ sql, args });
+      if (sql.includes('SELECT account_kind')) return [{ account_kind: kind }];
+      if (sql.startsWith('SELECT')) return [user];
+      return { affectedRows: 1 };
+    };
+    const db = { query, manager: { query }, transaction: async work => work({ query }) };
+    const service = new AuthService(db, config, {});
+    await service.updateProfile('12', { fullName: 'Updated Name' });
+    await service.setActive('1', '12', false);
+    assert(queries.some(call => call.sql.includes('UPDATE ' + table + ' SET full_name=')));
+    assert(queries.some(call => call.sql.includes('UPDATE ' + table + ' SET is_active=')));
+    assert(queries.some(call => call.sql.includes('SELECT account_kind') && call.sql.includes('FOR UPDATE')));
+    assert(queries.some(call => call.sql.includes('INSERT INTO hyper_core_auth_accounts')));
+  }
+});
+
+test('new customer registration allocates a global ID before inserting the customer profile', async () => {
+  const queries = [];
+  const db = { transaction: async work => work(db), query: async (sql, args) => {
+    queries.push({ sql, args });
+    if (sql.includes('SELECT attempts')) return [{ attempts: 1 }];
+    if (sql.includes('INSERT INTO shuttle_account_identities')) return { insertId: 101 };
+    return [];
+  } };
+  const service = new AuthService(db, config, {});
+  await service.register({ email: 'new@example.com', phone: '+16045550123', fullName: 'New Customer', password: 'customer-password-123' }, '127.0.0.1');
+  const profileInsert = queries.find(call => call.sql.includes('INSERT INTO shuttle_users'));
+  assert.equal(profileInsert.args[0], 101);
+  assert(queries.findIndex(call => call.sql.includes('INSERT INTO shuttle_account_identities')) < queries.indexOf(profileInsert));
+});
+
+test('admin projections and ORM metadata use only minimal account storage', () => {
+  const { accountProjection, ACCOUNT_SOURCE } = load('modules/auth/account-store');
+  const { adminEntity } = load('modules/auth/staff.entity');
+  const projection = accountProjection('admin');
+  assert(projection.includes("'admin' AS account_type"));
+  for (const field of ['company_name','phone','alt_phone','address']) assert(projection.includes('NULL AS ' + field));
+  assert(projection.includes('0 AS email_verified'));
+  assert(ACCOUNT_SOURCE.includes('FROM shuttle_admins'));
+  assert.deepEqual(Object.keys(adminEntity.options.columns).sort(), ['id','account_kind','role','full_name','email','password_hash','is_active','created_at','updated_at'].sort());
+});
+
+test('admin password changes and deactivation never reference removed legacy OTP fields', async () => {
+  const queries = [];
+  const query = async (sql, args) => {
+    queries.push({ sql, args });
+    if (sql.includes('SELECT attempts')) return [{ attempts: 1 }];
+    if (sql.includes('SELECT account_kind')) return [{ account_kind: 'admin' }];
+    if (sql.startsWith('SELECT')) return [{ ...account }];
+    return { affectedRows: 1 };
+  };
+  const db = { query, manager: { query }, transaction: async work => work({ query }) };
+  const service = new AuthService(db, config, {});
+  await service.changePassword(request().req, '12', { currentPassword: password, newPassword: 'new-admin-password-123' });
+  await service.setActive('1', '12', false);
+  const writes = queries.filter(call => call.sql.includes('UPDATE shuttle_admins'));
+  assert.equal(writes.length, 2);
+  assert(writes.every(call => !/otp_code|otp_channel|otp_expires_at/.test(call.sql)));
+  assert.equal(service.otpAllowed({ ...account, email_verified: 1, phone_verified: 1 }, 'email'), false);
+  assert.equal(service.otpAllowed({ ...account, role: 'driver', email_verified: 1 }, 'email'), true);
+});
+
+test('admin profiles reject unsupported contact changes without writing to removed columns', async () => {
+  const writes = [];
+  const query = async sql => {
+    if (sql.includes('SELECT account_kind')) return [{ account_kind: 'admin' }];
+    if (sql.startsWith('SELECT')) return [{ ...account }];
+    writes.push(sql); return { affectedRows: 1 };
+  };
+  const service = new AuthService({ query, manager: { query } }, config, {});
+  await assert.rejects(service.updateProfile('12', { fullName: 'Admin', companyName: 'Unsupported' }), error => error.getStatus() === 400);
+  assert.equal(writes.length, 0);
+  await service.updateProfile('12', { fullName: 'Admin' });
+  assert.equal(writes.length, 1);
+  assert(!/company_name|address|alt_phone/.test(writes[0]));
+});
+
+test('driver and customer storage contains only fields required by their flows', () => {
+  const { driverEntity } = load('modules/auth/staff.entity');
+  const { userEntity } = load('modules/auth/user.entity');
+  const { accountProjection } = load('modules/auth/account-store');
+  assert.deepEqual(Object.keys(driverEntity.options.columns).sort(), ['id','account_kind','full_name','email','phone','alt_phone','password_hash','phone_verified','email_verified','is_active','created_at','updated_at'].sort());
+  assert.equal(Object.keys(userEntity.options.columns).length, 16);
+  for (const field of ['company_name','account_type','role','phone','alt_phone','address','phone_verified','email_verified','password_hash']) assert(userEntity.options.columns[field]);
+  for (const field of ['otp_code','otp_channel','otp_expires_at']) assert.equal(userEntity.options.columns[field], undefined);
+  const projection = accountProjection('driver');
+  assert(projection.includes("'driver' AS role")); assert(projection.includes("'individual' AS account_type"));
+  assert(projection.includes('NULL AS company_name')); assert(projection.includes('NULL AS address'));
+  assert(projection.includes('phone,alt_phone')); assert(projection.includes('email_verified,phone_verified'));
+});
+
+test('driver profile updates preserve alternate phone support and reject removed fields', async () => {
+  const writes = [];
+  const query = async (sql, args) => {
+    if (sql.includes('SELECT account_kind')) return [{ account_kind: 'driver' }];
+    if (sql.startsWith('SELECT')) return [{ ...account, role: 'driver' }];
+    writes.push({ sql, args }); return { affectedRows: 1 };
+  };
+  const service = new AuthService({ query, manager: { query } }, config, {});
+  await assert.rejects(service.updateProfile('12', { fullName: 'Driver', address: 'Removed' }), error => error.getStatus() === 400);
+  await assert.rejects(service.updateProfile('12', { fullName: 'Driver', companyName: 'Removed' }), error => error.getStatus() === 400);
+  assert.equal(writes.length, 0);
+  await service.updateProfile('12', { fullName: 'Driver', altPhone: '+16045550123' });
+  assert(writes[0].sql.includes('UPDATE shuttle_drivers SET full_name=?,alt_phone=?'));
+  assert.equal(writes[0].args[1], '+16045550123');
+  assert(!/company_name|address/.test(writes[0].sql));
+});
+
+test('customer and driver password/activation updates clear modern OTP state without legacy columns', async () => {
+  for (const [kind, role, table] of [['user','customer','shuttle_users'],['driver','driver','shuttle_drivers']]) {
+    const calls = [];
+    const query = async (sql, args) => {
+      calls.push({ sql, args });
+      if (sql.includes('SELECT attempts')) return [{ attempts: 1 }];
+      if (sql.includes('SELECT account_kind')) return [{ account_kind: kind }];
+      if (sql.startsWith('SELECT')) return [{ ...account, role }];
+      return { affectedRows: 1 };
+    };
+    const db = { query, manager: { query }, transaction: async work => work({ query }) };
+    const service = new AuthService(db, config, {});
+    await service.changePassword(request().req, '12', { currentPassword: password, newPassword: 'updated-password-123' });
+    await service.setActive('1', '12', false);
+    const updates = calls.filter(call => call.sql.includes('UPDATE ' + table));
+    assert.equal(updates.length, 2); assert(updates.every(call => !/otp_code|otp_channel|otp_expires_at/.test(call.sql)));
+    assert.equal(calls.filter(call => call.sql.includes('DELETE FROM hyper_core_auth_challenges')).length, 2);
+    assert.equal(service.otpAllowed({ ...account, role, phone_verified: 1 }, 'phone'), true);
+  }
+});
+
+test('customer business and address fields remain writable', async () => {
+  const writes = [];
+  const query = async (sql, args) => {
+    if (sql.includes('SELECT account_kind')) return [{ account_kind: 'user' }];
+    if (sql.startsWith('SELECT')) return [{ ...account, role: 'hotel', account_type: 'hotel' }];
+    writes.push({ sql, args }); return { affectedRows: 1 };
+  };
+  const service = new AuthService({ query, manager: { query } }, config, {});
+  await service.updateProfile('12', { fullName: 'Hotel', companyName: 'Hotel Company', address: 'Main St', altPhone: '+16045550123' });
+  assert.equal(writes.length, 1); assert(writes[0].sql.includes('company_name=?,address=?,alt_phone=?'));
+  assert.deepEqual(writes[0].args, ['Hotel','Hotel Company','Main St','+16045550123','12']);
 });

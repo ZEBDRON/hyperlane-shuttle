@@ -33,7 +33,7 @@ export const tripEntity = tableSchema('shuttle_trips', {
     { name: 'fk_shuttle_trips_from', target: 'shuttle_locations', columnNames: ['from_location_id', 'from_type'], referencedColumnNames: ['id', 'type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
     { name: 'fk_shuttle_trips_to', target: 'shuttle_locations', columnNames: ['to_location_id', 'to_type'], referencedColumnNames: ['id', 'type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
     {
-      name: 'fk_shuttle_trips_driver', target: 'shuttle_users',
+      name: 'fk_shuttle_trips_driver', target: 'shuttle_drivers',
       columnNames: ['driver_id'], referencedColumnNames: ['id'],
       onDelete: 'SET NULL', onUpdate: 'RESTRICT',
     },

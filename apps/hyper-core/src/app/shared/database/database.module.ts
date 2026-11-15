@@ -11,6 +11,7 @@ import { pickupPointEntity } from '../../modules/catalog/pickup-point.entity';
 import { promoCodeEntity } from '../../modules/bookings/promo-code.entity';
 import { savedPassengerEntity } from '../../modules/bookings/saved-passenger.entity';
 import { tripEntity } from '../../modules/catalog/trip.entity';
+import { accountIdentityEntity, adminEntity, driverEntity } from '../../modules/auth/staff.entity';
 import { userEntity } from '../../modules/auth/user.entity';
 import { userAddressEntity } from '../../modules/auth/user-address.entity';
 import { vehicleEntity } from '../../modules/catalog/vehicle.entity';
@@ -42,7 +43,10 @@ export class Database {
         promoCodeEntity,
         savedPassengerEntity,
         tripEntity,
+        accountIdentityEntity,
         userEntity,
+        driverEntity,
+        adminEntity,
         userAddressEntity,
         vehicleEntity,
       ],

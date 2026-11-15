@@ -65,7 +65,7 @@ export const bookingEntity = tableSchema('shuttle_bookings', {
       onDelete: 'RESTRICT', onUpdate: 'RESTRICT',
     },
     {
-      name: 'fk_shuttle_bookings_user', target: 'shuttle_users',
+      name: 'fk_shuttle_bookings_user', target: 'shuttle_account_identities',
       columnNames: ['user_id'], referencedColumnNames: ['id'],
       onDelete: 'RESTRICT', onUpdate: 'RESTRICT',
     },

@@ -223,3 +223,15 @@ Use the `X-Request-ID` response header to find a request's route, status, durati
 Set `LOG_FILE` in the selected environment file to change the destination. Relative paths are resolved from the workspace root when using the launcher. Set `LOG_LEVEL` to `verbose`, `debug`, `info`, `warn`, `error` or `fatal`. Hosted deployments can use a writable, persistent path and rotate the log with the host's log tooling. The app opens the file for each append, so a rename can rotate it while the process runs.
 
 The [Phase 9 runbook](../../sldc/phase-9/README.md) covers query review, database pool sizing and booking integrity.
+
+## Driver and admin account separation
+
+The full-account cutover, ID registry, migration commands, validation and rollback are documented in [20261115-staff-accounts.md](database/migrations/20261115-staff-accounts.md). Existing databases must complete this cutover before starting the matching backend.
+
+## Minimal admin account columns
+
+Apply [20261115-minimal-admin-columns.sql](database/migrations/20261115-minimal-admin-columns.sql) after the staff split and with the matching backend changes installed. Stop writers and back up the database before this cleanup. It retains `id`, `account_kind`, `role`, `full_name`, `email`, `password_hash`, `is_active`, `created_at` and `updated_at` in `shuttle_admins`. Admin accounts use password sign-in; customer/driver contact and OTP functionality remains unchanged. The shared profile response supplies null contact fields and a constant admin account type without storing those fields.
+
+## Minimal driver and customer account columns
+
+After the staff split, apply [20261115-minimal-driver-user-columns.sql](database/migrations/20261115-minimal-driver-user-columns.sql) with the matching backend code, writers stopped and a backup verified. Drivers keep identity, contact, credential, verification, active and timestamp fields; their constant role/account type are computed in responses. Customers retain business type, company and profile/contact fields. Both tables drop obsolete `otp_code`, `otp_channel` and `otp_expires_at`; current OTP challenges remain in `hyper_core_auth_challenges`.

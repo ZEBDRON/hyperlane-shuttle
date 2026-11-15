@@ -10,6 +10,7 @@ import { AccountProfile, AuthSession, UserRole } from '@hyperlane-shuttle/api-co
 import { Configuration } from '../../shared/configuration/configuration';
 import { CustomerRegisterInput, LoginInput, OtpChannel, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { OtpDelivery } from './otp-delivery';
+import { ACCOUNT_COLUMNS, ACCOUNT_SOURCE, accountKind, accountTable, accountProjection } from './account-store';
 
 type Account = {
   id: number; role: UserRole; account_type: AccountProfile['accountType'];
@@ -18,8 +19,8 @@ type Account = {
   email_verified: number; phone_verified: number; is_active: number; password_hash: string; revision: string | null;
 };
 
-const columns = 'id,role,account_type,full_name,company_name,email,phone,alt_phone,address,email_verified,phone_verified,is_active,password_hash';
-const sessionAccount = `SELECT ${columns}, HEX(a.revision) AS revision FROM shuttle_users u
+const columns = ACCOUNT_COLUMNS;
+const sessionAccount = `SELECT ${columns}, HEX(a.revision) AS revision FROM (${ACCOUNT_SOURCE}) u
   LEFT JOIN hyper_core_auth_accounts a ON a.user_id=u.id`;
 const dummyHash = hash('dummy-login-placeholder', 12);
 const bcryptFormat = /^\$2[aby]\$(?:0[4-9]|1[0-6])\$[./A-Za-z0-9]{53}$/;
@@ -66,8 +67,9 @@ export class AuthService {
         await tx.query(`INSERT INTO hyper_core_auth_limits VALUES (?,0,UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)
           ON DUPLICATE KEY UPDATE expires_at=VALUES(expires_at)`, [key]);
         if ((await this.findByContact(tx, 'phone', phone)).length) throw new ConflictException('Account already exists');
-        await tx.query(`INSERT INTO shuttle_users (role,account_type,full_name,email,phone,password_hash)
-          VALUES ('customer','individual',?,?,?,?)`, [input.fullName, email, phone, password]);
+        const identity = await tx.query("INSERT INTO shuttle_account_identities (email,account_kind) VALUES (?,'user')", [email]);
+        await tx.query(`INSERT INTO shuttle_users (id,role,account_type,full_name,email,phone,password_hash)
+          VALUES (?,'customer','individual',?,?,?,?)`, [identity.insertId, input.fullName, email, phone, password]);
       });
     } catch (error) {
       if (error?.code === 'ER_DUP_ENTRY') throw new ConflictException('Account already exists');
@@ -158,7 +160,7 @@ export class AuthService {
       }
       await tx.query('DELETE FROM hyper_core_auth_challenges WHERE id=?', [id]);
       const flag = channel === 'email' ? 'email_verified' : 'phone_verified';
-      await tx.query(`UPDATE shuttle_users SET ${flag}=1 WHERE id=?`, [account.id]);
+      await tx.query(`UPDATE ${accountTable(accountKind(account.role))} SET ${flag}=1 WHERE id=?`, [account.id]);
       account[flag] = 1;
       return account;
     });
@@ -178,7 +180,17 @@ export class AuthService {
   }
 
   async updateProfile(id: string, input: ProfileInput) {
-    await this.db.query(`UPDATE shuttle_users SET full_name=?,company_name=?,address=?,alt_phone=?
+    const current = await this.loadAccount(this.db.manager, id);
+    if (!current?.is_active) throw new UnauthorizedException();
+    if (accountKind(current.role) === 'admin') {
+      if (input.companyName !== undefined || input.address !== undefined || input.altPhone !== undefined) {
+        throw new BadRequestException('Admin profiles support only fullName');
+      }
+      await this.db.query('UPDATE shuttle_admins SET full_name=? WHERE id=? AND is_active=1', [input.fullName, id]);
+    } else if (accountKind(current.role) === 'driver') {
+      if (input.companyName !== undefined || input.address !== undefined) throw new BadRequestException('Driver profiles support only fullName and altPhone');
+      await this.db.query('UPDATE shuttle_drivers SET full_name=?,alt_phone=? WHERE id=? AND is_active=1', [input.fullName, input.altPhone ?? null, id]);
+    } else await this.db.query(`UPDATE ${accountTable(accountKind(current.role))} SET full_name=?,company_name=?,address=?,alt_phone=?
       WHERE id=? AND is_active=1`, [input.fullName, input.companyName ?? null, input.address ?? null, input.altPhone ?? null, id]);
     const user = await this.loadAccount(this.db.manager, id);
     if (!user?.is_active) throw new UnauthorizedException();
@@ -193,7 +205,7 @@ export class AuthService {
     }
     const password = await this.newHash(input.newPassword);
     await this.db.transaction(async tx => {
-      const changed = await tx.query(`UPDATE shuttle_users SET password_hash=?,otp_code=NULL,otp_channel=NULL,otp_expires_at=NULL
+      const changed = await tx.query(`UPDATE ${accountTable(accountKind(user.role))} SET password_hash=?
         WHERE id=? AND is_active=1 AND BINARY password_hash=?`, [password, id, user.password_hash]);
       if (changed.affectedRows !== 1) throw new ConflictException('Account changed. Sign in again');
       await tx.query('DELETE FROM hyper_core_auth_challenges WHERE user_id=?', [id]);
@@ -205,10 +217,10 @@ export class AuthService {
   async setActive(actorId: string, userId: string, active: boolean) {
     if (!/^[1-9]\d{0,9}$/.test(userId) || actorId === userId) throw new BadRequestException('Invalid account ID');
     return this.db.transaction(async tx => {
-      const [account] = await tx.query('SELECT is_active FROM shuttle_users WHERE id=? FOR UPDATE', [userId]);
+      const account = await this.loadAccount(tx, userId, true);
       if (!account) throw new NotFoundException('Account not found');
       if (account.is_active !== Number(active)) {
-        await tx.query(`UPDATE shuttle_users SET is_active=?,otp_code=NULL,otp_channel=NULL,otp_expires_at=NULL
+        await tx.query(`UPDATE ${accountTable(accountKind(account.role))} SET is_active=?
           WHERE id=?`, [Number(active), userId]);
         await tx.query(`INSERT INTO hyper_core_auth_accounts VALUES (?,?)
           ON DUPLICATE KEY UPDATE revision=VALUES(revision)`, [userId, randomBytes(16)]);
@@ -249,19 +261,25 @@ export class AuthService {
   }
 
   private async findByContact(tx: EntityManager, channel: OtpChannel, contact: string): Promise<Account[]> {
-    if (channel === 'email') return tx.query(`SELECT ${columns} FROM shuttle_users WHERE email=? LIMIT 2`, [contact]);
+    if (channel === 'email') return tx.query(`SELECT ${columns} FROM (${ACCOUNT_SOURCE}) u WHERE email=? LIMIT 2`, [contact]);
     const digits = contact.slice(1);
     const local = /^1\d{10}$/.test(digits) ? digits.slice(1) : digits;
-    return tx.query(`SELECT ${columns} FROM shuttle_users WHERE ${phoneDigits} IN (?,?) LIMIT 2`, [digits, local]);
+    return tx.query(`SELECT ${columns} FROM (${ACCOUNT_SOURCE}) u WHERE ${phoneDigits} IN (?,?) LIMIT 2`, [digits, local]);
   }
 
   private async loadAccount(tx: EntityManager, id: string, lock = false) {
-    const [account] = await tx.query(`${sessionAccount} WHERE u.id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
+    // Lock the canonical identity before the concrete account. Never lock a UNION-derived table.
+    const [identity] = await tx.query(`SELECT account_kind FROM shuttle_account_identities WHERE id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
+    if (!identity) return undefined;
+    const table = accountTable(identity.account_kind);
+    const [account] = await tx.query(`SELECT ${accountProjection(identity.account_kind)},HEX(a.revision) AS revision FROM ${table} u
+      LEFT JOIN hyper_core_auth_accounts a ON a.user_id=u.id WHERE u.id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
     return account as Account | undefined;
   }
 
   private otpAllowed(user: Account, channel: OtpChannel) {
-    // Staff and drivers may use OTP only on contacts previously verified.
+    if (accountKind(user.role) === 'admin') return false;
+    // Drivers may use OTP on previously verified contacts. Admins use passwords only.
     return ['customer', 'hotel', 'corporate'].includes(user.role) ||
       (channel === 'email' ? user.email_verified === 1 : user.phone_verified === 1);
   }

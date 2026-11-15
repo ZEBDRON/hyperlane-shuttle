@@ -23,7 +23,7 @@ export const userAddressEntity = tableSchema('shuttle_user_addresses', {
   ],
   foreignKeys: [
     {
-      name: 'fk_shuttle_address_user', target: 'shuttle_users',
+      name: 'fk_shuttle_address_user', target: 'shuttle_account_identities',
       columnNames: ['user_id'], referencedColumnNames: ['id'],
       onDelete: 'RESTRICT', onUpdate: 'RESTRICT',
     },

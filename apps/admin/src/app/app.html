@@ -1,28 +1,35 @@
 @if (checking()) {
-  <div class="session-loader"><span class="brand-symbol">h<span>↗</span></span><p>Opening your workspace…</p><i class="pi pi-spin pi-spinner"></i></div>
+  <div class="session-loader"><img class="brand-logo" src="hyperlane-logo.png" alt="Hyperlane Solutions" width="72" height="72"><p>Opening your workspace…</p><i class="pi pi-spin pi-spinner"></i></div>
 } @else if (!profile()) {
   <main class="auth-layout">
-    <section class="auth-story">
-      <a class="brand" href="/" aria-label="Hyperlane home"><span class="brand-symbol">h<span>↗</span></span><span>hyperlane<small>SOLUTIONS</small></span></a>
-      <div class="auth-intro"><span class="eyebrow">THE ROAD AHEAD, SIMPLIFIED</span><h1>Great journeys.<br>Seamless operations.</h1><p>One workspace to manage every booking, every trip, and every passenger along the way.</p>
-        <div class="journey-art" aria-hidden="true"><div class="art-route"></div><span class="art-dot start"></span><span class="art-dot end"></span><div class="art-ticket"><span class="icon-tile"><i class="pi pi-directions"></i></span><div><strong>Everything, on track.</strong><small>Your next departure is in good hands.</small></div><i class="pi pi-check-circle"></i></div><div class="art-place"><i class="pi pi-map-marker"></i> A better way to get there</div></div>
-      </div><p class="auth-footer">Hyperlane Solutions <span>Built for the journey.</span></p>
-    </section>
-    <section class="auth-form-wrap"><div class="auth-form"><span class="icon-tile"><i class="pi pi-lock"></i></span><span class="eyebrow">ADMIN WORKSPACE</span><h2>Welcome back.</h2><p>Sign in to keep your operations moving.</p>
+    <section class="auth-card" aria-labelledby="login-title">
+      <div class="brand login-brand">
+        <img class="brand-logo" src="hyperlane-logo.png" alt="" width="64" height="64">
+        <span>Hyperlane<small>Solutions</small></span>
+      </div>
+      <h1 id="login-title">Admin sign in</h1>
       @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
-      <form #login="ngForm" (ngSubmit)="login.valid && signIn()">
-        <label for="email">Admin email</label><div class="input-icon"><i class="pi pi-envelope"></i><input id="email" name="email" type="email" email required [(ngModel)]="email" autocomplete="username" placeholder="you@hyperlanesolutions.com"></div>
-        <label for="password">Password</label><div class="input-icon"><i class="pi pi-lock"></i><input id="password" name="password" [type]="showPassword ? 'text' : 'password'" required [(ngModel)]="password" autocomplete="current-password" placeholder="Enter your password"><button type="button" class="icon-button" (click)="showPassword = !showPassword" [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'"><i class="pi" [class.pi-eye]="!showPassword" [class.pi-eye-slash]="showPassword"></i></button></div>
-        <p class="auth-help"><i class="pi pi-shield"></i> Secure access for authorized administrators</p><button class="button primary sign-in" type="submit" [disabled]="busy() || !login.valid">{{ busy() ? 'Signing in…' : 'Sign in to workspace' }}<i class="pi pi-arrow-right"></i></button>
+      <form #login="ngForm" (ngSubmit)="login.valid && signIn()" [attr.aria-busy]="busy()">
+        <label for="email">Email address</label>
+        <div class="input-icon">
+          <i class="pi pi-envelope" aria-hidden="true"></i>
+          <input id="email" name="email" type="email" email required [(ngModel)]="email" autocomplete="username" placeholder="Enter your admin email" [disabled]="busy()" autocapitalize="none" spellcheck="false">
+        </div>
+        <label for="password">Password</label>
+        <div class="input-icon">
+          <i class="pi pi-lock" aria-hidden="true"></i>
+          <input id="password" name="password" [type]="showPassword ? 'text' : 'password'" required [(ngModel)]="password" autocomplete="current-password" placeholder="Enter your password" [disabled]="busy()">
+          <button type="button" class="icon-button" (click)="showPassword = !showPassword" [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'" [attr.aria-pressed]="showPassword"><i class="pi" [class.pi-eye]="!showPassword" [class.pi-eye-slash]="showPassword" aria-hidden="true"></i></button>
+        </div>
+        <button class="button primary sign-in" type="submit" [disabled]="busy() || !login.valid">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
       </form>
-      <div class="preview-divider"><span>Take a look around</span></div><button type="button" class="button preview-button" [disabled]="busy()" (click)="preview()">Explore the dashboard <i class="pi pi-arrow-up-right"></i></button><small class="preview-note">A read-only preview with sample data.</small>
-    </div><small class="secure-footer"><i class="pi pi-lock"></i> Your workspace. Secure by design.</small></section>
+    </section>
   </main>
 } @else {
   <div class="app-shell">
     @if (mobileMenu) { <button class="sidebar-backdrop" aria-label="Close navigation" (click)="mobileMenu = false"></button> }
     <aside class="sidebar" [class.mobile-open]="mobileMenu">
-      <a class="brand" href="/" (click)="$event.preventDefault(); navigate('Dashboard')"><span class="brand-symbol">h<span>↗</span></span><span>hyperlane<small>SOLUTIONS</small></span></a>
+      <a class="brand" href="/" (click)="$event.preventDefault(); navigate('Dashboard')"><img class="brand-logo" src="hyperlane-logo.png" alt="" width="56" height="56"><span>Hyperlane<small>Solutions</small></span></a>
       <div class="workspace-name"><span class="workspace-avatar"><i class="pi pi-building"></i></span><div><strong>Admin workspace</strong><small>Shuttle operations</small></div><i class="pi pi-chevron-down"></i></div>
       <span class="nav-heading">WORKSPACE</span><nav aria-label="Main navigation">@for (item of visibleNav; track item.label) { <button [class.active]="view === item.label" [attr.aria-current]="view === item.label ? 'page' : null" (click)="navigate(item.label)"><i class="pi {{ item.icon }}"></i><span>{{ item.label }}</span>@if (item.label === 'Bookings' && pending) { <b>{{ pending }}</b> }</button> }</nav>
       <div class="sidebar-bottom"><div class="operations-note"><span class="status-dot"></span><strong>Every journey matters.</strong><p>A little coordination.<br>A lot of possibilities.</p><i class="pi pi-send"></i></div>
