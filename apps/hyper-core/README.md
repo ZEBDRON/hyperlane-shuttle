@@ -291,3 +291,25 @@ SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migra
 ```
 
 The migration drops only the per-trip setting and dependent cutoff checks/indexes, preserves trips and booking/payment links, and can be re-run. It also works if the column is already absent. No global cutoff setting replaces it.
+
+## Indexed OTP lookups
+
+Apply [20261117-auth-lookup-indexes.sql](database/migrations/20261117-auth-lookup-indexes.sql) after the staff split, before starting this backend version. It also renames the legacy `hyper_core_auth_challenges` table automatically if needed, preserving pending OTPs:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261117-auth-lookup-indexes.sql;
+```
+
+`shuttle_users.phone_lookup` stores digits from the primary phone, falling back to `alt_phone` when the primary is blank. MariaDB generates and indexes this value, backfills existing rows, and updates it on contact edits; applications must not write it directly. OTP searches use this index and still reject duplicate matches within or across customer and driver accounts. Local Canadian and international phone matching are preserved. Driver lookups retain their existing normalization.
+
+The nonunique `hyper_core_otp_challenges.session_hash` index speeds cancellation of all challenges for a browser session. Challenge contents and expiry behavior are preserved. The migration can be re-run, including after a previous partial attempt. It refuses to proceed if neither OTP table exists or if both names exist; it does not create an empty replacement or delete challenges. The indexes are also reflected in `schema.sql` for fresh databases. Adding the stored column rebuilds the user table; schedule the migration for a quiet period and back up first.
+
+## Booking lookup indexes
+
+Apply [20261117-booking-lookup-indexes.sql](database/migrations/20261117-booking-lookup-indexes.sql) to add the nonunique `(trip_id,status,passenger_total)` index for seat availability and `(promo_code,status,discount_amount)` for promotion usage counts:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261117-booking-lookup-indexes.sql;
+```
+
+Both indexes are included in the fresh schema and ORM metadata. The migration preserves booking data and existing indexes and can be re-run. Schedule index creation for a quiet period on a large database. Compare `EXPLAIN` plans for the seat and promotion queries against representative data to measure the benefit.

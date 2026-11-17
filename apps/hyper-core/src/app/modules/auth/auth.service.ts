@@ -264,7 +264,11 @@ export class AuthService {
     if (channel === 'email') return tx.query(`SELECT ${columns} FROM (${ACCOUNT_SOURCE}) u WHERE email=? LIMIT 2`, [contact]);
     const digits = contact.slice(1);
     const local = /^1\d{10}$/.test(digits) ? digits.slice(1) : digits;
-    return tx.query(`SELECT ${columns} FROM (${ACCOUNT_SOURCE}) u WHERE ${phoneDigits} IN (?,?) LIMIT 2`, [digits, local]);
+    // Filter each concrete table before combining matches so user lookups can use the index.
+    // Keep two matches across account types to reject ambiguous phone numbers.
+    return tx.query(`SELECT ${accountProjection('user')} FROM shuttle_users WHERE phone_lookup IN (?,?)
+      UNION ALL SELECT ${accountProjection('driver')} FROM shuttle_drivers WHERE ${phoneDigits} IN (?,?)
+      LIMIT 2`, [digits, local, digits, local]);
   }
 
   private async loadAccount(tx: EntityManager, id: string, lock = false) {

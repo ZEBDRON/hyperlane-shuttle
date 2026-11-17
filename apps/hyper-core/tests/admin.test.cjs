@@ -495,7 +495,7 @@ test('driver and customer storage contains only fields required by their flows',
   const { userEntity } = load('modules/auth/user.entity');
   const { accountProjection } = load('modules/auth/account-store');
   assert.deepEqual(Object.keys(driverEntity.options.columns).sort(), ['id','account_kind','full_name','email','phone','alt_phone','password_hash','phone_verified','email_verified','is_active','created_at','updated_at'].sort());
-  assert.equal(Object.keys(userEntity.options.columns).length, 15);
+  assert.equal(Object.keys(userEntity.options.columns).length, 16);
   for (const field of ['company_name','role','phone','alt_phone','address','phone_verified','email_verified','password_hash']) assert(userEntity.options.columns[field]);
   for (const field of ['otp_code','otp_channel','otp_expires_at']) assert.equal(userEntity.options.columns[field], undefined);
   const projection = accountProjection('driver');
@@ -620,4 +620,23 @@ test('trip requests reject the removed booking cutoff setting', async () => {
   const { service, writes } = tripFixture();
   await assert.rejects(service.save(CatalogResource.Trips, { ...tripInput, booking_cutoff_minutes: 60 }), e => e.getStatus() === 400);
   assert.equal(writes.length, 0);
+});
+
+test('phone OTP lookup retains international/local candidates and cross-account ambiguity', async () => {
+  const queries = [];
+  const db = { transaction: work => work(db), query: async (sql, args) => {
+    queries.push({ sql, args });
+    if (sql.includes('SELECT attempts')) return [{ attempts: 1 }];
+    if (sql.includes('phone_lookup IN')) return [{ id: 1 }, { id: 2 }];
+    return [];
+  } };
+  const service = new AuthService(db, config, {});
+  await assert.rejects(() => service.requestOtp({ ip: '127.0.0.1', sessionID: 'test' },
+    { channel: 'phone', identifier: '(604) 555-0123' }), error => error.getResponse().code === 'OTP_ACCOUNT_AMBIGUOUS');
+  const lookup = queries.find(call => call.sql.includes('phone_lookup IN'));
+  assert.deepEqual(lookup.args, ['16045550123', '6045550123', '16045550123', '6045550123']);
+  assert.match(lookup.sql, /FROM shuttle_users WHERE phone_lookup IN/);
+  assert.match(lookup.sql, /UNION ALL SELECT .* FROM shuttle_drivers WHERE REGEXP_REPLACE/);
+  assert.match(lookup.sql, /LIMIT 2$/);
+  assert(!queries.some(call => call.sql.includes('INSERT INTO hyper_core_otp_challenges')));
 });

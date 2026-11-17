@@ -18,7 +18,8 @@ CREATE TABLE `hyper_core_otp_challenges` (
   `remaining` smallint(5) unsigned NOT NULL,
   PRIMARY KEY (`user_id`,`channel`),
   UNIQUE KEY `id` (`id`),
-  KEY `expires_at` (`expires_at`)
+  KEY `expires_at` (`expires_at`),
+  KEY `idx_otp_challenges_session_hash` (`session_hash`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE `hyper_core_auth_limits` (
@@ -128,6 +129,7 @@ CREATE TABLE `shuttle_users` (
   `email` varchar(255) NOT NULL,
   `phone` varchar(50) DEFAULT NULL,
   `alt_phone` varchar(50) DEFAULT NULL,
+  `phone_lookup` varchar(50) GENERATED ALWAYS AS (REGEXP_REPLACE(COALESCE(NULLIF(TRIM(phone),''),alt_phone,''), '[^0-9]', '')) STORED,
   `address` text DEFAULT NULL,
   `password_hash` varchar(255) NOT NULL,
   `phone_verified` tinyint(1) NOT NULL DEFAULT 0,
@@ -137,6 +139,7 @@ CREATE TABLE `shuttle_users` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`),
+  KEY `idx_shuttle_users_phone_lookup` (`phone_lookup`),
   CONSTRAINT `fk_shuttle_users_identity` FOREIGN KEY (`id`,`email`,`account_kind`) REFERENCES `shuttle_account_identities` (`id`,`email`,`account_kind`),
   CONSTRAINT `chk_shuttle_users_kind` CHECK (`account_kind`='user')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
@@ -312,6 +315,8 @@ CREATE TABLE `shuttle_bookings` (
   UNIQUE KEY `booking_number` (`booking_number`),
   KEY `fk_shuttle_bookings_user` (`user_id`),
   KEY `fk_shuttle_bookings_trip` (`trip_id`),
+  KEY `idx_bookings_trip_seats` (`trip_id`,`status`,`passenger_total`),
+  KEY `idx_bookings_promo_usage` (`promo_code`,`status`,`discount_amount`),
   KEY `fk_shuttle_bookings_pickup` (`pickup_point_id`),
   KEY `fk_shuttle_bookings_dropoff` (`dropoff_point_id`),
   KEY `fk_shuttle_booking_pickup_address` (`pickup_address_id`),

@@ -40,6 +40,8 @@ export const bookingEntity = tableSchema('shuttle_bookings', {
   hyper_core_revision: { type: 'int', unsigned: true },
 }, {
   indices: [
+    { name: 'idx_bookings_trip_seats', columns: ['trip_id', 'status', 'passenger_total'] },
+    { name: 'idx_bookings_promo_usage', columns: ['promo_code', 'status', 'discount_amount'] },
     { name: 'booking_number', columns: ['booking_number'], unique: true },
     { name: 'fk_shuttle_bookings_dropoff', columns: ['dropoff_point_id'] },
     { name: 'fk_shuttle_bookings_pickup', columns: ['pickup_point_id'] },
