@@ -45,7 +45,7 @@ const { CatalogService } = load('modules/catalog/catalog.service');
 const { CatalogRepository, CatalogResource } = load('modules/catalog/catalog.repository');
 const { PublicCatalogController } = load('modules/catalog/catalog.controller');
 const { CatalogQuery } = load('modules/catalog/catalog.dto');
-const { BookingPricing } = load('modules/bookings/booking-pricing');
+const { BookingPricing, localNow } = load('modules/bookings/booking-pricing');
 const { KioskController } = load('modules/payments/kiosk.controller');
 Module._resolveFilename = oldResolve;
 if (oldTs) require.extensions['.ts'] = oldTs;
@@ -223,13 +223,17 @@ test('AdminModule resolves Nest dependencies and registers each admin route once
   } finally { await app.close(); }
 });
 
-const tripInput = { active: true, from_type: 'airport', from_location_id: '1', to_type: 'city', to_location_id: '9', trip_date: '2030-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 60, status: 'scheduled' };
+const tripInput = { active: true, from_location_id: '1', to_location_id: '9', trip_date: '2030-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'scheduled' };
 function tripFixture(existing, booked = false) {
   const writes = [], reads = [];
   const tx = { query: async sql => sql.includes('SELECT id FROM shuttle_bookings') ? (booked ? [{ id: 1 }] : []) : [{ reserved: 0 }] };
   const repository = {
     find: async (_, resource, id) => {
       reads.push(resource);
+      if (resource === 'locations') {
+        const type = { '1': 'airport', '2': 'airport', '7': 'airport', '8': 'city', '9': 'city' }[id];
+        return type ? { id, type } : undefined;
+      }
       return resource === 'trips' ? existing || { id, ...tripInput } : { id };
     },
     write: async (_, resource, values) => { writes.push({ resource, values }); return '7'; },
@@ -240,10 +244,13 @@ function tripFixture(existing, booked = false) {
 test('trip creation accepts direct locations in both directions with no route catalog prerequisite', async () => {
   for (const direction of ['airport_to_city', 'city_to_airport']) {
     const { service, writes, reads } = tripFixture();
-    await service.save(CatalogResource.Trips, direction === 'airport_to_city' ? tripInput : { ...tripInput, from_type: 'city', from_location_id: '9', to_type: 'airport', to_location_id: '1' });
-    assert.deepEqual(reads, direction === 'airport_to_city' ? ['airports', 'cities', 'trips'] : ['cities', 'airports', 'trips']);
+    await service.save(CatalogResource.Trips, direction === 'airport_to_city' ? tripInput : { ...tripInput, from_location_id: '9', to_location_id: '1' });
+    assert.deepEqual(reads, ['locations', 'locations', 'trips']);
     const values = writes[0].values;
-    assert.equal(values.from_type, direction === 'airport_to_city' ? 'airport' : 'city');
+    assert.equal(values.from_type, undefined);
+    assert.equal(values.to_type, undefined);
+    assert.equal(values.city_id, undefined);
+    assert.equal(values.direction, undefined);
     assert.equal(values.from_location_id, direction === 'airport_to_city' ? '1' : '9');
     assert.equal(values.to_location_id, direction === 'airport_to_city' ? '9' : '1');
     assert.equal(values.fare, '75.99');
@@ -258,7 +265,7 @@ test('trip creation accepts direct locations in both directions with no route ca
 });
 test('trip edits preserve endpoints once bookings exist while allowing ordinary updates', async () => {
   const { service, writes } = tripFixture({ id: 7, ...tripInput }, true);
-  for (const changes of [{ to_location_id: '8' }, { from_location_id: '2' }, { from_type: 'city', to_type: 'airport' }]) {
+  for (const changes of [{ to_location_id: '8' }, { from_location_id: '2' }, { from_location_id: '9', to_location_id: '1' }]) {
     await assert.rejects(service.save(CatalogResource.Trips, { ...tripInput, ...changes }, '7'), e => e.getStatus() === 409);
   }
   await service.save(CatalogResource.Trips, { ...tripInput, fare_cents: 8000 }, '7');
@@ -269,10 +276,10 @@ test('public schedules require direct location filters and query active location
   const tx = { query: async (sql, args) => { seen.push({ sql, args }); return sql.includes('COUNT(*)') ? [{ total: 0 }] : []; } };
   const repository = new CatalogRepository({ transaction: async (_, fn) => fn(tx) });
   const controller = new PublicCatalogController(repository, {});
-  const query = Object.assign(new CatalogQuery(), { from_type: 'city', from_location_id: '9', to_type: 'airport', to_location_id: '1', trip_date: '2030-11-15' });
+  const query = Object.assign(new CatalogQuery(), { from_location_id: '9', to_location_id: '1', trip_date: '2030-11-15' });
   await controller.list(CatalogResource.Trips, query);
-  assert.deepEqual(seen[1].args.slice(0, 5), ['city', '9', 'airport', '1', '2030-11-15']);
-  assert(seen.every(({ sql }) => !sql.includes('shuttle_routes') && sql.includes('shuttle_locations') && sql.includes('a.type=shuttle_trips.from_type') && sql.includes('c.type=shuttle_trips.to_type')));
+  assert.deepEqual(seen[1].args.slice(0, 3), ['9', '1', '2030-11-15']);
+  assert(seen.every(({ sql }) => !sql.includes('shuttle_routes') && sql.includes('shuttle_locations') && sql.includes('trip_from.id=t.from_location_id') && sql.includes('trip_to.id=t.to_location_id') && !/t\.(from_type|to_type|city_id|direction)\b/.test(sql)));
   assert.throws(() => controller.list(CatalogResource.Trips, new CatalogQuery()), e => e.getStatus() === 400);
 });
 test('pricing validates pickup and dropoff against the trip endpoints directly', async () => {
@@ -530,7 +537,7 @@ test('customer and driver password/activation updates clear modern OTP state wit
     await service.setActive('1', '12', false);
     const updates = calls.filter(call => call.sql.includes('UPDATE ' + table));
     assert.equal(updates.length, 2); assert(updates.every(call => !/otp_code|otp_channel|otp_expires_at/.test(call.sql)));
-    assert.equal(calls.filter(call => call.sql.includes('DELETE FROM hyper_core_auth_challenges')).length, 2);
+    assert.equal(calls.filter(call => call.sql.includes('DELETE FROM hyper_core_otp_challenges WHERE user_id=?')).length, 2);
     assert.equal(service.otpAllowed({ ...account, role, phone_verified: 1 }, 'phone'), true);
   }
 });
@@ -563,8 +570,54 @@ test('kiosk catalogs preserve multiple airport trip pairs and expose typed stop 
   assert.deepEqual(result.stops.map(row => [row.id, row.locationId, row.pointType]), [['7', '1', 'airport'], ['8', '9', 'city']]);
   for (const { sql, args } of seen) {
     assert(sql.includes("t.status IN ('open','scheduled')"));
-    assert(sql.includes('TIMESTAMPADD(MINUTE,t.booking_cutoff_minutes,?)'));
+    assert(sql.includes('TIMESTAMP(t.trip_date,t.departure_time)>?'));
+    assert(!sql.includes('booking_cutoff_minutes'));
     assert.equal(args.length, 1);
     assert.match(args[0], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   }
+});
+
+test('saved passenger requests reject notes while booking traveller requests retain them', async () => {
+  const { SavedPassengerInput, TravellerInput } = load('modules/bookings/booking.dto');
+  const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+  const person = { fullName: 'Alex Morgan', phone: '+16045550123' };
+  await validation.transform(person, { type: 'body', metatype: SavedPassengerInput });
+  await assert.rejects(validation.transform({ ...person, notes: 'Old saved note' }, { type: 'body', metatype: SavedPassengerInput }), e => e.getStatus() === 400);
+  const traveller = await validation.transform({ ...person, notes: 'Booking-specific note' }, { type: 'body', metatype: TravellerInput });
+  assert.equal(traveller.fullName, person.fullName);
+  assert.equal(traveller.notes, 'Booking-specific note');
+});
+
+test('trip creation rejects identical, unknown and same-type location pairs', async () => {
+  for (const endpoints of [{ from_location_id: '1', to_location_id: '1' }, { from_location_id: '999', to_location_id: '9' }, { from_location_id: '1', to_location_id: '2' }, { from_location_id: '9', to_location_id: '8' }]) {
+    const { service, writes } = tripFixture();
+    await assert.rejects(service.save(CatalogResource.Trips, { ...tripInput, ...endpoints }), e => e.getStatus() === 400);
+    assert.equal(writes.length, 0);
+  }
+});
+test('pricing reads endpoint types from locations rather than removed trip columns', async () => {
+  const queries = [];
+  const pricing = new BookingPricing();
+  await pricing.trip({ query: async sql => { queries.push(sql); return [{ id: 1, from_type: 'airport', to_type: 'city' }]; } }, '1');
+  assert(queries[0].includes('a.type AS from_type') && queries[0].includes('c.type AS to_type'));
+  assert(!/t\.(from_type|to_type|city_id|direction)\b/.test(queries[0]));
+});
+
+test('bookings remain available inside the former cutoff but close at departure', async () => {
+  const pricing = new BookingPricing();
+  const tx = { query: async () => [{ reserved: 0 }] };
+  const tripAt = timestamp => ({ id: 1, active: 1, trip_date: timestamp.split(' ')[0], departure_time: timestamp.split(' ')[1], status: 'open', seat_capacity: 10, vehicle_active: 1 });
+  await pricing.requireSeats(tx, tripAt(localNow(1)), 1);
+  for (const departure of [localNow(), localNow(-1)]) {
+    await assert.rejects(pricing.requireSeats(tx, tripAt(departure), 1), e => e.getStatus() === 409);
+  }
+  for (const override of [{ active: 0 }, { vehicle_active: 0 }, { status: 'departed' }, { status: 'cancelled' }, { status: 'full' }, { seat_capacity: 0 }, { departure_time: null }]) {
+    await assert.rejects(pricing.requireSeats(tx, { ...tripAt(localNow(1)), ...override }, 1), e => e.getStatus() === 409);
+  }
+  await assert.rejects(pricing.requireSeats({ query: async () => [{ reserved: 10 }] }, tripAt(localNow(1)), 1), e => e.getStatus() === 409);
+});
+test('trip requests reject the removed booking cutoff setting', async () => {
+  const { service, writes } = tripFixture();
+  await assert.rejects(service.save(CatalogResource.Trips, { ...tripInput, booking_cutoff_minutes: 60 }), e => e.getStatus() === 400);
+  assert.equal(writes.length, 0);
 });

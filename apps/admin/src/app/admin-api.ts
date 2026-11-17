@@ -51,7 +51,6 @@ export interface Trip {
     status: string;
     active: boolean;
     fare_cents: number;
-    booking_cutoff_minutes: number;
     driver_name?: string;
 }
 export interface Vehicle {

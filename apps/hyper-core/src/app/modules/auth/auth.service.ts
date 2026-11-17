@@ -114,7 +114,7 @@ export class AuthService {
       const user = await this.loadAccount(tx, String(users[0].id), true);
       if (!user?.is_active || this.contact(user, channel) !== contact) throw new ConflictException({ code: 'OTP_ACCOUNT_CHANGED', message: 'Your account details changed. Please request a new code.' });
       if (!this.otpAllowed(user, channel)) throw new ForbiddenException({ code: 'OTP_NOT_ALLOWED', message: 'This account requires a verified contact for code sign-in. Please sign in with your password.' });
-      await tx.query(`INSERT INTO hyper_core_auth_challenges
+      await tx.query(`INSERT INTO hyper_core_otp_challenges
         (user_id,channel,id,proof,contact_hash,session_hash,expires_at,remaining)
         VALUES (?,?,?,?,?,?,TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),?)
         ON DUPLICATE KEY UPDATE id=VALUES(id),proof=VALUES(proof),contact_hash=VALUES(contact_hash),
@@ -127,14 +127,14 @@ export class AuthService {
     catch { this.logger.warn('otp_delivery_failed'); }
     if (!accepted) {
       // Match the exact challenge so a failed send cannot delete a concurrent resend.
-      await this.db.query('DELETE FROM hyper_core_auth_challenges WHERE id=?', [id]);
+      await this.db.query('DELETE FROM hyper_core_otp_challenges WHERE id=?', [id]);
       throw new HttpException({ code: 'OTP_DELIVERY_FAILED', message: 'We could not send your login code. Please try again or contact support.' }, 503);
     }
     return result;
   }
 
   async cancelOtp(request: Request) {
-    await this.db.query('DELETE FROM hyper_core_auth_challenges WHERE session_hash=?', [
+    await this.db.query('DELETE FROM hyper_core_otp_challenges WHERE session_hash=?', [
       this.digest('session', request.sessionID),
     ]);
   }
@@ -143,11 +143,11 @@ export class AuthService {
     await this.limit('otp-verify-ip', request.ip ?? '', 60);
     const id = Buffer.from(input.challengeId, 'hex');
     const user = await this.db.transaction(async tx => {
-      const [candidate] = await tx.query('SELECT user_id FROM hyper_core_auth_challenges WHERE id=?', [id]);
+      const [candidate] = await tx.query('SELECT user_id FROM hyper_core_otp_challenges WHERE id=?', [id]);
       if (!candidate) return null;
       const account = await this.loadAccount(tx, String(candidate.user_id), true);
       const [challenge] = await tx.query(`SELECT channel, proof, contact_hash, session_hash, remaining
-        FROM hyper_core_auth_challenges WHERE id=? AND expires_at>UTC_TIMESTAMP(3) FOR UPDATE`, [id]);
+        FROM hyper_core_otp_challenges WHERE id=? AND expires_at>UTC_TIMESTAMP(3) FOR UPDATE`, [id]);
       if (!account?.is_active || !challenge?.remaining ||
           !timingSafeEqual(challenge.session_hash, this.digest('session', request.sessionID))) return null;
       const channel = challenge.channel as OtpChannel;
@@ -155,10 +155,10 @@ export class AuthService {
       const contact = this.contact(account, channel);
       if (!contact || !timingSafeEqual(challenge.contact_hash, this.digest('contact', contact))) return null;
       if (!timingSafeEqual(challenge.proof, this.digest('otp', input.challengeId, input.code))) {
-        await tx.query('UPDATE hyper_core_auth_challenges SET remaining=remaining-1 WHERE id=?', [id]);
+        await tx.query('UPDATE hyper_core_otp_challenges SET remaining=remaining-1 WHERE id=?', [id]);
         return null;
       }
-      await tx.query('DELETE FROM hyper_core_auth_challenges WHERE id=?', [id]);
+      await tx.query('DELETE FROM hyper_core_otp_challenges WHERE id=?', [id]);
       const flag = channel === 'email' ? 'email_verified' : 'phone_verified';
       await tx.query(`UPDATE ${accountTable(accountKind(account.role))} SET ${flag}=1 WHERE id=?`, [account.id]);
       account[flag] = 1;
@@ -208,7 +208,7 @@ export class AuthService {
       const changed = await tx.query(`UPDATE ${accountTable(accountKind(user.role))} SET password_hash=?
         WHERE id=? AND is_active=1 AND BINARY password_hash=?`, [password, id, user.password_hash]);
       if (changed.affectedRows !== 1) throw new ConflictException('Account changed. Sign in again');
-      await tx.query('DELETE FROM hyper_core_auth_challenges WHERE user_id=?', [id]);
+      await tx.query('DELETE FROM hyper_core_otp_challenges WHERE user_id=?', [id]);
     });
     user.password_hash = password;
     return this.startSession(request, user);
@@ -224,7 +224,7 @@ export class AuthService {
           WHERE id=?`, [Number(active), userId]);
         await tx.query(`INSERT INTO hyper_core_auth_accounts VALUES (?,?)
           ON DUPLICATE KEY UPDATE revision=VALUES(revision)`, [userId, randomBytes(16)]);
-        await tx.query('DELETE FROM hyper_core_auth_challenges WHERE user_id=?', [userId]);
+        await tx.query('DELETE FROM hyper_core_otp_challenges WHERE user_id=?', [userId]);
       }
       return { id: userId, active };
     });
@@ -255,7 +255,7 @@ export class AuthService {
     });
     if (randomInt(64) === 0) {
       await this.db.query('DELETE FROM hyper_core_auth_limits WHERE expires_at<UTC_TIMESTAMP(3) LIMIT 500');
-      await this.db.query('DELETE FROM hyper_core_auth_challenges WHERE expires_at<UTC_TIMESTAMP(3) LIMIT 500');
+      await this.db.query('DELETE FROM hyper_core_otp_challenges WHERE expires_at<UTC_TIMESTAMP(3) LIMIT 500');
     }
     if (!permitted) throw new HttpException('Too many attempts. Try again later', 429);
   }

@@ -4,7 +4,7 @@ import { PaginationDto } from '../../shared/http/pagination.dto';
 import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 import {
   AttendanceInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
-  QuoteInput, RescheduleInput, StatusInput, TravellerInput, bookingId,
+  QuoteInput, RescheduleInput, StatusInput, SavedPassengerInput, bookingId,
 } from './booking.dto';
 import { BookingsService } from './bookings.service';
 
@@ -72,26 +72,26 @@ export class SavedPassengersController {
     if (!Number.isSafeInteger(offset)) throw new NotFoundException('Page not found');
     return this.db.transaction('REPEATABLE READ', async tx => {
       const [count] = await tx.query('SELECT COUNT(*) AS total FROM shuttle_saved_passengers WHERE user_id=?', params);
-      const rows = await tx.query(`SELECT id,full_name AS fullName,phone,notes FROM shuttle_saved_passengers
+      const rows = await tx.query(`SELECT id,full_name AS fullName,phone FROM shuttle_saved_passengers
         WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?`, [...params, query.pageSize, offset]);
       return { items: rows.map(row => ({ ...row, id: String(row.id) })), page: query.page, pageSize: query.pageSize, total: Number(count.total) };
     });
   }
 
   @Post()
-  async create(@Req() request: AuthenticatedRequest, @Body() input: TravellerInput) {
+  async create(@Req() request: AuthenticatedRequest, @Body() input: SavedPassengerInput) {
     this.bookings.requireWrites();
-    const row = await this.db.query('INSERT INTO shuttle_saved_passengers (user_id,full_name,phone,notes) VALUES (?,?,?,?)',
-      [request.principal.id,input.fullName,input.phone ?? null,input.notes ?? null]);
+    const row = await this.db.query('INSERT INTO shuttle_saved_passengers (user_id,full_name,phone) VALUES (?,?,?)',
+      [request.principal.id,input.fullName,input.phone ?? null]);
     return { id: String(row.insertId) };
   }
 
   @Patch(':id')
-  async update(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() input: TravellerInput) {
+  async update(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() input: SavedPassengerInput) {
     this.bookings.requireWrites();
     if (!bookingId.test(id)) throw new NotFoundException('Saved passenger not found');
-    const row = await this.db.query('UPDATE shuttle_saved_passengers SET full_name=?,phone=?,notes=? WHERE id=? AND user_id=?',
-      [input.fullName,input.phone ?? null,input.notes ?? null,id,request.principal.id]);
+    const row = await this.db.query('UPDATE shuttle_saved_passengers SET full_name=?,phone=? WHERE id=? AND user_id=?',
+      [input.fullName,input.phone ?? null,id,request.principal.id]);
     if (!row.affectedRows) throw new NotFoundException('Saved passenger not found');
     return { id };
   }

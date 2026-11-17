@@ -1,21 +1,21 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { tripLocationJoins, tripLocationProjection as locations } from '../catalog/trip-location-projection';
 import type { EntityManager } from 'typeorm';
 import { AdminBookingsQuery } from './admin.dto';
 
-const cityId = 't.city_id';
-const direction = 't.direction';
+const cityId = locations.city_id;
+const direction = locations.direction;
 const tripDate = 't.trip_date';
 const departure = 't.departure_time';
 const joins = `FROM shuttle_bookings b
   JOIN shuttle_trips t ON t.id=b.trip_id
-  LEFT JOIN shuttle_locations a ON a.type=t.from_type AND a.id=t.from_location_id
-  LEFT JOIN shuttle_locations city ON city.type=t.to_type AND city.id=t.to_location_id`;
+  ${tripLocationJoins}`;
 const fields = `CAST(b.id AS CHAR) AS id,b.booking_number AS bookingNumber,
   b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,
   'shuttle' AS serviceMode,b.status,b.payment_status AS paymentStatus,
   b.passenger_total AS passengerTotal,CAST(b.trip_id AS CHAR) AS tripId,
-  CAST(t.from_location_id AS CHAR) AS from_location_id,CAST(t.to_location_id AS CHAR) AS to_location_id,t.from_type,t.to_type,CAST(${cityId} AS CHAR) AS cityId,${direction} AS direction,
+  CAST(t.from_location_id AS CHAR) AS from_location_id,CAST(t.to_location_id AS CHAR) AS to_location_id,trip_from.type AS from_type,trip_to.type AS to_type,CAST(${cityId} AS CHAR) AS cityId,${direction} AS direction,
   DATE_FORMAT(${tripDate},'%Y-%m-%d') AS tripDate,
   TIME_FORMAT(${departure},'%H:%i:%s') AS departureTime,
   b.hyper_core_revision AS revision`;
@@ -28,7 +28,7 @@ export function bookingFilter(query: AdminBookingsQuery) {
   if (query.cityId) { conditions.push(`${cityId}=?`); params.push(query.cityId); }
   if (query.q) {
     // LOCATE treats %, _ and quotes as literal text. All values remain bound parameters.
-    conditions.push("LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',b.booking_number,b.booker_name,b.booker_email,a.name,city.name)))>0");
+    conditions.push("LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',b.booking_number,b.booker_name,b.booker_email,trip_from.name,trip_to.name)))>0");
     params.push(query.q);
   }
   return { where: conditions.join(' AND '), params };

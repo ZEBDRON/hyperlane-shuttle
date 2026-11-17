@@ -189,9 +189,9 @@ test('catalog editor preserves trip fields, converts CAD to cents and omits empt
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true);
-  editor.item.set({ id: '7', from_type: 'airport', from_location_id: '1', to_type: 'city', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled', active: true });
+  editor.item.set({ id: '7', from_type: 'airport', from_location_id: '1', to_type: 'city', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, status: 'scheduled', active: true });
   editor.ngOnInit(); editor.values.driver_id = ''; editor.values.vehicle_id = ''; await editor.save();
-  assert.deepEqual(plain(writes[0]), ['trips', { active: true, from_type: 'airport', from_location_id: '1', to_type: 'city', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, booking_cutoff_minutes: 45, status: 'scheduled' }, '7']);
+  assert.deepEqual(plain(writes[0]), ['trips', { active: true, from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'scheduled' }, '7']);
   editor.allowed.set(false); await editor.save(); assert.equal(writes.length, 1);
 });
 
@@ -238,12 +238,17 @@ test('trip labels resolve both directions from canonical endpoint locations', ()
   assert.equal(app.tripName({ from_type: 'city', from_location_id: '9', to_type: 'airport', to_location_id: '1' }), 'Kitimat → Terrace');
 });
 
-test('changing a trip endpoint type clears stale IDs and selects the opposite endpoint type', () => {
+test('trip endpoint selectors infer location types and clear incompatible destinations', () => {
   const { CatalogEditor } = load('catalog-editor.ts', {});
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.ngOnInit();
-  Object.assign(editor.values, { from_type: 'city', from_location_id: '1', to_type: 'city', to_location_id: '9' });
-  editor.changed('from_type');
-  assert.equal(editor.values.to_type, 'airport');
-  assert.equal(editor.values.from_location_id, '');
+  editor.airports.set([{ id: '1', name: 'Terrace', active: true }]);
+  editor.cities.set([{ id: '9', name: 'Kitimat', active: true }, { id: '8', name: 'Prince Rupert', active: true }]);
+  assert(!editor.fields.some(field => ['from_type', 'to_type'].includes(field.key)));
+  Object.assign(editor.values, { from_location_id: '9', to_location_id: '8' });
+  editor.changed('from_location_id');
+  assert.equal(editor.values.from_location_id, '9');
   assert.equal(editor.values.to_location_id, '');
+  assert.deepEqual(plain(editor.fields.find(field => field.key === 'to_location_id').options).map(option => option.value), ['1']);
+  editor.values.to_location_id = '1'; editor.changed('from_location_id');
+  assert.equal(editor.values.to_location_id, '1');
 });

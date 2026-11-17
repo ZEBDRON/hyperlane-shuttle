@@ -17,7 +17,7 @@ interface TripLocations {
   id: number; active: number; from_type: string; from_location_id: number; to_type: string; to_location_id: number;
 }
 export interface Trip extends TripLocations {
-  trip_date: string; departure_time: string; booking_cutoff_minutes: number;
+  trip_date: string; departure_time: string;
   status: string; fare: string; seat_capacity: number | null; vehicle_active: number | null;
 }
 interface Promo {
@@ -61,8 +61,8 @@ export class BookingPricing {
 
   async requireKioskTrip(tx: EntityManager, tripId: string | undefined) {
     const [row] = await tx.query(`SELECT t.id FROM shuttle_trips t
-      JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND t.from_type='airport'
-      JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND t.to_type='city'
+      JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id
+      JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id
       WHERE t.id=? AND a.active=1
         AND c.active=1 AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')`, [tripId ?? null]);
     if (!row) throw new BadRequestException('Trip is unavailable at this kiosk');
@@ -75,9 +75,9 @@ export class BookingPricing {
   }
 
   async trip(tx: EntityManager, id: string | number, lock = false): Promise<Trip> {
-    const [trip] = await tx.query(`SELECT t.id,t.trip_date,t.departure_time,t.booking_cutoff_minutes,t.status,t.fare,
-      (t.active=1 AND a.active=1 AND c.active=1) AS active,t.from_type,t.from_location_id,t.to_type,t.to_location_id,
-      LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_locations a ON a.type=t.from_type AND a.id=t.from_location_id JOIN shuttle_locations c ON c.type=t.to_type AND c.id=t.to_location_id
+    const [trip] = await tx.query(`SELECT t.id,t.trip_date,t.departure_time,t.status,t.fare,
+      (t.active=1 AND a.active=1 AND c.active=1 AND a.type<>c.type) AS active,a.type AS from_type,t.from_location_id,c.type AS to_type,t.to_location_id,
+      LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_locations a ON a.id=t.from_location_id JOIN shuttle_locations c ON c.id=t.to_location_id
       LEFT JOIN shuttle_vehicles v ON v.id=t.vehicle_id WHERE t.id=?` + (lock ? ' FOR UPDATE' : ''), [id]);
     if (!trip) throw new BadRequestException('Trip not found');
     return trip;
@@ -85,8 +85,8 @@ export class BookingPricing {
 
   async requireSeats(tx: EntityManager, trip: Trip, total: number, exclude: number | null = null) {
     if (!trip.active || !['open','scheduled'].includes(trip.status) || !trip.vehicle_active ||
-      !(trip.seat_capacity > 0) || !trip.departure_time || trip.booking_cutoff_minutes < 0 ||
-      `${trip.trip_date} ${trip.departure_time}` <= localNow(trip.booking_cutoff_minutes)) throw new ConflictException('Trip is not accepting bookings');
+      !(trip.seat_capacity > 0) || !trip.departure_time ||
+      `${trip.trip_date} ${trip.departure_time}` <= localNow()) throw new ConflictException('Trip is not accepting bookings');
     const [row] = await tx.query(`SELECT COALESCE(SUM(passenger_total),0) AS reserved FROM shuttle_bookings
       WHERE trip_id=? AND status IN ('pending_payment','pending_confirmation','confirmed') AND (? IS NULL OR id<>?)`,
     [trip.id, exclude, exclude]);

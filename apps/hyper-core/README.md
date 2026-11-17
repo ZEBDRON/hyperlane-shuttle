@@ -20,17 +20,17 @@ HyperCore provides authentication, catalog, booking, payment, receipt and kiosk 
 
 ## Adding a trip
 
-In the admin app, open **Trips → Add trip**. Choose the airport, city, direction, service date and departure time, then enter capacity and fare. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. A trip needs an active assigned vehicle before customers can book it; capacity cannot exceed the vehicle capacity.
+In the admin app, open **Trips → Add trip**. Choose the From and To locations, service date and departure time, then enter capacity and fare. The destination selector offers locations of the opposite type. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. A trip needs an active assigned vehicle before customers can book it; capacity cannot exceed the vehicle capacity.
 
-Trip locations live directly on `shuttle_trips`. The canonical `from_type`, `from_location_id`, `to_type`, `to_location_id` fields define the trip endpoints. Only `city_id` and `direction` remain as generated projections. Trip endpoints cannot change after bookings are attached.
+Trip locations live directly on `shuttle_trips`. Only `from_location_id` and `to_location_id` define the trip endpoints; both reference `shuttle_locations.id`. Location types, city and direction are derived when queried. Trip endpoints cannot change after bookings are attached.
 
-The admin trips create/update API takes `from_type`, `from_location_id`, `to_type` and `to_location_id` instead of `route_id`. Public schedules use `/api/v1/catalog/trips?from_type=airport&from_location_id=1&to_type=city&to_location_id=9&trip_date=2030-11-15`. The routes catalog endpoint has been removed. Admin booking filters now use `cityId`; trip catalog filters use `city_id`.
+The admin trips create/update API takes only `from_location_id` and `to_location_id` for the endpoints; endpoint types are looked up and validated by the server. Public schedules use `/api/v1/catalog/trips?from_location_id=1&to_location_id=9&trip_date=2030-11-15`. The routes catalog endpoint has been removed. Admin booking filters now use `cityId`; trip catalog filters use `city_id`.
 
 ## Unified locations and database upgrade
 
 `shuttle_locations` stores both airports and cities using `type` (`airport` or `city`), `name` and `active`. Airport/city relationships are derived from trips. There are no separate `shuttle_airports`, `shuttle_cities` or `shuttle_routes` tables in the fresh schema. `code` and `region_name` are removed.
 
-Trips reference unified location IDs through `from_location_id`/`from_type` and `to_location_id`/`to_type`. Database foreign keys enforce the location type. Pickup points store a single `location_id`; the stop API uses `location_id` with `point_type`. Only `city_id` and trip `direction` remain as generated projections for city filtering and display.
+Trips reference unified location IDs through `from_location_id` and `to_location_id`. Database foreign keys enforce location existence and a CHECK rejects identical endpoints. Application validation requires one airport and one city; location types cannot be changed through the app. Pickup points store a single `location_id`; the stop API uses `location_id` with `point_type`. Trip endpoint types, `city_id` and `direction` are read-only SQL aliases derived by joining both locations, preserving existing display and filter responses without storing redundant trip columns.
 
 The admin and booking apps load `/api/v1/catalog/locations`. Airport/city tabs and selectors keep their current mobile layout. `/catalog/airports` and `/catalog/cities` remain filtered aliases over the same table, including their admin write endpoints. `/admin/catalog/locations` also supports creating/updating locations with `type`, `name` and `active`. Location type cannot change after creation. New airports get a default pickup point automatically.
 
@@ -82,8 +82,16 @@ The authentication flow uses four infrastructure tables. Each stores a different
 | --- | --- | --- |
 | `hyper_core_sessions` | Stores browser sessions, including the CSRF token, signed-in user ID, and authentication version. | Creates an anonymous session when requesting a CSRF token, regenerates the session after login or a password change, reads it on later requests, and destroys it on logout. Kiosk sessions use a separate cookie and store instance backed by this same table. |
 | `hyper_core_auth_accounts` | Stores an account revision used to invalidate existing sessions when account access changes. | Reads the revision when loading an account. Inserts or updates it when an admin disables or re-enables the account, preventing older sessions from becoming valid again after reactivation. |
-| `hyper_core_auth_challenges` | Stores pending OTP challenges with a hashed proof, contact and browser-session hashes, expiry, and remaining verification attempts. | Creates or replaces a challenge when requesting or resending a code. Checks the proof, expiry, contact, and browser session during verification. Decrements remaining attempts for incorrect codes. Deletes challenges after successful verification, cancellation, failed delivery, password changes, or account activation changes. |
+| `hyper_core_otp_challenges` | Stores pending OTP challenges with a hashed proof, contact and browser-session hashes, expiry, and remaining verification attempts. | Creates or replaces a challenge when requesting or resending a code. Checks the proof, expiry, contact, and browser session during verification. Decrements remaining attempts for incorrect codes. Deletes challenges after successful verification, cancellation, failed delivery, password changes, or account activation changes. |
 | `hyper_core_auth_limits` | Stores rate-limit counters keyed by operation and hashed IP address or account/contact identity. | Creates, increments, and checks counters during password login, registration, OTP requests, OTP verification, and password changes. Expired counters reset on the next attempt. Registration also uses a phone-identity row to serialize duplicate-phone checks. |
+
+The OTP table is now named `hyper_core_otp_challenges`. For an existing database, stop API/worker writers, take a backup and apply [20261117-rename-otp-challenges.sql](database/migrations/20261117-rename-otp-challenges.sql) before starting the updated backend:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261117-rename-otp-challenges.sql;
+```
+
+The rename preserves pending codes' hashed proofs, browser/contact bindings, expiry, attempt counters and indexes. Re-running the migration is safe when only the new table exists. If both names exist, it stops for review rather than discarding or merging pending codes; if neither exists, initialize the auth schema first. Fresh installs use the new name in `schema.sql`. The original `20261112-login-auth.sql` remains a historical migration that creates the old name; when upgrading through it, apply the rename afterward.
 
 These tables are actively used by [AuthService](src/app/modules/auth/auth.service.ts) and the [session middleware](src/main.ts). Keep all four in the current schema.
 
@@ -235,16 +243,16 @@ Apply [20261115-minimal-admin-columns.sql](database/migrations/20261115-minimal-
 
 ## Minimal driver and customer account columns
 
-After the staff split, apply [20261115-minimal-driver-user-columns.sql](database/migrations/20261115-minimal-driver-user-columns.sql) with the matching backend code, writers stopped and a backup verified. Drivers keep identity, contact, credential, verification, active and timestamp fields; their constant role/account type are computed in responses. Customers retain business type, company and profile/contact fields. Both tables drop obsolete `otp_code`, `otp_channel` and `otp_expires_at`; current OTP challenges remain in `hyper_core_auth_challenges`.
+After the staff split, apply [20261115-minimal-driver-user-columns.sql](database/migrations/20261115-minimal-driver-user-columns.sql) with the matching backend code, writers stopped and a backup verified. Drivers keep identity, contact, credential, verification, active and timestamp fields; their constant role/account type are computed in responses. Customers retain business type, company and profile/contact fields. Both tables drop obsolete `otp_code`, `otp_channel` and `otp_expires_at`; current OTP challenges remain in `hyper_core_otp_challenges`.
 
 
 ## Generic location IDs
 
 Apply [20261115-remove-airport-id.sql](database/migrations/20261115-remove-airport-id.sql) after the location merge, endpoint rename and private charter retirement. Install the matching API, admin and booking app versions together; stop all writers and verify a backup before running SQL. Do not restart old API/PHP clients afterward. Reload open forms to discard old payloads.
 
-The migration removes `airport_id` from `shuttle_locations`, `shuttle_trips` and `shuttle_pickup_points`, replacing the trip search index with `(from_location_id,to_location_id,trip_date)`. It preserves trip endpoints, stop ownership, bookings and their IDs. The city-to-airport association is discarded and can only be recovered from the backup. Kiosk destinations now come from future, active, open/scheduled airport-to-city trips to Kitimat or Prince Rupert, honoring the booking cutoff. A city can have trips from multiple airports.
+The migration removes `airport_id` from `shuttle_locations`, `shuttle_trips` and `shuttle_pickup_points`, replacing the trip search index with `(from_location_id,to_location_id,trip_date)`. It preserves trip endpoints, stop ownership, bookings and their IDs. The city-to-airport association is discarded and can only be recovered from the backup. Kiosk destinations now come from future, active, open/scheduled airport-to-city trips to Kitimat or Prince Rupert, until departure. A city can have trips from multiple airports.
 
-Trip create/update payloads and public schedule filters use `from_type`, `from_location_id`, `to_type`, `to_location_id`, plus the service date. Booking responses expose the same endpoints. Standard stops use `location_id` with `point_type`; location writes accept name/type/active with no airport association. Kiosk responses use `fromLocationId`/`toLocationId` for destinations and trips, and `locationId`/`pointType` for stops. Old airport-specific payloads are rejected. Generated `city_id` and `direction` remain for existing city filters and display compatibility.
+Trip create/update payloads and public schedule filters now use only `from_location_id` and `to_location_id`, plus the service date. Booking responses expose the same endpoints. Standard stops use `location_id` with `point_type`; location writes accept name/type/active with no airport association. Kiosk responses use `fromLocationId`/`toLocationId` for destinations and trips, and `locationId`/`pointType` for stops. Old airport-specific payloads are rejected. The API still returns derived `from_type`, `to_type`, `city_id` and `direction` fields for filters and display; these are no longer trip table columns.
 
 The SQL is re-runnable, validates canonical endpoints first, and refuses incomplete legacy migrations or unexpected external references. Historical migration scripts and their legacy fixtures intentionally retain the old column names to support upgrades. No application database is migrated automatically by applying source changes.
 
@@ -253,3 +261,33 @@ The SQL is re-runnable, validates canonical endpoints first, and refuses incompl
 Apply [20261115-remove-user-account-type.sql](database/migrations/20261115-remove-user-account-type.sql) after the staff split, with the matching backend installed, all writers stopped and a backup verified. It removes only `shuttle_users.account_type`. User roles determine the normalized API/profile `accountType`: `customer` → `individual`, `hotel` → `hotel`, `corporate` → `corporate`. Login, sessions, registration, kiosk registration and promotion eligibility retain this public contract. `shuttle_bookings.account_type` remains a historical pricing snapshot.
 
 The migration rejects mismatched legacy role/type combinations instead of rewriting business classifications. Review conflicts before re-running; do not use `--force`. Contact/company data, passwords, verification flags, IDs and timestamps are preserved. The SQL is safe to re-run and is not applied to your application database automatically.
+
+## Saved passenger notes cleanup
+
+Apply [20261115-remove-saved-passenger-notes.sql](database/migrations/20261115-remove-saved-passenger-notes.sql) with matching API/booking app versions installed, writers stopped and a backup verified. The saved-passenger API accepts and returns only names and phone numbers alongside its IDs; notes are no longer accepted or displayed. The migration drops only `shuttle_saved_passengers.notes`, preserving saved-passenger IDs, owners, names, phones and creation timestamps. Booking-specific traveller notes remain available. The SQL is safe to re-run; discarded saved notes require the backup to recover.
+
+## Simplified trip locations
+
+After completing the earlier location migrations, back up the database, stop all writers and apply [20261117-simplify-trip-locations.sql](database/migrations/20261117-simplify-trip-locations.sql) before restarting the updated apps:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261117-simplify-trip-locations.sql;
+```
+
+This affects only `shuttle_trips`: it removes `from_type`, `to_type`, `city_id`, `direction` and any remaining generated `airport_id`. It validates the existing endpoint pairs, replaces composite type foreign keys with location-ID foreign keys, and creates `(from_location_id,to_location_id,trip_date)` for schedule searches. Existing trips, endpoint IDs, driver/vehicle assignments and booking/payment links are preserved. Unrelated constraints and indexes remain. The migration supports older constraint names, refuses invalid endpoint data before altering the table and can be re-run.
+
+Location types are immutable through the catalog APIs. Trip writes reject missing locations, identical IDs and same-type pairs, and block endpoint changes after bookings are attached. Public schedule searches and pricing require active locations with opposite types. Types and city/direction values remain available as derived response fields; do not send `from_type`/`to_type` in trip write or schedule requests.
+
+Focused verification: `node --test apps/hyper-core/tests/admin.test.cjs apps/hyper-core/tests/admin-client.test.cjs apps/admin/tests/api-wiring.test.cjs apps/hyper-core/tests/trip-location-simplification.test.cjs`. The MariaDB test uses a disposable database with no network listener and covers fresh installs, upgrades, retries, derived fields in both directions, invalid data, foreign keys and retained booking/payment links.
+
+## Booking until departure
+
+`booking_cutoff_minutes` has been removed from trip storage, catalog payloads and the admin editor. Pricing/reservation and kiosk availability now accept future departures without an advance cutoff window. At or after departure, booking is rejected. Trip/location/vehicle activity, bookable trip status and seat-capacity checks still apply.
+
+Back up the database, stop writers and apply [20261117-remove-booking-cutoff.sql](database/migrations/20261117-remove-booking-cutoff.sql) before restarting the updated apps:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261117-remove-booking-cutoff.sql;
+```
+
+The migration drops only the per-trip setting and dependent cutoff checks/indexes, preserves trips and booking/payment links, and can be re-run. It also works if the column is already absent. No global cutoff setting replaces it.

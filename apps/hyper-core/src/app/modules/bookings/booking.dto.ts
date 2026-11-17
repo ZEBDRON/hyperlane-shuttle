@@ -7,9 +7,12 @@ import {
 export const bookingId = /^[1-9]\d{0,9}$/;
 const nonBlank = /\S/;
 
-export class TravellerInput {
+export class SavedPassengerInput {
   @IsString() @Matches(nonBlank) @MaxLength(255) fullName: string;
   @IsOptional() @IsString() @MaxLength(50) phone?: string;
+}
+
+export class TravellerInput extends SavedPassengerInput {
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;
 }
 

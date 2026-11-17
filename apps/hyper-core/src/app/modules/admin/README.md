@@ -75,3 +75,5 @@ npx ngc -p apps/admin/tsconfig.app.json --noEmit
 Tests load actual TypeScript services/controllers, exercise DTO validation and role metadata, check session creation and PHP bcrypt compatibility, validate SQL parameter binding, compile the Nest module, and inspect registered routes without listening on a port. SQL execution uses test doubles; production MySQL integration, browser cookie/CORS behavior and real payment/notification delivery require a running configured environment.
 
 Airports and cities are types in `shuttle_locations`. Their catalog endpoints are filtered aliases; the admin app reads the unified `locations` catalog. Location type is immutable, and cities can select an associated airport for kiosk eligibility.
+
+Trip forms and payloads use only `from_location_id` and `to_location_id`. The backend joins unified locations for endpoint types, city and direction; those values remain in read responses but are not stored on trips. Creating a trip requires an airport/city pair, and location types are immutable.

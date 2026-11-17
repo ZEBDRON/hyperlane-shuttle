@@ -159,7 +159,7 @@ export class BookingPage implements OnInit {
     const [toType, toId] = to.split(':');
     if (!fromId || !toId || fromType === toType) return undefined;
     return {
-      from_type: fromType, from_location_id: fromId, to_type: toType, to_location_id: toId,
+      from_location_id: fromId, to_location_id: toId,
     };
   }
   protected get departure() { return this.trips().find(trip => trip.id === this.trip.controls.tripId.value); }

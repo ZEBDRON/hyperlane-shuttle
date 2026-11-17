@@ -78,19 +78,23 @@ export class CatalogEditor implements OnInit, AfterViewInit {
             label: string;
         }[], required = false, locked = false): Field => ({ key, label, kind: 'select', options, required, locked });
         const number = (key: string, label: string, min: number, max = 2147483647): Field => ({ key, label, kind: 'number', min, max, required: true });
-        const endpoint = (side: 'from' | 'to') => this.options(this.values[side + '_type'] === 'city' ? this.cities() : this.airports(), row => String(row['name']), side + '_location_id');
-        const types = [{ value: 'airport', label: 'Airport' }, { value: 'city', label: 'City' }];
+        const endpoint = (side: 'from' | 'to') => {
+            const locations = [...this.airports().map(row => ({ ...row, type: 'airport' })), ...this.cities().map(row => ({ ...row, type: 'city' }))];
+            const origin = locations.find(row => row.id === this.values['from_location_id']);
+            const choices = side === 'to' && origin ? locations.filter(row => row.type !== origin.type) : locations;
+            return this.options(choices, row => String(row['name']) + (row['type'] === 'airport' ? ' · Airport' : ' · City'), side + '_location_id');
+        };
         switch (this.resource()) {
             case 'airports': return [text('name', 'Airport name', true)];
             case 'cities': return [text('name', 'City name', true)];
             case 'stops': return [text('name', 'Pickup point name', true), select('point_type', 'Location type', [{ value: 'airport', label: 'Airport' }, { value: 'city', label: 'City' }], true), select('owner_id', this.values['point_type'] === 'city' ? 'City' : 'Airport', this.options(this.values['point_type'] === 'city' ? this.cities() : this.airports(), row => String(row['name']), 'owner_id'), true), { key: 'address', label: 'Address', kind: 'textarea', max: 4096 }];
             case 'vehicles': return [text('unit_number', 'Unit number', true, 100), text('plate_number', 'License plate', false, 100), text('make_model', 'Make and model'), text('colour', 'Colour', false, 100), number('passenger_capacity', 'Passenger capacity', 1), { key: 'description', label: 'Description', kind: 'textarea', max: 4096 }];
-            case 'trips': return [select('from_type', 'From type', types, true), select('from_location_id', 'From', endpoint('from'), true), select('to_type', 'To type', types, true), select('to_location_id', 'To', endpoint('to'), true), { key: 'trip_date', label: 'Service date (Vancouver)', kind: 'date', required: true }, { key: 'departure_time', label: 'Departure time (Vancouver)', kind: 'time', required: true }, select('driver_id', 'Driver', this.options(this.drivers(), row => String(row['fullName']), 'driver_id')), select('vehicle_id', 'Vehicle', this.options(this.vehicles(), row => String(row['unit_number']) + ' · ' + String(row['passenger_capacity']) + ' seats', 'vehicle_id')), number('seat_capacity', 'Seat capacity', 1), { ...number('fare_dollars', 'Fare per passenger (CAD)', 0, 99999999.99), step: '0.01' }, number('booking_cutoff_minutes', 'Booking cutoff before departure (minutes)', 0), select('status', 'Trip status', ['scheduled', 'open', 'full', 'delayed', 'departed', 'completed', 'cancelled'].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })), true)];
+            case 'trips': return [select('from_location_id', 'From', endpoint('from'), true), select('to_location_id', 'To', endpoint('to'), true), { key: 'trip_date', label: 'Service date (Vancouver)', kind: 'date', required: true }, { key: 'departure_time', label: 'Departure time (Vancouver)', kind: 'time', required: true }, select('driver_id', 'Driver', this.options(this.drivers(), row => String(row['fullName']), 'driver_id')), select('vehicle_id', 'Vehicle', this.options(this.vehicles(), row => String(row['unit_number']) + ' · ' + String(row['passenger_capacity']) + ' seats', 'vehicle_id')), number('seat_capacity', 'Seat capacity', 1), { ...number('fare_dollars', 'Fare per passenger (CAD)', 0, 99999999.99), step: '0.01' }, select('status', 'Trip status', ['scheduled', 'open', 'full', 'delayed', 'departed', 'completed', 'cancelled'].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })), true)];
         }
     }
     ngOnInit() {
         const item = this.item() as unknown as Record<string, string | number | boolean | null> | null;
-        this.values = { active: true, is_default: false, point_type: 'airport', from_type: 'airport', to_type: 'city', status: 'scheduled', seat_capacity: 1, passenger_capacity: 1, fare_dollars: 0, booking_cutoff_minutes: 60 };
+        this.values = { active: true, is_default: false, point_type: 'airport', status: 'scheduled', seat_capacity: 1, passenger_capacity: 1, fare_dollars: 0 };
         for (const field of this.fields) {
             if (item?.[field.key] != null)
                 this.values[field.key] = item[field.key] as string | number | boolean;
@@ -109,12 +113,11 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     ngAfterViewInit() { this.dialog?.nativeElement.showModal(); }
     changed(key: string) {
         if (key === 'point_type') this.values['owner_id'] = '';
-        if (key === 'from_type' || key === 'to_type') {
-            const side = key === 'from_type' ? 'from' : 'to';
-            const opposite = side === 'from' ? 'to' : 'from';
-            this.values[side + '_location_id'] = '';
-            this.values[opposite + '_type'] = this.values[key] === 'airport' ? 'city' : 'airport';
-            this.values[opposite + '_location_id'] = '';
+        if (key === 'from_location_id') {
+            const locations = [...this.airports().map(row => ({ ...row, type: 'airport' })), ...this.cities().map(row => ({ ...row, type: 'city' }))];
+            const from = locations.find(row => row.id === this.values['from_location_id']);
+            const to = locations.find(row => row.id === this.values['to_location_id']);
+            if (from && to && from.type === to.type) this.values['to_location_id'] = '';
         }
     }
     cancel(event: Event) { event.preventDefault(); if (!this.busy())

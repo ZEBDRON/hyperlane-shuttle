@@ -56,7 +56,7 @@ export class BookingEditor implements OnInit {
         this.closed.emit();
         return;
       }
-      this.locations = { from_type: booking.from_type, from_location_id: booking.from_location_id, to_type: booking.to_type, to_location_id: booking.to_location_id };
+      this.locations = { from_location_id: booking.from_location_id, to_location_id: booking.to_location_id };
       this.revision = Number(booking.revision);
       this.pickupOptions.set(this.stopsFor(stops, booking.from_type, booking.from_location_id));
       this.dropoffOptions.set(this.stopsFor(stops, booking.to_type, booking.to_location_id));

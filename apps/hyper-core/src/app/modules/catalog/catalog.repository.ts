@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { CatalogQuery } from './catalog.dto';
+import { tripLocationJoins, tripLocationProjection } from './trip-location-projection';
 
 export enum CatalogResource {
   Locations = 'locations',
@@ -19,7 +20,7 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
-    columns: 'id,city_id,direction,from_type,from_location_id,to_type,to_location_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,booking_cutoff_minutes,status,active',
+    columns: 'id,from_location_id,to_location_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,status,active',
   },
 };
 
@@ -43,33 +44,34 @@ export class CatalogRepository {
     if (resource === CatalogResource.Cities) where.push("type='city'");
     const params: string[] = [];
     if (resource === CatalogResource.Stops) where.push('user_address_id IS NULL');
-    if (publicRead) where.push('active=1');
+    if (publicRead) where.push(resource === CatalogResource.Trips ? 't.active=1' : 'active=1');
     if (resource === CatalogResource.Trips) {
-      if (query.city_id) { where.push('city_id=?'); params.push(query.city_id); }
-      for (const key of ['from_type', 'from_location_id', 'to_type', 'to_location_id'] as const) {
-        if (query[key]) { where.push(key + '=?'); params.push(query[key]); }
+      if (query.city_id) { where.push(tripLocationProjection.city_id + '=?'); params.push(query.city_id); }
+      for (const key of ['from_location_id', 'to_location_id'] as const) {
+        if (query[key]) { where.push('t.' + key + '=?'); params.push(query[key]); }
       }
-      if (query.trip_date) { where.push('trip_date=?'); params.push(query.trip_date); }
+      if (query.trip_date) { where.push('t.trip_date=?'); params.push(query.trip_date); }
       if (publicRead) {
-        where.push("status IN ('scheduled','open') AND departure_time IS NOT NULL");
+        where.push("t.status IN ('scheduled','open') AND t.departure_time IS NOT NULL");
         const clock = Object.fromEntries(vancouverClock.formatToParts(new Date()).map(part => [part.type, part.value]));
-        where.push('(trip_date > ? OR (trip_date = ? AND departure_time >= ?))');
+        where.push('(t.trip_date > ? OR (t.trip_date = ? AND t.departure_time > ?))');
         const today = `${clock.year}-${clock.month}-${clock.day}`;
         params.push(today, today, `${clock.hour}:${clock.minute}:${clock.second}`);
-        where.push("EXISTS (SELECT 1 FROM shuttle_locations a WHERE a.type=shuttle_trips.from_type AND a.id=shuttle_trips.from_location_id AND a.active=1)");
-        where.push("EXISTS (SELECT 1 FROM shuttle_locations c WHERE c.type=shuttle_trips.to_type AND c.id=shuttle_trips.to_location_id AND c.active=1)");
+        where.push("trip_from.active=1 AND trip_to.active=1 AND trip_from.type<>trip_to.type");
       }
     }
     const filter = where.join(' AND ');
-    const order = resource === CatalogResource.Trips ? 'trip_date,departure_time,id' : 'id';
+    const order = resource === CatalogResource.Trips ? 't.trip_date,t.departure_time,t.id' : 'id';
     // Keep staff assignments out of the public schedule.
     const selection = publicRead && resource === CatalogResource.Trips
-      ? 'id,city_id,direction,from_type,from_location_id,to_type,to_location_id,trip_date,departure_time,fare,status,active'
+      ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,active'
       : columns;
+    const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins}` : name;
+    const projectedSelection = resource === CatalogResource.Trips ? this.tripSelection(selection) : selection;
     return this.db.transaction('REPEATABLE READ', async tx => {
-      const [count] = await tx.query(`SELECT COUNT(*) AS total FROM ${name} WHERE ${filter}`, params);
+      const [count] = await tx.query(`SELECT COUNT(*) AS total FROM ${source} WHERE ${filter}`, params);
       const rows: CatalogRow[] = await tx.query(
-        `SELECT ${selection} FROM ${name} WHERE ${filter} ORDER BY ${order} LIMIT ? OFFSET ?`,
+        `SELECT ${projectedSelection} FROM ${source} WHERE ${filter} ORDER BY ${order} LIMIT ? OFFSET ?`,
         [...params, query.pageSize, offset],
       );
       return { items: rows.map(row => this.present(row)), total: Number(count.total), page: query.page, pageSize: query.pageSize };
@@ -78,6 +80,10 @@ export class CatalogRepository {
 
   async find(tx: EntityManager, resource: CatalogResource, id: string, lock = false) {
     const { name, columns } = tables[resource];
+    if (resource === CatalogResource.Trips) {
+      const [row] = await tx.query(`SELECT ${this.tripSelection(columns)} FROM ${name} t ${tripLocationJoins} WHERE t.id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
+      return row as CatalogRow | undefined;
+    }
     const standard = resource === CatalogResource.Stops ? ' AND user_address_id IS NULL' :
       resource === CatalogResource.Airports ? " AND type='airport'" : resource === CatalogResource.Cities ? " AND type='city'" : '';
     const [row] = await tx.query(
@@ -99,6 +105,11 @@ export class CatalogRepository {
       Object.values(values),
     );
     return String(result.insertId);
+  }
+
+  private tripSelection(columns: string) {
+    const derived = Object.entries(tripLocationProjection).map(([name, expression]) => `${expression} AS ${name}`);
+    return [...columns.split(',').map(column => 't.' + column), ...derived].join(',');
   }
 
   present(row: CatalogRow) {

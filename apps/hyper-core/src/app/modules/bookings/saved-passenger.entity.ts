@@ -5,7 +5,6 @@ export const savedPassengerEntity = tableSchema('shuttle_saved_passengers', {
   user_id: { type: 'int' },
   full_name: { type: 'varchar', length: 255 },
   phone: { type: 'varchar', length: 50, nullable: true },
-  notes: { type: 'text', nullable: true },
   created_at: { type: 'timestamp', nullable: true },
 }, {
   indices: [

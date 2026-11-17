@@ -80,17 +80,26 @@ export class CatalogService {
         };
       }
       case CatalogResource.Trips: {
-        const { from_type, from_location_id, to_type, to_location_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, booking_cutoff_minutes, status, seat_capacity } = input as TripInput;
+        const { from_location_id, to_location_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, status, seat_capacity } = input as TripInput;
         const existing = id ? await this.repository.find(tx, resource, id) : undefined;
         if (existing) {
-          if ((String(existing.from_location_id) !== from_location_id || String(existing.to_location_id) !== to_location_id || existing.from_type !== from_type || existing.to_type !== to_type) || (status === 'completed' && existing.status !== 'completed')) {
+          if ((String(existing.from_location_id) !== from_location_id || String(existing.to_location_id) !== to_location_id) || (status === 'completed' && existing.status !== 'completed')) {
             const [booking] = await tx.query('SELECT id FROM shuttle_bookings WHERE trip_id=? LIMIT 1 FOR UPDATE', [id]);
             if (booking) throw new ConflictException('Trip endpoints cannot change while bookings are attached. Use the existing trip workflow for completion');
           }
         }
-        if (from_type === to_type) throw new BadRequestException('Choose an airport and a city');
-        await this.requireLocation(tx, from_type, from_location_id);
-        await this.requireLocation(tx, to_type, to_location_id);
+        if (from_location_id === to_location_id) throw new BadRequestException('Departure and destination must be different');
+        const locations = new Map<string, string>();
+        for (const locationId of [from_location_id, to_location_id].sort((a, b) => Number(a) - Number(b))) {
+          const location = await this.repository.find(tx, CatalogResource.Locations, locationId, true);
+          if (!location) throw new BadRequestException('Unknown trip location');
+          locations.set(locationId, String(location.type));
+        }
+        const fromType = locations.get(from_location_id);
+        const toType = locations.get(to_location_id);
+        if (!['airport', 'city'].includes(String(fromType)) || !['airport', 'city'].includes(String(toType)) || fromType === toType) {
+          throw new BadRequestException('Choose an airport and a city');
+        }
         const vehicle = vehicle_id ? await this.repository.find(tx, CatalogResource.Vehicles, vehicle_id, true) : undefined;
         if (vehicle_id && !vehicle) throw new BadRequestException('Unknown vehicle');
         const capacity = seat_capacity ?? (existing ? Number(existing.seat_capacity) : Number(vehicle?.passenger_capacity));
@@ -109,11 +118,11 @@ export class CatalogService {
         }
         const fare = `${Math.floor(fare_cents / 100)}.${String(fare_cents % 100).padStart(2, '0')}`;
         return {
-          from_type, from_location_id, to_type, to_location_id,
+          from_location_id, to_location_id,
           trip_date, departure_time: `${departure_time}:00`,
           seat_capacity: capacity,
           driver_id: driver_id ?? null, vehicle_id: vehicle_id ?? null, fare,
-          booking_cutoff_minutes, status, active,
+          status, active,
         };
       }
     }

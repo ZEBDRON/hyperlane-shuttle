@@ -43,24 +43,19 @@ export class VehicleInput extends ActiveInput {
 
 export class TripInput extends ActiveInput {
   @IsOptional() @IsInt() @Min(1) @Max(2147483647) seat_capacity?: number;
-  @IsIn(locationTypes) from_type: LocationType;
   @Matches(id) from_location_id: string;
-  @IsIn(locationTypes) to_type: LocationType;
   @Matches(id) to_location_id: string;
   @Matches(serviceDate) @IsDateString({ strict: true }) trip_date: string;
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) departure_time: string;
   @IsOptional() @Matches(id) driver_id?: string;
   @IsOptional() @Matches(id) vehicle_id?: string;
   @IsInt() @Min(0) @Max(9999999999) fare_cents: number;
-  @IsInt() @Min(0) @Max(2147483647) booking_cutoff_minutes: number;
   @IsIn(tripStatuses) status: typeof tripStatuses[number];
 }
 
 export class CatalogQuery extends PaginationDto {
   @IsOptional() @Matches(id) city_id?: string;
-  @IsOptional() @IsIn(locationTypes) from_type?: LocationType;
   @IsOptional() @Matches(id) from_location_id?: string;
-  @IsOptional() @IsIn(locationTypes) to_type?: LocationType;
   @IsOptional() @Matches(id) to_location_id?: string;
   @IsOptional() @Matches(serviceDate) @IsDateString({ strict: true }) trip_date?: string;
 }

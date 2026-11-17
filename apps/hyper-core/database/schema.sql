@@ -7,7 +7,7 @@ CREATE TABLE `hyper_core_auth_accounts` (
   PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
-CREATE TABLE `hyper_core_auth_challenges` (
+CREATE TABLE `hyper_core_otp_challenges` (
   `user_id` int(11) NOT NULL,
   `channel` enum('email','phone') NOT NULL,
   `id` binary(16) NOT NULL,
@@ -194,7 +194,6 @@ CREATE TABLE `shuttle_saved_passengers` (
   `user_id` int(11) NOT NULL,
   `full_name` varchar(255) NOT NULL,
   `phone` varchar(50) DEFAULT NULL,
-  `notes` text DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `fk_shuttle_saved_passengers_user` (`user_id`),
@@ -244,34 +243,30 @@ CREATE TABLE `shuttle_pickup_points` (
 
 CREATE TABLE `shuttle_trips` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `from_type` enum('airport','city') NOT NULL,
   `from_location_id` int(11) NOT NULL,
-  `to_type` enum('airport','city') NOT NULL,
   `to_location_id` int(11) NOT NULL,
-  `city_id` int(11) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then `to_location_id` when `from_type` = 'city' and `to_type` = 'airport' then `from_location_id` end) STORED,
-  `direction` varchar(15) GENERATED ALWAYS AS (case when `from_type` = 'airport' and `to_type` = 'city' then 'airport_to_city' when `from_type` = 'city' and `to_type` = 'airport' then 'city_to_airport' end) STORED,
   `trip_date` date NOT NULL,
   `departure_time` time DEFAULT NULL,
   `seat_capacity` int(11) NOT NULL,
   `driver_id` int(11) DEFAULT NULL,
   `vehicle_id` int(11) DEFAULT NULL,
   `fare` decimal(10,2) NOT NULL DEFAULT 0.00,
-  `booking_cutoff_minutes` int(11) NOT NULL DEFAULT 60,
   `status` enum('scheduled','open','full','delayed','departed','completed','cancelled') NOT NULL DEFAULT 'open',
   `active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `fk_shuttle_trips_from` (`from_location_id`,`from_type`),
-  KEY `fk_shuttle_trips_to` (`to_location_id`,`to_type`),
+  KEY `fk_shuttle_trips_from` (`from_location_id`),
+  KEY `fk_shuttle_trips_to` (`to_location_id`),
   KEY `fk_shuttle_trips_driver` (`driver_id`),
   KEY `fk_shuttle_trips_vehicle` (`vehicle_id`),
   KEY `idx_shuttle_trips_locations_date` (`from_location_id`,`to_location_id`,`trip_date`),
   KEY `idx_shuttle_trips_reminder_departure` (`trip_date`,`departure_time`),
   CONSTRAINT `chk_shuttle_trip_capacity` CHECK (`seat_capacity` > 0),
   CONSTRAINT `fk_shuttle_trips_driver` FOREIGN KEY (`driver_id`) REFERENCES `shuttle_drivers` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_shuttle_trips_from` FOREIGN KEY (`from_location_id`,`from_type`) REFERENCES `shuttle_locations` (`id`,`type`),
-  CONSTRAINT `fk_shuttle_trips_to` FOREIGN KEY (`to_location_id`,`to_type`) REFERENCES `shuttle_locations` (`id`,`type`),
+  CONSTRAINT `chk_shuttle_trip_endpoints` CHECK (`from_location_id`<>`to_location_id`),
+  CONSTRAINT `fk_shuttle_trips_from` FOREIGN KEY (`from_location_id`) REFERENCES `shuttle_locations` (`id`),
+  CONSTRAINT `fk_shuttle_trips_to` FOREIGN KEY (`to_location_id`) REFERENCES `shuttle_locations` (`id`),
   CONSTRAINT `fk_shuttle_trips_vehicle` FOREIGN KEY (`vehicle_id`) REFERENCES `shuttle_vehicles` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 

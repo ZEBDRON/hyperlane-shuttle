@@ -1,11 +1,12 @@
 import { BadRequestException, Controller, Get, Injectable, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { tripLocationJoins, tripLocationProjection as locations } from '../catalog/trip-location-projection';
 import { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { PaginationDto } from '../../shared/http/pagination.dto';
 import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 
-const from = "FROM shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id";
-const fields = 'b.id,b.booking_number AS bookingNumber,\'shuttle\' AS serviceMode,CAST(t.city_id AS CHAR) AS cityId,t.direction,t.from_type,CAST(t.from_location_id AS CHAR) AS from_location_id,t.to_type,CAST(t.to_location_id AS CHAR) AS to_location_id,CAST(b.trip_id AS CHAR) AS tripId,b.status,b.passenger_total AS passengerTotal,t.trip_date AS tripDate,t.departure_time AS departureTime';
+const from = `FROM shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id ${tripLocationJoins}`;
+const fields = `b.id,b.booking_number AS bookingNumber,'shuttle' AS serviceMode,CAST(${locations.city_id} AS CHAR) AS cityId,${locations.direction} AS direction,trip_from.type AS from_type,CAST(t.from_location_id AS CHAR) AS from_location_id,trip_to.type AS to_type,CAST(t.to_location_id AS CHAR) AS to_location_id,CAST(b.trip_id AS CHAR) AS tripId,b.status,b.passenger_total AS passengerTotal,t.trip_date AS tripDate,t.departure_time AS departureTime`;
 
 @Injectable()
 export class BookingAccess {

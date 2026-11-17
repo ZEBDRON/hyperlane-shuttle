@@ -5,7 +5,7 @@ import type { Page } from '@hyperlane-shuttle/api-contracts';
 import { ShuttleAuthClient, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 import { bookingError } from './booking-api';
 
-interface SavedPassenger { id: string; fullName: string; phone: string | null; notes: string | null }
+interface SavedPassenger { id: string; fullName: string; phone: string | null }
 
 @Component({
   selector: 'app-saved-passengers',
@@ -24,7 +24,6 @@ interface SavedPassenger { id: string; fullName: string; phone: string | null; n
           <li>
             <h3>{{ person.fullName }}</h3>
             @if (person.phone) { <p><a [href]="'tel:' + person.phone">{{ person.phone }}</a></p> }
-            @if (person.notes) { <p class="passenger-notes">{{ person.notes }}</p> }
           </li>
         } @empty {
           <li>Saved passengers will appear here automatically from your bookings.</li>
@@ -38,7 +37,6 @@ interface SavedPassenger { id: string; fullName: string; phone: string | null; n
     ul { list-style: none; padding: 0; margin: 1rem 0 0; }
     li { padding: 1rem; margin: .75rem 0; border: 1px solid #e2e8f0; border-radius: 16px; background: #fbfdff; overflow-wrap: anywhere; }
     h3, p { margin: 0 0 .4rem; }
-    .passenger-notes { white-space: pre-line; color: #64748b; }
   `],
 })
 export class SavedPassengers implements OnInit {

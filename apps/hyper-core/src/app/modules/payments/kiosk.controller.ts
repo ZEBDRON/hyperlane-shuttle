@@ -11,11 +11,11 @@ import { BookingPricing, cents, localNow } from '../bookings/booking-pricing';
 import { BookingsService } from '../bookings/bookings.service';
 import { PaymentsService } from './payments.service';
 
-const destinations = `FROM shuttle_trips t JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND t.from_type='airport'
-  JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND t.to_type='city'
+const destinations = `FROM shuttle_trips t JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id
+  JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id
   WHERE a.active=1 AND t.active=1 AND c.active=1
   AND t.status IN ('open','scheduled')
-  AND TIMESTAMP(t.trip_date,t.departure_time)>TIMESTAMPADD(MINUTE,t.booking_cutoff_minutes,?)
+  AND TIMESTAMP(t.trip_date,t.departure_time)>?
   AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')`;
 
 @Controller('kiosk')
@@ -70,8 +70,8 @@ export class KioskController {
       FROM shuttle_trips t JOIN shuttle_vehicles v ON v.id=t.vehicle_id AND v.active=1
       JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND a.active=1 JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND c.active=1
       WHERE t.active=1 AND t.status IN ('open','scheduled') AND t.trip_date=?
-      AND t.from_type='airport' AND t.to_type='city' AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')
-      AND TIMESTAMP(t.trip_date,t.departure_time)>TIMESTAMPADD(MINUTE,t.booking_cutoff_minutes,?)
+      AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')
+      AND TIMESTAMP(t.trip_date,t.departure_time)>?
       ORDER BY t.departure_time,t.id LIMIT 200`, [date, localNow()]);
     return { items: items.map(({ fare, ...row }) => ({ ...row, id: String(row.id), fromLocationId: String(row.fromLocationId), toLocationId: String(row.toLocationId),
       remaining: Number(row.remaining), fareCents: cents(fare) })) };
