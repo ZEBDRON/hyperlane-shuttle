@@ -313,3 +313,28 @@ SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migra
 ```
 
 Both indexes are included in the fresh schema and ORM metadata. The migration preserves booking data and existing indexes and can be re-run. Schedule index creation for a quiet period on a large database. Compare `EXPLAIN` plans for the seat and promotion queries against representative data to measure the benefit.
+
+## Admin Google sign-in
+
+The admin login page supports Google alongside email/password. Google authentication grants access only when the verified Gmail or Google Workspace email matches an existing active row in `shuttle_admins`. Its role and permissions come from the database. It does not create accounts, promote customers/drivers, or bypass inactive-account checks. No schema changes are required.
+
+Google sign-in is always enabled in development, staging and production; there is no feature flag. Each environment must supply its admin URL and OAuth credentials; startup fails clearly if required configuration is missing. Set these backend environment values for each deployment:
+
+```dotenv
+ADMIN_APP_URL=http://localhost:4201
+GOOGLE_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=YOUR_WEB_CLIENT_SECRET
+```
+
+Use a Google OAuth client of type **Web application**. In Google Cloud, configure:
+
+| Environment | Authorized JavaScript origin | Authorized redirect URI |
+| --- | --- | --- |
+| Local | `http://localhost:4201` | `http://localhost:4201/auth/callback` |
+| Staging | `https://admin.staging.hyperlane.ca` | `https://admin.staging.hyperlane.ca/auth/callback` |
+
+For production, substitute the actual admin origin. `ADMIN_APP_URL` must match an entry in `CORS_ORIGINS`; hosted deployments require HTTPS. Configure the OAuth consent screen and, while the Google project is in testing, add the administrators as test users. Restart Hyper Core after changing credentials. The admin host must serve `index.html` for `/auth/callback`; the deployment script supplies the SPA rewrite rules.
+
+The frontend obtains a CSRF-protected authorization URL, redirects to Google, then posts the returned code/state to Hyper Core. Hyper Core validates a single-use, five-minute browser-session state and exchanges the code with PKCE. Identity is fetched directly from Google's HTTPS userinfo endpoint using the server-obtained access token. The client secret and Google access token remain on the backend; neither is returned to the frontend or saved in its session. Successful login rotates the existing Hyper Core session and CSRF token. Cancellation, stale state, invalid Google responses and unauthorized accounts return to sign-in with a useful message. Google accounts using unrelated third-party email addresses must use password sign-in because Google is not authoritative for those email accounts.
+
+Endpoints: `GET /api/v1/admin/auth/google` returns only feature availability; `POST /api/v1/admin/auth/google/start` and `POST /api/v1/admin/auth/google/callback` require the existing CSRF cookie/header protection. Keep credentials in ignored environment files or the deployment secret store.

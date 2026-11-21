@@ -82,3 +82,19 @@ test('permission failures and conflicting writes are never retried', async () =>
     assert.equal(writes, 1);
   }
 });
+
+test('Google admin start and callback use CSRF, credentials and the rotated session token', async () => {
+  const calls = [];
+  const client = createClient({
+    get: url => of(url.endsWith('/csrf') ? { csrfToken: 'bootstrap' } : { enabled: true }),
+    request: (method, url, options) => { calls.push({ method, url, options }); return of(url.endsWith('/callback') ? { profile: { role: 'super_admin' }, csrfToken: 'google-rotated' } : { url: 'https://accounts.google.com/o/oauth2/v2/auth' }); },
+  });
+  assert.equal((await client.googleOptions()).enabled, true);
+  await client.startGoogle();
+  assert.equal((await client.finishGoogle('code', 'state')).role, 'super_admin');
+  await client.write('/admin/bookings/1/status', {}, 'PATCH');
+  assert(calls.every(call => call.options.withCredentials));
+  assert.equal(calls[0].options.headers['X-CSRF-Token'], 'bootstrap');
+  assert.equal(calls[1].options.body.code, 'code');
+  assert.equal(calls[2].options.headers['X-CSRF-Token'], 'google-rotated');
+});

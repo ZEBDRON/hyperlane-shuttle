@@ -22,6 +22,20 @@ export class AdminAuthClient {
     return session.profile;
   }
 
+  googleOptions() {
+    return firstValueFrom(this.http.get<{ enabled: boolean }>(this.base + '/admin/auth/google', this.options));
+  }
+
+  startGoogle() {
+    return this.write<{ url: string }>('/admin/auth/google/start', {}, 'POST');
+  }
+
+  async finishGoogle(code: string, state: string) {
+    const session = await this.write<AuthSession>('/admin/auth/google/callback', { code, state }, 'POST');
+    this.csrfToken = session.csrfToken;
+    return session.profile;
+  }
+
   async logout() {
     await this.write('/admin/auth/logout', {}, 'POST');
     this.csrfToken = undefined;

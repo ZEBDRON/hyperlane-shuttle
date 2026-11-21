@@ -26,13 +26,13 @@ const baseToken = Symbol('apiBase');
 
 // Exercise the actual application methods with isolated Angular/HTTP adapters.
 // HTTP/database integration is covered separately in a configured environment.
-function load(filename, api, auth, http) {
+function load(filename, api, auth, http, browser = {}) {
   const exports = {};
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/app', filename), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, experimentalDecorators: true },
   }).outputText;
   vm.runInNewContext(code, {
-    exports, console, Intl, Date, setTimeout, clearTimeout, URL, Blob,
+    exports, console, Intl, Date, setTimeout, clearTimeout, URL, URLSearchParams, Blob, window: browser,
     require: name => {
       if (name === '@angular/core') return {
         Component: decorator, Injectable: decorator, ViewChild: decorator, HostListener: decorator,
@@ -251,4 +251,52 @@ test('trip endpoint selectors infer location types and clear incompatible destin
   assert.deepEqual(plain(editor.fields.find(field => field.key === 'to_location_id').options).map(option => option.value), ['1']);
   editor.values.to_location_id = '1'; editor.changed('from_location_id');
   assert.equal(editor.values.to_location_id, '1');
+});
+
+test('Google callback removes the authorization code from the URL and accepts the admin session', async () => {
+  const calls = [];
+  const browser = { location: { pathname: '/auth/callback', search: '?code=code&state=state' }, history: { replaceState: (...args) => calls.push(['clear', ...args]) } };
+  const auth = { finishGoogle: async (code, state) => { calls.push(['finish', code, state]); return profile; } };
+  const { App } = load('app.ts', {}, auth, {}, browser);
+  const app = new App(); app.accept = async account => app.profile.set(account);
+  await app.ngOnInit();
+  assert.equal(calls[0][0], 'clear');
+  assert.deepEqual(calls[1], ['finish', 'code', 'state']);
+  assert.equal(app.profile().role, 'super_admin');
+  assert.equal(app.checking(), false);
+});
+
+test('Google denial stays on sign-in and exposes retry without authenticating', async () => {
+  const browser = { location: { pathname: '/auth/callback', search: '?error=access_denied&state=state' }, history: { replaceState() {} } };
+  const { App } = load('app.ts', {}, { googleOptions: async () => ({ enabled: true }), finishGoogle: async () => { throw new Error('Must not authenticate'); } }, {}, browser);
+  const app = new App(); await app.ngOnInit();
+  assert.equal(app.profile(), null);
+  assert.match(app.error(), /cancelled or declined/);
+  assert.equal(app.googleEnabled(), true);
+});
+
+test('Google sign-in validates the navigation target and recovers when unavailable', async () => {
+  const destinations = [];
+  const browser = { location: { assign: url => destinations.push(url) } };
+  const auth = { startGoogle: async () => ({ url: 'https://accounts.google.com/o/oauth2/v2/auth?state=test' }) };
+  const { App } = load('app.ts', {}, auth, {}, browser);
+  const app = new App(); await app.signInWithGoogle();
+  assert.equal(destinations.length, 1);
+  app.busy.set(false); auth.startGoogle = async () => ({ url: 'https://untrusted.invalid' });
+  await app.signInWithGoogle();
+  assert.equal(destinations.length, 1);
+  assert.equal(app.busy(), false);
+  assert.match(app.error(), /Unable to start/);
+});
+
+test('Google callback displays the actual account or session error instead of a generic failure', async () => {
+  for (const message of ['No admin account is registered for this Google email.', 'Your admin account is inactive.', 'Google sign-in expired. Please try again.']) {
+    const browser = { location: { pathname: '/auth/callback', search: '?code=code&state=state' }, history: { replaceState() {} } };
+    const error = new HttpErrorResponse(); error.status = 401; error.error = { message };
+    const auth = { finishGoogle: async () => { throw error; }, googleOptions: async () => ({ enabled: true }) };
+    const { App } = load('app.ts', {}, auth, {}, browser);
+    const app = new App(); await app.ngOnInit();
+    assert.equal(app.error(), message);
+    assert.equal(app.profile(), null);
+  }
 });

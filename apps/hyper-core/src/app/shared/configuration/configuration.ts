@@ -83,7 +83,17 @@ export function configuration() {
       (appEnv !== 'production' && /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY)))) {
     throw new Error('Invalid Stripe Checkout configuration');
   }
+  const googleApp = new URL(url('ADMIN_APP_URL'));
+  if ((!origins.includes(googleApp.origin) || googleApp.pathname !== '/' || googleApp.search || googleApp.hash || googleApp.username || googleApp.password)) {
+    throw new Error('ADMIN_APP_URL must be an allowed CORS origin without a path');
+  }
+  const adminGoogle = {
+    clientId: required('GOOGLE_CLIENT_ID'), clientSecret: required('GOOGLE_CLIENT_SECRET'),
+    redirectUri: new URL('/auth/callback', googleApp).toString(),
+  };
+  if (!/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/.test(adminGoogle.clientId)) throw new Error('Invalid GOOGLE_CLIENT_ID');
   return {
+    adminGoogle,
     stripe: { enabled: stripeEnabled, key: env.STRIPE_SECRET_KEY, webhook: env.STRIPE_WEBHOOK_SECRET,
       currency, description: env.STRIPE_PAYMENT_DESCRIPTION || 'Hyperlane shuttle booking',
       returnUrl: stripeEnabled ? url('BOOKING_APP_URL') : undefined,

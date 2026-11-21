@@ -25,6 +25,7 @@ Module._resolveFilename = function(name, ...args) {
 };
 const load = name => require(path.join(__dirname, '../src/app', name + '.ts'));
 const { AuthService } = load('modules/auth/auth.service');
+const { AdminGoogleAuth, GoogleCallbackInput } = load('modules/admin/admin-google-auth');
 const { AdminModule } = load('modules/admin/admin.module');
 const { AdminAuthController } = load('modules/admin/admin-auth.controller');
 const { AdminBookingsController } = load('modules/admin/admin-bookings.controller');
@@ -639,4 +640,110 @@ test('phone OTP lookup retains international/local candidates and cross-account 
   assert.match(lookup.sql, /UNION ALL SELECT .* FROM shuttle_drivers WHERE REGEXP_REPLACE/);
   assert.match(lookup.sql, /LIMIT 2$/);
   assert(!queries.some(call => call.sql.includes('INSERT INTO hyper_core_otp_challenges')));
+});
+
+test('Google admin login only authenticates existing active admins and rotates the browser session', async () => {
+  for (const candidate of [account, { ...account, role: 'customer' }, { ...account, role: 'driver' }, { ...account, is_active: 0 }, null]) {
+    const queries = [];
+    const db = { transaction: work => work(db), query: async (sql, args) => {
+      queries.push({ sql, args });
+      if (sql.includes('SELECT attempts')) return [{ attempts: 1 }];
+      if (sql.includes('FROM shuttle_admins')) return candidate ? [candidate] : [];
+      return [];
+    } };
+    const service = new AuthService(db, config, {});
+    const { req, calls } = request();
+    if (candidate === account) {
+      const result = await service.loginGoogleAdmin(req, ' ADMIN@EXAMPLE.COM ');
+      assert.equal(result.profile.role, 'super_admin');
+      assert.equal(calls.regenerated, 1);
+      assert.equal(calls.saved, 1);
+      assert.equal(req.session.userId, String(account.id));
+      assert(result.csrfToken);
+    } else {
+      await assert.rejects(service.loginGoogleAdmin(req, 'admin@example.com'), error => error.getStatus() === 401);
+      assert.equal(calls.regenerated, 0);
+    }
+    assert.deepEqual(queries.find(call => call.sql.includes('FROM shuttle_admins')).args, ['admin@example.com']);
+    assert(!queries.some(call => /INSERT INTO shuttle_(users|admins|account_identities)/.test(call.sql)));
+  }
+});
+
+test('Google authorization binds a saved five-minute state and PKCE verifier to the browser', async () => {
+  const service = new AdminGoogleAuth({ get: () => ({ clientId: 'client.apps.googleusercontent.com', clientSecret: 'secret', redirectUri: 'http://localhost:4201/auth/callback' }) }, { limitAdminGoogle: async () => {} });
+  const { req, calls } = request();
+  const { url } = await service.start(req);
+  const parsed = new URL(url);
+  assert.equal(parsed.origin, 'https://accounts.google.com');
+  assert.equal(parsed.searchParams.get('redirect_uri'), 'http://localhost:4201/auth/callback');
+  assert.equal(parsed.searchParams.get('state'), req.session.adminGoogle.state);
+  assert.equal(parsed.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(parsed.searchParams.get('code_challenge'), require('node:crypto').createHash('sha256').update(req.session.adminGoogle.verifier).digest('base64url'));
+  assert(!url.includes('secret'));
+  assert.equal(calls.saved, 1);
+});
+
+test('Google callback rejects missing, mismatched and expired browser state before contacting Google', async t => {
+  const original = global.fetch;
+  t.after(() => { global.fetch = original; });
+  global.fetch = async () => { throw new Error('Must not contact Google'); };
+  const service = new AdminGoogleAuth({ get: () => ({ clientId: 'client', clientSecret: 'secret' }) }, { limitAdminGoogle: async () => {} });
+  for (const pending of [undefined, { state: 'expected', verifier: 'verifier', expires: Date.now() - 1 }, { state: 'other', verifier: 'verifier', expires: Date.now() + 60000 }]) {
+    const { req } = request(); req.session.adminGoogle = pending;
+    await assert.rejects(service.finish(req, { code: 'code', state: 'expected' }), /Google sign-in expired/);
+    assert.equal(req.session.adminGoogle, undefined);
+  }
+});
+
+test('Google callback exchanges the bound code on the server, verifies Google identity and consumes state', async t => {
+  const original = global.fetch; t.after(() => { global.fetch = original; });
+  const requests = [], authenticated = [];
+  const settings = { clientId: 'client', clientSecret: 'secret', redirectUri: 'http://localhost:4201/auth/callback' };
+  let identity = { sub: 'google-subject', email: 'admin@gmail.com', email_verified: true };
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true, json: async () => url.endsWith('/token') ? { access_token: 'server-only-token', token_type: 'Bearer' } : identity };
+  };
+  const service = new AdminGoogleAuth({ get: () => settings }, { limitAdminGoogle: async () => {}, loginGoogleAdmin: async (req, email) => { authenticated.push(email); return { profile: { role: 'super_admin' }, csrfToken: 'fresh' }; } });
+  const make = () => { const { req } = request(); req.session.adminGoogle = { state: 'state', verifier: 'pkce', expires: Date.now() + 60000 }; return req; };
+  const req = make();
+  const result = await service.finish(req, { code: 'authorization-code', state: 'state' });
+  assert.equal(result.csrfToken, 'fresh');
+  assert.deepEqual(authenticated, ['admin@gmail.com']);
+  assert.equal(requests[0].url, 'https://oauth2.googleapis.com/token');
+  assert.equal(requests[0].options.body.get('client_secret'), 'secret');
+  assert.equal(requests[0].options.body.get('code_verifier'), 'pkce');
+  assert.equal(requests[1].url, 'https://openidconnect.googleapis.com/v1/userinfo');
+  assert.equal(requests[1].options.headers.Authorization, 'Bearer server-only-token');
+  assert(!JSON.stringify(result).includes('server-only-token'));
+  await assert.rejects(service.finish(req, { code: 'authorization-code', state: 'state' }), /expired/);
+  for (const bad of [null, {}, { ...identity, email_verified: false }, { ...identity, email: 'admin@thirdparty.invalid' }, { ...identity, sub: undefined }]) {
+    identity = bad;
+    await assert.rejects(service.finish(make(), { code: 'code', state: 'state' }), error => error.getStatus() === 401);
+  }
+  assert.equal(authenticated.length, 1);
+  identity = { sub: 'workspace-subject', email: 'admin@hyperlane.ca', email_verified: true, hd: 'hyperlane.ca' };
+  await service.finish(make(), { code: 'code', state: 'state' });
+  assert.equal(authenticated[1], 'admin@hyperlane.ca');
+  global.fetch = async () => ({ ok: false });
+  await assert.rejects(service.finish(make(), { code: 'rejected-code', state: 'state' }), /could not be verified/);
+});
+
+test('Google endpoints disable cleanly without credentials and callback DTO rejects missing fields', async () => {
+  const service = new AdminGoogleAuth({ get: () => null }, {});
+  assert.equal(service.enabled(), false);
+  await assert.rejects(service.start(request().req), error => error.getStatus() === 503);
+  await assert.rejects(validation.transform({ code: '', state: 'state' }, { type: 'body', metatype: GoogleCallbackInput }));
+  await assert.rejects(validation.transform({ code: 'code', state: 'state', access_token: 'forged' }, { type: 'body', metatype: GoogleCallbackInput }));
+});
+
+test('Google admin login distinguishes unprovisioned and inactive accounts without creating one', async () => {
+  for (const [candidate, code] of [[null, 'GOOGLE_ADMIN_NOT_FOUND'], [{ ...account, is_active: 0 }, 'GOOGLE_ADMIN_INACTIVE']]) {
+    const db = { transaction: work => work(db), query: async sql => {
+      if (sql.includes('SELECT attempts')) return [{ attempts: 1 }];
+      if (sql.includes('FROM shuttle_admins')) return candidate ? [candidate] : [];
+      return [];
+    } };
+    await assert.rejects(new AuthService(db, config, {}).loginGoogleAdmin(request().req, 'admin@gmail.com'), error => error.getResponse().code === code);
+  }
 });

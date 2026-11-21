@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminGoogleAuth } from './admin-google-auth';
 import { AuthModule } from '../auth/auth.module';
 import { BookingsModule } from '../bookings/bookings.module';
 import { CatalogModule } from '../catalog/catalog.module';
@@ -14,6 +15,6 @@ import { AdminDriversController } from './admin-drivers.controller';
 @Module({
   imports: [AuthModule, BookingsModule, CatalogModule],
   controllers: [AdminAuthController, AdminBookingsController, AdminCatalogController, AdminDashboardController, AdminDriversController, AdminAccountsController],
-  providers: [AdminBookingsService, AdminDashboardService],
+  providers: [AdminGoogleAuth, AdminBookingsService, AdminDashboardService],
 })
 export class AdminModule {}

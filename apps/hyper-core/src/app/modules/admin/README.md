@@ -77,3 +77,5 @@ Tests load actual TypeScript services/controllers, exercise DTO validation and r
 Airports and cities are types in `shuttle_locations`. Their catalog endpoints are filtered aliases; the admin app reads the unified `locations` catalog. Location type is immutable, and cities can select an associated airport for kiosk eligibility.
 
 Trip forms and payloads use only `from_location_id` and `to_location_id`. The backend joins unified locations for endpoint types, city and direction; those values remain in read responses but are not stored on trips. Creating a trip requires an airport/city pair, and location types are immutable.
+
+Admin Google sign-in is described in the [Hyper Core setup guide](../../../../README.md#admin-google-sign-in). It uses existing active admin accounts and permissions, with password sign-in retained. Enable it through backend OAuth configuration; no admin registration or schema migration is added.

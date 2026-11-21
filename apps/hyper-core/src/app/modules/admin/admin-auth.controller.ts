@@ -6,11 +6,12 @@ import { Configuration } from '../../shared/configuration/configuration';
 import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { LoginInput } from '../auth/auth.dto';
 import { AuthService } from '../auth/auth.service';
+import { AdminGoogleAuth, GoogleCallbackInput } from './admin-google-auth';
 import { ADMIN_ROLES } from './admin.roles';
 
 @Controller('admin/auth')
 export class AdminAuthController {
-  constructor(private readonly auth: AuthService, private readonly config: ConfigService) {}
+  constructor(private readonly auth: AuthService, private readonly config: ConfigService, private readonly google: AdminGoogleAuth) {}
 
   @Get('csrf')
   csrf(@Req() request: Request) {
@@ -23,6 +24,19 @@ export class AdminAuthController {
   login(@Req() request: Request, @Body() input: LoginInput) {
     // Check the role before rotating or authenticating the session.
     return this.auth.login(request, input, ADMIN_ROLES);
+  }
+
+  @Get('google')
+  googleOptions() { return { enabled: this.google.enabled() }; }
+
+  @Post('google/start')
+  @HttpCode(200)
+  googleStart(@Req() request: Request) { return this.google.start(request); }
+
+  @Post('google/callback')
+  @HttpCode(200)
+  googleCallback(@Req() request: Request, @Body() input: GoogleCallbackInput) {
+    return this.google.finish(request, input);
   }
 
   @Get('me')

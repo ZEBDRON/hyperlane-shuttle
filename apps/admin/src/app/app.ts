@@ -17,6 +17,7 @@ export class App implements OnInit, OnDestroy {
     detailDialog?: ElementRef<HTMLDialogElement>;
     readonly profile = signal<AccountProfile | null>(null);
     readonly checking = signal(true);
+    readonly googleEnabled = signal(false);
     readonly busy = signal(false);
     readonly loading = signal(false);
     readonly error = signal('');
@@ -69,17 +70,51 @@ export class App implements OnInit, OnDestroy {
     ];
     readonly bookingStatuses = ['pending_confirmation', 'confirmed', 'completed', 'pending_payment', 'cancelled', 'rejected', 'no_show'];
     async ngOnInit() {
+        const callback = window.location.pathname === '/auth/callback';
+        const params = new URLSearchParams(window.location.search);
+        if (callback) window.history.replaceState({}, '', '/');
         try {
-            await this.accept(await this.auth.me());
+            if (callback) {
+                if (params.has('error')) {
+                    this.error.set('Google sign-in was cancelled or declined. Please try again.');
+                } else if (params.get('code') && params.get('state')) {
+                    await this.accept(await this.auth.finishGoogle(params.get('code')!, params.get('state')!));
+                } else {
+                    this.error.set('Google sign-in is incomplete. Please try again.');
+                }
+            } else {
+                await this.accept(await this.auth.me());
+            }
         }
         catch (e) {
-            if (e instanceof HttpErrorResponse && e.status === 403)
+            if (callback) this.error.set(e instanceof HttpErrorResponse && e.status >= 400 && e.status < 500 && typeof e.error?.message === 'string'
+                ? e.error.message : 'Google sign-in could not be completed. Please try again.');
+            else if (e instanceof HttpErrorResponse && e.status === 403)
                 this.error.set('This account does not have admin access. Sign in with an administrator account.');
             else if (!(e instanceof HttpErrorResponse && e.status === 401))
                 this.error.set('Unable to connect. Check that the HyperCore API is running, then try signing in.');
         }
         finally {
             this.checking.set(false);
+        }
+        if (!this.profile()) {
+            try { this.googleEnabled.set((await this.auth.googleOptions()).enabled); }
+            catch { this.googleEnabled.set(false); }
+        }
+    }
+
+    async signInWithGoogle() {
+        if (this.busy()) return;
+        this.busy.set(true);
+        this.error.set('');
+        try {
+            const { url } = await this.auth.startGoogle();
+            const target = new URL(url);
+            if (target.origin !== 'https://accounts.google.com' || target.pathname !== '/o/oauth2/v2/auth') throw new Error('Invalid sign-in destination');
+            window.location.assign(target.toString());
+        } catch {
+            this.error.set('Unable to start Google sign-in. Please try again or sign in with your password.');
+            this.busy.set(false);
         }
     }
     get canWrite() { return !this.demo() && ['super_admin', 'airport_admin', 'dispatcher'].includes(this.profile()?.role || ''); }

@@ -6,3 +6,11 @@
   --line: #ececf4;
   --bg: #f7f8fc;
 }
+
+.login-divider { display: flex; align-items: center; gap: 14px; margin: 22px 0; color: var(--muted); font-size: 13px; }
+.login-divider::before, .login-divider::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+.google-sign-in { width: 100%; min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 16px; background: #fff; border: 1px solid #dadce0; border-radius: 8px; color: #3c4043; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.google-sign-in:hover { background: #f8f9fa; border-color: #b9bdc5; }
+.google-sign-in:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
+.google-sign-in:disabled { opacity: .6; cursor: wait; }
+.google-sign-in svg { flex-shrink: 0; }

@@ -90,6 +90,23 @@ export class AuthService {
     return this.startSession(request, user);
   }
 
+  async limitAdminGoogle(request: Request) {
+    await this.limit('admin-google-ip', request.ip ?? '', 30);
+  }
+
+  async loginGoogleAdmin(request: Request, email: string) {
+    const normalized = email.trim().toLowerCase();
+    await this.limit('admin-google-account', normalized, 10);
+    const [user] = await this.db.query(`SELECT ${accountProjection('admin')}, HEX(a.revision) AS revision
+      FROM shuttle_admins u LEFT JOIN hyper_core_auth_accounts a ON a.user_id=u.id WHERE u.email=? LIMIT 1`, [normalized]) as Account[];
+    if (!user) throw new UnauthorizedException({ code: 'GOOGLE_ADMIN_NOT_FOUND', message: 'No admin account is registered for this Google email. Ask an administrator to add your account.' });
+    if (user.is_active !== 1) throw new UnauthorizedException({ code: 'GOOGLE_ADMIN_INACTIVE', message: 'Your admin account is inactive. Contact an administrator to restore access.' });
+    if (!['super_admin', 'airport_admin', 'dispatcher', 'read_only'].includes(user.role)) {
+      throw new UnauthorizedException({ code: 'GOOGLE_ADMIN_ROLE_INVALID', message: 'This account does not have admin access.' });
+    }
+    return this.startSession(request, user);
+  }
+
   async registerCustomer(request: Request, input: CustomerRegisterInput) {
     await this.register({ ...input, password: randomBytes(32).toString('hex') }, request.ip ?? '');
     return this.requestOtp(request, { channel: 'phone', identifier: input.phone });
