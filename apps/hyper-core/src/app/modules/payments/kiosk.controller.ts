@@ -13,9 +13,9 @@ import { PaymentsService } from './payments.service';
 
 const destinations = `FROM shuttle_trips t JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id
   JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id
-  WHERE a.active=1 AND t.active=1 AND c.active=1
-  AND t.status IN ('open','scheduled')
-  AND TIMESTAMP(t.trip_date,t.departure_time)>?
+  WHERE a.active=1 AND c.active=1
+  AND t.status='open'
+  AND COALESCE(t.estimated_departure_at,TIMESTAMP(t.trip_date,t.departure_time))>?
   AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')`;
 
 @Controller('kiosk')
@@ -64,14 +64,14 @@ export class KioskController {
     if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date) {
       throw new BadRequestException('Date must be a valid calendar date');
     }
-    const items = await this.db.query(`SELECT t.id,t.from_location_id AS fromLocationId,t.to_location_id AS toLocationId,t.trip_date AS date,t.departure_time AS departureTime,t.fare,
+    const items = await this.db.query(`SELECT t.id,t.from_location_id AS fromLocationId,t.to_location_id AS toLocationId,t.trip_date AS date,t.departure_time AS departureTime,t.estimated_departure_at AS estimatedDepartureAt,t.fare,
       GREATEST(0,LEAST(t.seat_capacity,v.passenger_capacity)-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b
         WHERE b.trip_id=t.id AND b.status IN ('pending_payment','pending_confirmation','confirmed')),0)) AS remaining
       FROM shuttle_trips t JOIN shuttle_vehicles v ON v.id=t.vehicle_id AND v.active=1
       JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND a.active=1 JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND c.active=1
-      WHERE t.active=1 AND t.status IN ('open','scheduled') AND t.trip_date=?
+      WHERE t.status='open' AND t.trip_date=?
       AND LOWER(TRIM(c.name)) IN ('kitimat','prince rupert')
-      AND TIMESTAMP(t.trip_date,t.departure_time)>?
+      AND COALESCE(t.estimated_departure_at,TIMESTAMP(t.trip_date,t.departure_time))>?
       ORDER BY t.departure_time,t.id LIMIT 200`, [date, localNow()]);
     return { items: items.map(({ fare, ...row }) => ({ ...row, id: String(row.id), fromLocationId: String(row.fromLocationId), toLocationId: String(row.toLocationId),
       remaining: Number(row.remaining), fareCents: cents(fare) })) };

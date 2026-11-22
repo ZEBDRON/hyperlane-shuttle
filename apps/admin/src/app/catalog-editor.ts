@@ -7,7 +7,7 @@ type Values = Record<string, string | number | boolean>;
 interface Field {
     key: string;
     label: string;
-    kind?: 'number' | 'select' | 'date' | 'time' | 'textarea';
+    kind?: 'number' | 'select' | 'date' | 'time' | 'datetime-local' | 'textarea';
     required?: boolean;
     max?: number;
     min?: number;
@@ -39,7 +39,7 @@ interface Field {
             <input [id]="field.key" [name]="field.key" [type]="field.kind || 'text'" [(ngModel)]="values[field.key]" [required]="!!field.required" [attr.min]="field.min" [attr.max]="field.kind === 'number' ? field.max : null" [attr.step]="field.step || (field.kind === 'number' ? '1' : null)" [maxlength]="field.kind === 'number' ? 255 : field.max || 255" [pattern]="field.pattern || '.*'" [disabled]="busy() || !!field.locked">
           }
         }
-        <label class="checkbox-label"><input name="active" type="checkbox" [(ngModel)]="values['active']" [disabled]="busy()"> Active</label>
+        @if (resource() !== 'trips') { <label class="checkbox-label"><input name="active" type="checkbox" [(ngModel)]="values['active']" [disabled]="busy()"> Active</label> }
         @if (resource() === 'stops') { <label class="checkbox-label"><input name="is_default" type="checkbox" [(ngModel)]="values['is_default']" [disabled]="busy()"> Default pickup point</label> }
 
         @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
@@ -79,6 +79,11 @@ export class CatalogEditor implements OnInit, AfterViewInit {
             result.push({ value: selected, label: `Current assignment #${selected}` });
         return result;
     }
+    get tripStatusChoices(): string[] {
+        const current = (this.item() as { status?: string } | null)?.status;
+        const next: Record<string, string[]> = { draft: ['open', 'cancelled'], open: ['draft', 'departed', 'cancelled'], departed: ['completed'], completed: [], cancelled: [] };
+        return current ? [current, ...(next[current] || [])] : ['draft', 'open'];
+    }
     get fields(): Field[] {
         const text = (key: string, label: string, required = false, max = 255): Field => ({ key, label, required, max });
         const select = (key: string, label: string, options: {
@@ -98,7 +103,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
             case 'cities': return [text('name', 'City name', true)];
             case 'stops': return [text('name', 'Pickup point name', true), select('point_type', 'Location type', [{ value: 'city', label: 'City' }, { value: 'airport', label: 'Airport' }], true), select('owner_id', this.values['point_type'] === 'city' ? 'City' : 'Airport', this.options(this.values['point_type'] === 'city' ? this.cities() : this.airports(), row => String(row['name']), 'owner_id'), true)];
             case 'vehicles': return [text('unit_number', 'Unit number', true, 100), text('plate_number', 'License plate', false, 100), text('make_model', 'Make and model'), text('colour', 'Colour', false, 100), number('passenger_capacity', 'Passenger capacity', 1), { key: 'description', label: 'Description', kind: 'textarea', max: 4096 }];
-            case 'trips': return [select('from_location_id', 'From', endpoint('from'), true), select('to_location_id', 'To', endpoint('to'), true), { key: 'trip_date', label: 'Service date (Vancouver)', kind: 'date', required: true }, { key: 'departure_time', label: 'Departure time (Vancouver)', kind: 'time', required: true }, select('driver_id', 'Driver', this.options(this.drivers(), row => String(row['fullName']), 'driver_id')), select('vehicle_id', 'Vehicle', this.options(this.vehicles(), row => String(row['unit_number']) + ' · ' + String(row['passenger_capacity']) + ' seats', 'vehicle_id')), number('seat_capacity', 'Seat capacity', 1), { ...number('fare_dollars', 'Fare per passenger (CAD)', 0, 99999999.99), step: '0.01' }, select('status', 'Trip status', ['scheduled', 'open', 'full', 'delayed', 'departed', 'completed', 'cancelled'].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })), true)];
+            case 'trips': return [select('from_location_id', 'From', endpoint('from'), true), select('to_location_id', 'To', endpoint('to'), true), { key: 'trip_date', label: 'Service date (Vancouver)', kind: 'date', required: true }, { key: 'departure_time', label: 'Departure time (Vancouver)', kind: 'time', required: true }, select('driver_id', 'Driver', this.options(this.drivers(), row => String(row['fullName']), 'driver_id')), select('vehicle_id', 'Vehicle', this.options(this.vehicles(), row => String(row['unit_number']) + ' · ' + String(row['passenger_capacity']) + ' seats', 'vehicle_id')), number('seat_capacity', 'Seat capacity', 1), { ...number('fare_dollars', 'Fare per passenger (CAD)', 0, 99999999.99), step: '0.01' }, { key: 'estimated_departure_at', label: 'Estimated departure (optional, local time)', kind: 'datetime-local' }, select('status', 'Trip status', this.tripStatusChoices.map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })), true)];
         }
     }
     ngOnInit() {
@@ -107,7 +112,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
         if (this.resource() === 'locations') this.values['type'] = this.defaultLocationType();
         if (this.resource() === 'stops') Object.assign(this.values, { point_type: this.pickupLocation()?.type || this.defaultLocationType(), owner_id: this.pickupLocation()?.id || '', is_default: false });
         if (this.resource() === 'vehicles') this.values['passenger_capacity'] = 1;
-        if (this.resource() === 'trips') Object.assign(this.values, { status: 'scheduled', seat_capacity: 1, fare_dollars: 0 });
+        if (this.resource() === 'trips') Object.assign(this.values, { status: 'draft', seat_capacity: 1, fare_dollars: 0 });
         for (const field of this.fields) {
             if (item?.[field.key] != null)
                 this.values[field.key] = item[field.key] as string | number | boolean;
@@ -124,6 +129,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
                 this.values['fare_dollars'] = Number(item['fare_cents'] || 0) / 100;
                 this.values['departure_time'] = String(item['departure_time'] || '').slice(0, 5);
                 this.values['trip_date'] = String(item['trip_date'] || '').slice(0, 10);
+                this.values['estimated_departure_at'] = String(item['estimated_departure_at'] || '').replace(' ', 'T').slice(0, 16);
             }
         }
     }
@@ -143,7 +149,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     async save() {
         if (!this.allowed() || this.busy() || this.placeSelecting())
             return;
-        const payload: Record<string, unknown> = { active: !!this.values['active'] };
+        const payload: Record<string, unknown> = this.resource() === 'trips' ? { estimated_departure_at: null } : { active: !!this.values['active'] };
         for (const field of this.fields) {
             const value = this.values[field.key];
             if (field.required && (value === '' || value == null || (typeof value === 'string' && !value.trim()))) {

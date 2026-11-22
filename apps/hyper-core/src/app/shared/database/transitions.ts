@@ -12,8 +12,9 @@ const payments: Record<PaymentStatus, readonly PaymentStatus[]> = {
   manual: [PaymentStatus.Paid], paid: [],
 };
 const trips: Record<TripStatus, readonly TripStatus[]> = {
-  scheduled: [TripStatus.Open, TripStatus.Cancelled],
-  open: [TripStatus.Completed, TripStatus.Cancelled], cancelled: [], completed: [],
+  draft: [TripStatus.Open, TripStatus.Cancelled],
+  open: [TripStatus.Draft, TripStatus.Departed, TripStatus.Cancelled],
+  departed: [TripStatus.Completed], cancelled: [], completed: [],
 };
 export function assertTransition(domain: 'booking' | 'payment' | 'trip', from: string, to: string) {
   const graph = { booking: bookings, payment: payments, trip: trips }[domain] as Record<string, readonly string[]>;

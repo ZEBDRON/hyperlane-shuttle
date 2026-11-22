@@ -373,7 +373,7 @@ export class App implements OnInit, OnDestroy {
         return this.overview()?.statuses.find(item => item.status === 'completed')?.count ?? 0; return this.scopedBookings.filter(b => b.status === 'completed').length; }
     get tripCount() { return this.demo() ? this.activeTrips.length : this.overview()?.summary.trips ?? 0; }
     get activeTrips() { if (!this.demo())
-        return this.overview()?.todayTrips ?? []; return this.trips().filter(t => t.active && t.status !== 'cancelled' && this.day(t.trip_date) === (this.date || this.today)); }
+        return this.overview()?.todayTrips ?? []; return this.trips().filter(t => ['open', 'departed', 'completed'].includes(t.status) && this.day(t.trip_date) === (this.date || this.today)); }
     get missingDrivers() { if (!this.demo())
         return this.overview()?.attention.missingDrivers ?? 0; return this.activeTrips.filter(t => !t.driver_id).length; }
     get missingVehicles() { if (!this.demo())
@@ -382,7 +382,7 @@ export class App implements OnInit, OnDestroy {
         return this.overview()?.summary.passengers ?? 0; return this.scopedBookings.filter(b => this.day(b.tripDate) === (this.date || this.today) && ['confirmed', 'pending_confirmation', 'completed'].includes(b.status)).reduce((sum, b) => sum + Number(b.passengerTotal), 0); }
     get visibleTrips() {
         const source = this.trips();
-        return source.filter(t => (!this.assignmentFilter || (t.active && t.status !== 'cancelled' && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.cityFilter || (t.from_location_id === this.cityFilter || t.to_location_id === this.cityFilter)) && `${this.tripName(t)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
+        return source.filter(t => (!this.assignmentFilter || (['open', 'departed', 'completed'].includes(t.status) && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.cityFilter || (t.from_location_id === this.cityFilter || t.to_location_id === this.cityFilter)) && `${this.tripName(t)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
     }
     get filteredBookings() {
         if (!this.demo())
@@ -550,7 +550,7 @@ export class App implements OnInit, OnDestroy {
         this.trips.set(['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00'].map<Trip>((time, i) => {
             const city = i % 3 === 2 ? '3' : '2';
             const inbound = i % 3 === 1;
-            return { id: String(i + 1), from_location_id: inbound ? city : '1', to_location_id: inbound ? '1' : city, trip_date: this.today, departure_time: time, seat_capacity: 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'scheduled', active: true, fare_cents: 7500 };
+            return { id: String(i + 1), from_location_id: inbound ? city : '1', to_location_id: inbound ? '1' : city, trip_date: this.today, departure_time: time, seat_capacity: 14, remaining_seats: 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'open', estimated_departure_at: null, fare_cents: 7500 };
         }));
         const names = ['Olivia Bennett', 'James Wilson', 'Sophia Chen', 'Liam Anderson', 'Emma Thompson', 'Noah Patel', 'Amelia Garcia', 'Ethan Brooks'];
         this.bookings.set(Array.from({ length: 36 }, (_, i): Booking => ({ id: String(i + 1), bookingNumber: `HL-${String(2048 + i)}`, bookerName: names[i % 8], bookerEmail: names[i % 8].toLowerCase().replace(' ', '.') + '@example.com', bookerPhone: '+1 604 555 0100', passengerTotal: i % 4 + 1, from_location_id: this.trips()[i % 8].from_location_id, to_location_id: this.trips()[i % 8].to_location_id, tripId: String(i % 8 + 1), tripDate: this.today, departureTime: this.trips()[i % 8].departure_time, status: i < 7 ? 'pending_confirmation' : i < 25 ? 'confirmed' : i < 33 ? 'completed' : 'cancelled', paymentStatus: 'paid', revision: 0, pickupName: 'Vancouver International Airport', dropoffName: 'Whistler Village' })));

@@ -383,3 +383,19 @@ SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migra
 ```
 
 The simplification preserves standard stop IDs, names, defaults and booking references, replaces the composite type foreign key with a location-ID foreign key, and can be re-run. It refuses missing/invalid parent locations, conflicting stored types, or legacy rows with `user_address_id` before altering the table. Legacy private pickup rows must first be migrated to the booking's direct address fields and retired from the standard catalog; they must not become publicly visible standard stops. No legacy address association is silently discarded. Fresh installs use the updated baseline; existing tables require this explicit migration.
+
+### Trip lifecycle
+
+Trips use `draft`, `open`, `departed`, `completed` and `cancelled`; the trip `active` flag is removed. New trips default to `draft` and are hidden from public and kiosk schedules until published as `open`. Booking also requires active locations, an active assigned vehicle, a future departure and enough available seats. Fullness is calculated from capacity and seat-holding bookings, so a cancelled reservation releases seats without changing the trip status.
+
+Admin can publish a draft, mark an open trip departed, and mark a departed trip completed. Draft/open trips may be cancelled. Open trips may return to draft only if no bookings are attached. Terminal trips cannot be reopened. Endpoint changes remain blocked once bookings exist. Changing a trip status does not change passenger booking/payment statuses or automatically issue refunds or cancellation notices; handle affected reservations separately.
+
+The optional `estimated_departure_at` is a **local service datetime**, stored as `YYYY-MM-DD HH:mm:ss` and accepted by the catalog API as `YYYY-MM-DDTHH:mm` (no UTC offset). It must be later than the scheduled departure. Admin and the public booking schedule display it alongside the original time; booking cutoffs, kiosk availability and departure reminders use the estimate when present. Send `null` to clear it. It does not automatically send a delay notification or resend a reminder already marked sent.
+
+For existing databases, stop the API and worker, back up the database, then run:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261122-trip-lifecycle.sql;
+```
+
+The migration can be rerun. It maps `scheduled`, `full` and `delayed` to `open`, and inactive pre-departure trips to `draft`. Existing `departed`, `completed` and `cancelled` statuses are retained even when inactive. IDs, assignments, and booking/payment references remain unchanged. No delay estimate is invented for legacy delayed trips; review them and enter the new departure time in Admin. Fresh databases already use the new structure in `schema.sql`. Earlier trip INSERT examples containing `active`, `scheduled`, `full` or `delayed` must be updated.

@@ -353,7 +353,7 @@ export class BookingsService {
     if (booking.trip_id) {
       const trip = await this.pricing.trip(tx, booking.trip_id);
       if (!trip.departure_time || ['departed','completed','cancelled'].includes(trip.status) ||
-          `${trip.trip_date} ${trip.departure_time}` <= localNow()) throw new ConflictException('Trip can no longer be edited');
+          (trip.estimated_departure_at || `${trip.trip_date} ${trip.departure_time}`) <= localNow()) throw new ConflictException('Trip can no longer be edited');
     } else throw new ConflictException('Booking has no editable trip');
   }
 

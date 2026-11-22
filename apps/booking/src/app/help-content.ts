@@ -4,8 +4,8 @@ import { Component } from '@angular/core';
   selector: 'app-help-content',
   template: `
     <section aria-labelledby="help-heading">
-      <h1 id="help-heading">How can we help?</h1>
-      <p>Contact dispatch for help with your booking, payment, pickup, or account details.</p>
+      <h1 id="help-heading">Shuttle help in Northwest BC</h1>
+      <p>Travelling between Terrace airport, Kitimat and Prince Rupert? Contact Hyperlane dispatch for help with your Northwest BC shuttle booking, payment, pickup or account.</p>
       <div class="help-actions">
         <a class="btn primary" href="tel:+12509224620"><i class="pi pi-phone" aria-hidden="true"></i> Call +1 250-922-4620</a>
         <a class="btn ghost" href="sms:+12509224620"><i class="pi pi-comment" aria-hidden="true"></i> Text dispatch</a>

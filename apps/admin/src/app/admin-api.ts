@@ -9,7 +9,7 @@ export type Query = Record<string, string | number | undefined>;
 // Fields exposed by the admin APIs over Hyper Core's schema.sql.
 // IDs are serialized as strings, flags as booleans, and catalog fares as cents.
 export type LocationType = 'airport' | 'city';
-export type TripStatus = 'scheduled' | 'open' | 'full' | 'delayed' | 'departed' | 'completed' | 'cancelled';
+export type TripStatus = 'draft' | 'open' | 'departed' | 'completed' | 'cancelled';
 export type BookingStatus = 'pending_payment' | 'pending_confirmation' | 'confirmed' | 'rejected' | 'cancelled' | 'completed' | 'no_show';
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'refunded' | 'manual';
 export interface Journey {
@@ -44,14 +44,15 @@ export interface Trip extends Journey {
     trip_date: string;
     departure_time: string | null;
     seat_capacity: number;
+    remaining_seats: number;
     driver_id: string | null;
     vehicle_id: string | null;
     status: TripStatus;
-    active: boolean;
+    estimated_departure_at: string | null;
     fare_cents: number;
 }
 // The dashboard returns a bounded trip summary, not an editable catalog record.
-export type DashboardTrip = Pick<Trip, 'id' | 'from_location_id' | 'to_location_id' | 'trip_date' | 'departure_time' | 'seat_capacity' | 'driver_id' | 'vehicle_id' | 'status'>;
+export type DashboardTrip = Pick<Trip, 'id' | 'from_location_id' | 'to_location_id' | 'trip_date' | 'departure_time' | 'seat_capacity' | 'driver_id' | 'vehicle_id' | 'status' | 'estimated_departure_at'>;
 export interface Vehicle {
     id: string;
     unit_number: string;

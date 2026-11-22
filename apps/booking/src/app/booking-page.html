@@ -5,7 +5,7 @@
         <img src="hyperlane-logo.png" alt="">
         <span class="shuttle-brand-name">Hyperlane Shuttle</span>
       </a>
-      <span class="shuttle-brand-note">Please pre-book all scheduled shuttles.</span>
+      <span class="shuttle-brand-note">Serving Terrace, Kitimat &amp; Prince Rupert, BC. Please pre-book.</span>
     </div>
     <app-mobile-navigation placement="header" />
     <nav class="shuttle-nav" aria-label="Account">
@@ -76,7 +76,8 @@
         @switch (step()) {
           @case (0) {
             <form class="form-card step-card active" tabindex="-1" data-current-panel [formGroup]="trip" (ngSubmit)="next()">
-              <span class="step-badge">Step 1</span><h1>Select Trip</h1>
+              <span class="step-badge">Step 1</span><h1>Book your Terrace airport shuttle</h1>
+              <p class="muted local-service-intro">Book scheduled rides between Northwest Regional Airport Terrace-Kitimat (YXT) and Kitimat or Prince Rupert in Northwest British Columbia. Choose your date, departure and pickup point below.</p>
               <div class="grid two">
                 @for (direction of ['from', 'to']; track direction) {
                   <label>{{ direction === 'from' ? 'From' : 'To' }}
@@ -106,8 +107,10 @@
                     <div class="time-list">
                       @for (departure of trips(); track departure.id) {
                         <label class="time-option">
-                          <input type="radio" formControlName="tripId" [value]="departure.id" (change)="clearQuote()">
+                          <input type="radio" formControlName="tripId" [value]="departure.id" [attr.disabled]="departure.remaining_seats === 0 ? '' : null" (change)="clearQuote()">
                           <span><strong>{{ formatTime(departure.departure_time) }}</strong>
+                            @if (departure.estimated_departure_at) { <small>Estimated departure: {{ departure.estimated_departure_at.replace('T', ' ').slice(0, 16) }}</small> }
+                          <small>{{ departure.remaining_seats === 0 ? 'Full' : departure.remaining_seats + ' seats available' }}</small>
                           <small>{{ departure.fare_cents / 100 | currency:'CAD':'symbol' }} per passenger</small></span>
                         </label>
                       }
@@ -319,7 +322,7 @@
       </div>
     }
   </main>
-  <footer class="shuttle-footer"><p>Hyperlane Solutions Ltd. · Terrace, BC</p></footer>
+  <footer class="shuttle-footer"><p>Hyperlane Solutions Ltd. · Serving Terrace, Kitimat &amp; Prince Rupert, BC</p></footer>
 </div>
 
 <ng-template #fieldError let-control="control" let-format="format">

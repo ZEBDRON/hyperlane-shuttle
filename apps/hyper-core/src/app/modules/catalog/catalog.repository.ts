@@ -20,7 +20,7 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
-    columns: 'id,from_location_id,to_location_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,status,active',
+    columns: 'id,from_location_id,to_location_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,status,estimated_departure_at',
   },
 };
 
@@ -43,7 +43,7 @@ export class CatalogRepository {
     if (resource === CatalogResource.Airports) where.push("type='airport'");
     if (resource === CatalogResource.Cities) where.push("type='city'");
     const params: string[] = [];
-    if (publicRead) where.push(resource === CatalogResource.Trips ? 't.active=1' : resource === CatalogResource.Stops ? 'p.active=1' : 'active=1');
+    if (publicRead && resource !== CatalogResource.Trips) where.push(resource === CatalogResource.Stops ? 'p.active=1' : 'active=1');
     if (resource === CatalogResource.Trips) {
       if (query.city_id) { where.push(tripLocationProjection.city_id + '=?'); params.push(query.city_id); }
       for (const key of ['from_location_id', 'to_location_id'] as const) {
@@ -51,11 +51,11 @@ export class CatalogRepository {
       }
       if (query.trip_date) { where.push('t.trip_date=?'); params.push(query.trip_date); }
       if (publicRead) {
-        where.push("t.status IN ('scheduled','open') AND t.departure_time IS NOT NULL");
+        where.push("t.status='open' AND t.departure_time IS NOT NULL");
         const clock = Object.fromEntries(vancouverClock.formatToParts(new Date()).map(part => [part.type, part.value]));
-        where.push('(t.trip_date > ? OR (t.trip_date = ? AND t.departure_time > ?))');
+        where.push('COALESCE(t.estimated_departure_at,TIMESTAMP(t.trip_date,t.departure_time)) > TIMESTAMP(?,?)');
         const today = `${clock.year}-${clock.month}-${clock.day}`;
-        params.push(today, today, `${clock.hour}:${clock.minute}:${clock.second}`);
+        params.push(today, `${clock.hour}:${clock.minute}:${clock.second}`);
         where.push("trip_from.active=1 AND trip_to.active=1 AND trip_from.type<>trip_to.type");
       }
     }
@@ -63,7 +63,7 @@ export class CatalogRepository {
     const order = resource === CatalogResource.Trips ? 't.trip_date,t.departure_time,t.id' : resource === CatalogResource.Stops ? 'p.id' : 'id';
     // Keep staff assignments out of the public schedule.
     const selection = publicRead && resource === CatalogResource.Trips
-      ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,active'
+      ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,estimated_departure_at'
       : columns;
     const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins}` : resource === CatalogResource.Stops ? `${name} p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id` : name;
     const projectedSelection = resource === CatalogResource.Trips ? this.tripSelection(selection) : resource === CatalogResource.Stops ? this.stopSelection(selection) : selection;
@@ -115,13 +115,15 @@ export class CatalogRepository {
 
   private tripSelection(columns: string) {
     const derived = Object.entries(tripLocationProjection).map(([name, expression]) => `${expression} AS ${name}`);
-    return [...columns.split(',').map(column => 't.' + column), ...derived].join(',');
+    const remaining = `GREATEST(0,LEAST(t.seat_capacity,COALESCE((SELECT v.passenger_capacity FROM shuttle_vehicles v WHERE v.id=t.vehicle_id),t.seat_capacity))-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b WHERE b.trip_id=t.id AND b.status IN ('pending_payment','pending_confirmation','confirmed')),0)) AS remaining_seats`;
+    return [...columns.split(',').map(column => 't.' + column), remaining, ...derived].join(',');
   }
 
   present(row: CatalogRow) {
     const result: CatalogRow = { ...row };
     for (const [key, value] of Object.entries(result)) {
       if (value != null && (key === 'id' || key.endsWith('_id'))) result[key] = String(value);
+      if (key === 'remaining_seats') result[key] = Number(value);
       if (key === 'active' || key === 'is_default') result[key] = Number(value) === 1;
     }
     if (typeof result.fare === 'string') {

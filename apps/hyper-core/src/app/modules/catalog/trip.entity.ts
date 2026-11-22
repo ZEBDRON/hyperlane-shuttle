@@ -10,8 +10,8 @@ export const tripEntity = tableSchema('shuttle_trips', {
   driver_id: { type: 'int', nullable: true },
   vehicle_id: { type: 'int', nullable: true },
   fare: { type: 'decimal', precision: 10, scale: 2 },
-  status: { type: 'enum', enum: ['scheduled','open','full','delayed','departed','completed','cancelled'] },
-  active: { type: 'tinyint', width: 1 },
+  status: { type: 'enum', enum: ['draft', 'open', 'departed', 'completed', 'cancelled'], default: 'draft' },
+  estimated_departure_at: { type: 'datetime', nullable: true },
   created_at: { type: 'timestamp', nullable: true },
   updated_at: { type: 'timestamp', nullable: true },
 }, {

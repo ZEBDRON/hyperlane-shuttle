@@ -194,7 +194,7 @@ test('dashboard uses one snapshot and Vancouver service date, summaries and unas
   assert.deepEqual(result.summary, { pendingConfirmation: 7, confirmed: 18, trips: 3, passengers: 24 });
   assert.deepEqual(result.attention, { pendingConfirmation: 7, missingDrivers: 2, missingVehicles: 2 });
   assert.deepEqual(queries[0].params, ['2026-11-15']);
-  assert(queries[0].sql.includes("t.status<>'cancelled'"));
+  assert(queries[0].sql.includes("t.status IN ('open','departed','completed')"));
 });
 
 test('driver directory paginates without exposing credentials', async () => {
@@ -224,7 +224,7 @@ test('AdminModule resolves Nest dependencies and registers each admin route once
   } finally { await app.close(); }
 });
 
-const tripInput = { active: true, from_location_id: '1', to_location_id: '9', trip_date: '2030-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'scheduled' };
+const tripInput = { from_location_id: '1', to_location_id: '9', trip_date: '2030-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'open' };
 function tripFixture(existing, booked = false) {
   const writes = [], reads = [];
   const tx = { query: async sql => sql.includes('SELECT id FROM shuttle_bookings') ? (booked ? [{ id: 1 }] : []) : [{ reserved: 0 }] };
@@ -570,8 +570,8 @@ test('kiosk catalogs preserve multiple airport trip pairs and expose typed stop 
   assert.deepEqual(result.destinations.map(row => [row.fromLocationId, row.toLocationId]), [['1', '9'], ['2', '9']]);
   assert.deepEqual(result.stops.map(row => [row.id, row.locationId, row.pointType]), [['7', '1', 'airport'], ['8', '9', 'city']]);
   for (const { sql, args } of seen) {
-    assert(sql.includes("t.status IN ('open','scheduled')"));
-    assert(sql.includes('TIMESTAMP(t.trip_date,t.departure_time)>?'));
+    assert(sql.includes("t.status='open'"));
+    assert(sql.includes('COALESCE(t.estimated_departure_at,TIMESTAMP(t.trip_date,t.departure_time))>?'));
     assert(!sql.includes('booking_cutoff_minutes'));
     assert.equal(args.length, 1);
     assert.match(args[0], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
@@ -774,4 +774,58 @@ test('stop catalog derives type through its parent and never references removed 
   const {service,writes}=tripFixture();
   await service.save(CatalogResource.Stops,{point_type:'city',owner_id:'9',name:'Hotel',is_default:false,active:true});
   for(const key of ['point_type','city_id','user_address_id']) assert.equal(key in writes[0].values,false);
+});
+
+test('trip lifecycle defaults to draft, rejects retired fields and enforces forward transitions', async () => {
+  const { service, writes } = tripFixture();
+  const { status, ...withoutStatus } = tripInput;
+  await service.save(CatalogResource.Trips, withoutStatus);
+  assert.equal(writes[0].values.status, 'draft');
+  assert.equal(writes[0].values.active, undefined);
+  for (const changes of [{ active: true }, { status: 'scheduled' }, { status: 'full' }, { status: 'delayed' }, { status: 'completed' }, { status: 'departed' }]) {
+    await assert.rejects(service.save(CatalogResource.Trips, { ...tripInput, ...changes }), e => e.getStatus() === 400);
+  }
+  for (const [from, to] of [['draft','open'], ['open','departed'], ['departed','completed'], ['open','cancelled']]) {
+    const fixture = tripFixture({ id: 7, ...tripInput, status: from }, true);
+    await fixture.service.save(CatalogResource.Trips, { ...tripInput, status: to }, '7');
+    assert.equal(fixture.writes[0].values.status, to);
+  }
+  for (const [from,to] of [['open','completed'], ['completed','open'], ['cancelled','open'], ['departed','draft']]) {
+    const fixture = tripFixture({ id: 7, ...tripInput, status: from });
+    await assert.rejects(fixture.service.save(CatalogResource.Trips, { ...tripInput, status: to }, '7'), e => e.getStatus() === 409);
+  }
+  const booked = tripFixture({ id: 7, ...tripInput }, true);
+  await assert.rejects(booked.service.save(CatalogResource.Trips, { ...tripInput, status: 'draft' }, '7'), e => e.getStatus() === 409);
+});
+
+test('delay estimates are local valid datetimes later than departure and can be cleared', async () => {
+  const { service, writes } = tripFixture();
+  await service.save(CatalogResource.Trips, { ...tripInput, estimated_departure_at: '2030-11-15T09:00' });
+  assert.equal(writes[0].values.estimated_departure_at, '2030-11-15 09:00:00');
+  await service.save(CatalogResource.Trips, { ...tripInput, estimated_departure_at: null });
+  assert.equal(writes[1].values.estimated_departure_at, null);
+  for (const estimate of ['2030-11-15T08:30', '2030-11-15T08:29', '2030-02-30T09:00', '2030-11-15T09:00Z', 'invalid']) {
+    await assert.rejects(service.save(CatalogResource.Trips, { ...tripInput, estimated_departure_at: estimate }), e => e.getStatus() === 400);
+  }
+});
+
+test('delays extend booking availability and full trips reopen when reservations release seats', async () => {
+  const pricing = new BookingPricing();
+  const trip = { id: 1, active: 1, trip_date: localNow(-1).split(' ')[0], departure_time: localNow(-1).split(' ')[1], estimated_departure_at: localNow(10), status: 'open', seat_capacity: 10, vehicle_active: 1 };
+  await pricing.requireSeats({ query: async () => [{ reserved: 9 }] }, trip, 1);
+  await assert.rejects(pricing.requireSeats({ query: async () => [{ reserved: 10 }] }, trip, 1), e => e.getStatus() === 409);
+  await pricing.requireSeats({ query: async () => [{ reserved: 9 }] }, trip, 1);
+  for (const status of ['draft','departed','completed','cancelled']) {
+    await assert.rejects(pricing.requireSeats({ query: async () => [{ reserved: 0 }] }, { ...trip, status }, 1), e => e.getStatus() === 409);
+  }
+});
+
+test('schedule uses lifecycle filtering and reports numeric calculated seat availability', async () => {
+  const queries = [];
+  const tx = { query: async sql => { queries.push(sql); return sql.includes('COUNT(*)') ? [{total:1}] : [{id:7,status:'open',fare:'50.00',remaining_seats:'0'}]; } };
+  const repository = new CatalogRepository({ transaction: (_, work) => work(tx) });
+  const result = await repository.list(CatalogResource.Trips, Object.assign(new CatalogQuery(), {page:1,pageSize:10}), true);
+  assert.equal(result.items[0].remaining_seats, 0);
+  assert(queries.every(sql => sql.includes("t.status='open'") && !sql.includes('t.active')));
+  assert(queries[1].includes('SUM(b.passenger_total)') && queries[1].includes('AS remaining_seats'));
 });

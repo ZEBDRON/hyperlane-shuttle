@@ -6,7 +6,7 @@ import { Notification, NotificationProvider } from './delivery';
 
 type Reminder = { bookingId: string; tripId: string; departure: string; minutes: 60 | 120 | 1440 };
 type Notice = { bookingId: string; status: string };
-const departure = "CONCAT(t.trip_date,' ',t.departure_time)";
+const departure = "COALESCE(DATE_FORMAT(t.estimated_departure_at,'%Y-%m-%d %H:%i:%s'),CONCAT(t.trip_date,' ',t.departure_time))";
 const reminderKey = (minutes: number) => `CONCAT('reminder:',b.id,':',t.id,':',${departure},':',${minutes})`;
 const reminderFlag = (minutes: number) => minutes === 1440 ? 'reminder_24_sent' : minutes === 60 ? 'reminder_1_sent' : 'reminder_2_sent';
 const notSent = (minutes: number) => minutes === 1440
@@ -39,21 +39,17 @@ export class BackgroundWork {
     const from = localNow(minutes === 1440 ? this.reminders.short : 0);
     const to = localNow(minutes);
     const key = reminderKey(minutes);
-    const [fromDate, fromTime] = from.split(' ');
-    const [toDate, toTime] = to.split(' ');
     await this.db.query(`
       INSERT INTO hyper_core_outbox (topic,dedupe_key,payload,available_at)
       SELECT 'reminder',${key},JSON_OBJECT('bookingId',CAST(b.id AS CHAR),'tripId',CAST(t.id AS CHAR),
         'departure',${departure},'minutes',?),UTC_TIMESTAMP(3)
       FROM shuttle_trips t JOIN shuttle_bookings b ON b.trip_id=t.id
       LEFT JOIN hyper_core_outbox o ON o.dedupe_key=${key}
-      WHERE t.trip_date BETWEEN ? AND ?
-        AND (t.trip_date>? OR (t.trip_date=? AND t.departure_time>?))
-        AND (t.trip_date<? OR (t.trip_date=? AND t.departure_time<=?))
-        AND b.status='confirmed' AND t.active=1 AND t.status IN ('open','scheduled','full','delayed')
+      WHERE ${departure}>? AND ${departure}<=?
+        AND b.status='confirmed' AND t.status='open'
         AND ${notSent(minutes)} AND o.id IS NULL
       ORDER BY t.trip_date,t.departure_time,b.id LIMIT 200
-      ON DUPLICATE KEY UPDATE dedupe_key=VALUES(dedupe_key)`, [minutes, fromDate, toDate, fromDate, fromDate, fromTime, toDate, toDate, toTime]);
+      ON DUPLICATE KEY UPDATE dedupe_key=VALUES(dedupe_key)`, [minutes, from, to]);
   }
 
   private async schedulePayments() {
@@ -78,7 +74,7 @@ export class BackgroundWork {
     const [booking] = await this.db.query(`
       SELECT b.booker_email,b.booking_number FROM shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id
       WHERE b.id=? AND t.id=? AND ${departure}=? AND ${departure}>? AND ${departure}<=?
-        AND b.status='confirmed' AND t.active=1 AND t.status IN ('open','scheduled','full','delayed') AND ${notSent(job.minutes)}`,
+        AND b.status='confirmed' AND t.status='open' AND ${notSent(job.minutes)}`,
     [job.bookingId, job.tripId, job.departure, from, localNow(job.minutes)]);
     if (!booking) return;
     await this.provider.send({ channel: 'email', recipient: booking.booker_email, template: 'reminder',

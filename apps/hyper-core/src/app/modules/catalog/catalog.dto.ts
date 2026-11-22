@@ -3,7 +3,7 @@ import { PaginationDto } from '../../shared/http/pagination.dto';
 
 const locationTypes = ['airport', 'city'] as const;
 export type LocationType = typeof locationTypes[number];
-export const tripStatuses = ['scheduled', 'open', 'full', 'delayed', 'departed', 'completed', 'cancelled'] as const;
+export const tripStatuses = ['draft', 'open', 'departed', 'completed', 'cancelled'] as const;
 const id = /^[1-9]\d{0,9}$/;
 export const serviceDate = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -40,7 +40,8 @@ export class VehicleInput extends ActiveInput {
   @IsInt() @Min(1) @Max(2147483647) passenger_capacity: number;
 }
 
-export class TripInput extends ActiveInput {
+export class TripInput {
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/) @IsDateString({ strict: true }) estimated_departure_at?: string | null;
   @IsOptional() @IsInt() @Min(1) @Max(2147483647) seat_capacity?: number;
   @Matches(id) from_location_id: string;
   @Matches(id) to_location_id: string;
@@ -49,7 +50,7 @@ export class TripInput extends ActiveInput {
   @IsOptional() @Matches(id) driver_id?: string;
   @IsOptional() @Matches(id) vehicle_id?: string;
   @IsInt() @Min(0) @Max(9999999999) fare_cents: number;
-  @IsIn(tripStatuses) status: typeof tripStatuses[number];
+  @IsIn(tripStatuses) status: typeof tripStatuses[number] = 'draft';
 }
 
 export class CatalogQuery extends PaginationDto {

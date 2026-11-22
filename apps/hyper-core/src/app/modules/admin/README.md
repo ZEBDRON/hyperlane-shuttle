@@ -54,7 +54,7 @@ Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL sy
 
 ### Dashboard scope
 
-`GET /admin/dashboard` accepts `date` and `serviceMode`. Without a date, booking status counts cover all dates and the trip/passenger summary uses the current **America/Vancouver** service date. With a date, booking and trip/passenger counts use that date. The service filter applies to bookings and passengers; scheduled trips remain the shuttle operational catalog. The response includes `serviceDate`, `timeZone` and `bookingScope` to make that distinction explicit. All dashboard queries use one repeatable-read transaction. Cancelled/inactive trips are excluded; passengers include pending-confirmation, confirmed and completed bookings only.
+`GET /admin/dashboard` accepts `date` and `serviceMode`. Without a date, booking status counts cover all dates and the trip/passenger summary uses the current **America/Vancouver** service date. With a date, booking and trip/passenger counts use that date. The service filter applies to bookings and passengers; scheduled trips remain the shuttle operational catalog. The response includes `serviceDate`, `timeZone` and `bookingScope` to make that distinction explicit. All dashboard queries use one repeatable-read transaction. Draft/cancelled trips are excluded; passengers include pending-confirmation, confirmed and completed bookings only.
 
 ### Writes and prerequisites
 

@@ -8,7 +8,7 @@ export type LocationType = 'airport' | 'city';
 export type PaymentMethod = 'card' | 'manual' | 'free';
 export interface Place { id: string; name: string; type: LocationType }
 export interface Stop { id: string; name: string; point_type: LocationType; location_id: string | null; is_default: boolean }
-export interface Departure { id: string; departure_time: string; fare_cents: number }
+export interface Departure { id: string; departure_time: string; remaining_seats: number; estimated_departure_at?: string | null; fare_cents: number }
 export interface StopChoice {
   pointId?: string;
   address?: { addressLine1: string; city: string; province: 'BC'; postalCode?: string };

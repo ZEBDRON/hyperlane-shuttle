@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
+import { assertTransition } from '../../shared/database/transitions';
 import { Database } from '../../shared/database/database.module';
 import { AirportInput, CityInput, LocationInput, LocationType, StopInput, TripInput, VehicleInput } from './catalog.dto';
 import { CatalogRepository, CatalogResource } from './catalog.repository';
@@ -48,7 +49,7 @@ export class CatalogService {
   private async toColumns(
     tx: EntityManager, resource: CatalogResource, input: LocationInput | AirportInput | CityInput | StopInput | VehicleInput | TripInput, id?: string,
   ) {
-    const active = input.active ? 1 : 0;
+    const active = 'active' in input && input.active ? 1 : 0;
     switch (resource) {
       case CatalogResource.Locations: {
         const { type, name } = input as LocationInput;
@@ -80,14 +81,18 @@ export class CatalogService {
         };
       }
       case CatalogResource.Trips: {
-        const { from_location_id, to_location_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, status, seat_capacity } = input as TripInput;
+        const { from_location_id, to_location_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, status, seat_capacity, estimated_departure_at } = input as TripInput;
         const existing = id ? await this.repository.find(tx, resource, id) : undefined;
         if (existing) {
-          if ((String(existing.from_location_id) !== from_location_id || String(existing.to_location_id) !== to_location_id) || (status === 'completed' && existing.status !== 'completed')) {
+          assertTransition('trip', String(existing.status), status);
+          if (String(existing.from_location_id) !== from_location_id || String(existing.to_location_id) !== to_location_id || (status === 'draft' && existing.status !== 'draft')) {
             const [booking] = await tx.query('SELECT id FROM shuttle_bookings WHERE trip_id=? LIMIT 1 FOR UPDATE', [id]);
-            if (booking) throw new ConflictException('Trip endpoints cannot change while bookings are attached. Use the existing trip workflow for completion');
+            if (booking) throw new ConflictException('Trip endpoints cannot change and published trips cannot return to draft while bookings are attached');
           }
         }
+        if (!existing && !['draft', 'open'].includes(status)) throw new BadRequestException('New trips must be draft or open');
+        const estimate = estimated_departure_at ? estimated_departure_at.replace('T', ' ') + ':00' : null;
+        if (estimate && estimate <= `${trip_date} ${departure_time}:00`) throw new BadRequestException('Estimated departure must be later than the scheduled departure');
         if (from_location_id === to_location_id) throw new BadRequestException('Departure and destination must be different');
         const locations = new Map<string, string>();
         for (const locationId of [from_location_id, to_location_id].sort((a, b) => Number(a) - Number(b))) {
@@ -122,7 +127,7 @@ export class CatalogService {
           trip_date, departure_time: `${departure_time}:00`,
           seat_capacity: capacity,
           driver_id: driver_id ?? null, vehicle_id: vehicle_id ?? null, fare,
-          status, active,
+          status, estimated_departure_at: estimate,
         };
       }
     }

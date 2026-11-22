@@ -192,9 +192,9 @@ test('catalog editor preserves trip fields, converts CAD to cents and omits empt
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true);
-  editor.item.set({ id: '7', from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, status: 'scheduled', active: true });
+  editor.item.set({ id: '7', from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, status: 'open', active: true });
   editor.ngOnInit(); editor.values.driver_id = ''; editor.values.vehicle_id = ''; await editor.save();
-  assert.deepEqual(plain(writes[0]), ['trips', { active: true, from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'scheduled' }, '7']);
+  assert.deepEqual(plain(writes[0]), ['trips', { estimated_departure_at: null, from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'open' }, '7']);
   editor.allowed.set(false); await editor.save(); assert.equal(writes.length, 1);
 });
 
@@ -360,6 +360,11 @@ test('admin catalog models and status choices match Hyper Core schema columns an
     const node = declaration(model);
     const members = [...node.members, ...(model === 'Trip' ? declaration('Journey').members : [])];
     for (const member of members) {
+      if (model === 'Trip' && member.name.text === 'remaining_seats') {
+        const repository = fs.readFileSync(path.join(__dirname, '../../hyper-core/src/app/modules/catalog/catalog.repository.ts'), 'utf8');
+        assert(repository.includes('AS remaining_seats') && repository.includes('SUM(b.passenger_total)'), 'Remaining seats must be calculated from bookings');
+        continue;
+      }
       if (model === 'PickupPoint' && member.name.text === 'point_type') {
         const repository = fs.readFileSync(path.join(__dirname, '../../hyper-core/src/app/modules/catalog/catalog.repository.ts'), 'utf8');
         assert(repository.includes('stop_location.type AS point_type'), 'Pickup point type must derive from its location');
@@ -382,7 +387,7 @@ test('city filters and dashboard navigation work in both directions with endpoin
   const { app } = appFixture(); app.demo.set(true); app.view = 'Trips';
   app.airports.set([{ id: '1', type: 'airport', name: 'Terrace', active: true }]);
   app.cities.set([{ id: '9', type: 'city', name: 'Kitimat', active: true }]);
-  const common = { trip_date: '2030-01-01', departure_time: null, seat_capacity: 12, driver_id: null, vehicle_id: null, active: true, status: 'scheduled', fare_cents: 6500 };
+  const common = { trip_date: '2030-01-01', departure_time: null, seat_capacity: 12, driver_id: null, vehicle_id: null, active: true, status: 'open', fare_cents: 6500 };
   const outbound = { ...common, id: '1', from_location_id: '1', to_location_id: '9' };
   const inbound = { ...common, id: '2', from_location_id: '9', to_location_id: '1' };
   app.trips.set([outbound, inbound, { ...common, id: '3', from_location_id: '1', to_location_id: '10' }]);
@@ -552,4 +557,20 @@ test('City defaults preserve an existing airport pickup owner and read-only acco
   const { app } = appFixture(); app.profile.set({ ...profile, role: 'read_only' });
   app.openPickupPoint({ id: '9', type: 'city', name: 'Kitimat', active: true });
   assert.equal(app.editorOpen(), false); assert.equal(app.pickupLocation(), null);
+});
+
+test('trip editor defaults to draft and clears local delay estimates without sending active', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor();
+  editor.resource.set('trips'); editor.allowed.set(true); editor.ngOnInit();
+  assert.equal(editor.values.status, 'draft');
+  assert.deepEqual(plain(editor.tripStatusChoices), ['draft','open']);
+  Object.assign(editor.values, { from_location_id:'1', to_location_id:'2', trip_date:'2030-01-01', departure_time:'07:00', seat_capacity:15, fare_dollars:50, estimated_departure_at:'2030-01-01T08:00' });
+  await editor.save();
+  assert.equal(writes[0][1].active, undefined);
+  assert.equal(writes[0][1].estimated_departure_at, '2030-01-01T08:00');
+  editor.values.estimated_departure_at = '';
+  await editor.save();
+  assert.equal(writes[1][1].estimated_departure_at, null);
 });

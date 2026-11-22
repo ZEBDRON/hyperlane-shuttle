@@ -691,7 +691,7 @@ app-root {
     background: #fcf5e7;
     color: var(--secondary);
   }
-  .badge.scheduled {
+  .badge.draft {
     background: #eff3fc;
     color: var(--secondary);
   }
@@ -1859,7 +1859,7 @@ app-root {
   .badge.pending_confirmation, .badge.pending_payment, .badge.delayed, .badge.pending, .badge.full {
     color: var(--warning); background: var(--warning-soft);
   }
-  .badge.scheduled, .badge.departed { color: var(--primary); background: var(--accent-soft); }
+  .badge.draft, .badge.departed { color: var(--primary); background: var(--accent-soft); }
   .badge.cancelled, .badge.rejected, .badge.no_show { color: var(--danger); background: var(--danger-soft); }
   .badge.inactive { color: var(--secondary); background: #f1f5f9; }
   .message.error { color: var(--danger); }

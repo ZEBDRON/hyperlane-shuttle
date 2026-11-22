@@ -17,7 +17,7 @@ interface TripLocations {
   id: number; active: number; from_type: string; from_location_id: number; to_type: string; to_location_id: number;
 }
 export interface Trip extends TripLocations {
-  trip_date: string; departure_time: string;
+  trip_date: string; departure_time: string; estimated_departure_at?: string | null;
   status: string; fare: string; seat_capacity: number | null; vehicle_active: number | null;
 }
 interface Promo {
@@ -75,8 +75,8 @@ export class BookingPricing {
   }
 
   async trip(tx: EntityManager, id: string | number, lock = false): Promise<Trip> {
-    const [trip] = await tx.query(`SELECT t.id,t.trip_date,t.departure_time,t.status,t.fare,
-      (t.active=1 AND a.active=1 AND c.active=1 AND a.type<>c.type) AS active,a.type AS from_type,t.from_location_id,c.type AS to_type,t.to_location_id,
+    const [trip] = await tx.query(`SELECT t.id,t.trip_date,t.departure_time,t.estimated_departure_at,t.status,t.fare,
+      (a.active=1 AND c.active=1 AND a.type<>c.type) AS active,a.type AS from_type,t.from_location_id,c.type AS to_type,t.to_location_id,
       LEAST(t.seat_capacity,v.passenger_capacity) AS seat_capacity,v.active AS vehicle_active FROM shuttle_trips t JOIN shuttle_locations a ON a.id=t.from_location_id JOIN shuttle_locations c ON c.id=t.to_location_id
       LEFT JOIN shuttle_vehicles v ON v.id=t.vehicle_id WHERE t.id=?` + (lock ? ' FOR UPDATE' : ''), [id]);
     if (!trip) throw new BadRequestException('Trip not found');
@@ -84,9 +84,9 @@ export class BookingPricing {
   }
 
   async requireSeats(tx: EntityManager, trip: Trip, total: number, exclude: number | null = null) {
-    if (!trip.active || !['open','scheduled'].includes(trip.status) || !trip.vehicle_active ||
+    if (!trip.active || trip.status !== 'open' || !trip.vehicle_active ||
       !(trip.seat_capacity > 0) || !trip.departure_time ||
-      `${trip.trip_date} ${trip.departure_time}` <= localNow()) throw new ConflictException('Trip is not accepting bookings');
+      (trip.estimated_departure_at || `${trip.trip_date} ${trip.departure_time}`) <= localNow()) throw new ConflictException('Trip is not accepting bookings');
     const [row] = await tx.query(`SELECT COALESCE(SUM(passenger_total),0) AS reserved FROM shuttle_bookings
       WHERE trip_id=? AND status IN ('pending_payment','pending_confirmation','confirmed') AND (? IS NULL OR id<>?)`,
     [trip.id, exclude, exclude]);
