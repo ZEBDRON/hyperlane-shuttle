@@ -10,6 +10,7 @@ declare module 'express-session' {
     authVersion?: string;
     csrfToken?: string;
     kioskActiveAt?: number;
+    guestBookingIds?: string[];
   }
 }
 

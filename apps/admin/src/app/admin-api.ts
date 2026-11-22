@@ -36,6 +36,7 @@ export interface Booking extends Journey {
     passengers?: {
         id: string;
         fullName: string;
+        age: number | null;
         checkInStatus: 'pending' | 'checked_in' | 'no_show' | 'cancelled';
     }[];
 }

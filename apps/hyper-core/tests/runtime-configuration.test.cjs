@@ -1,0 +1,28 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=require('node:vm'),ts=require('typescript');
+const filename=path.join(__dirname,'../src/app/shared/configuration/configuration.ts');
+const code=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2021}}).outputText;
+function configure(values={},overrides={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hyperlane-runtime-'));
+ try{
+  const base={DB_HOST:'127.0.0.1',DB_NAME:'test_config',DB_USER:'test',DB_PASSWORD:'test',SESSION_SECRET:'x'.repeat(40),CORS_ORIGINS:'http://localhost:4200,http://localhost:4201',PUBLIC_API_URL:'http://localhost:3000',BOOKING_APP_URL:'http://localhost:4200',ADMIN_APP_URL:'http://localhost:4201',GOOGLE_CLIENT_ID:'123.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'test-oauth-secret',...values};
+  fs.writeFileSync(path.join(dir,'.env.development'),Object.entries(base).map(([k,v])=>`${k}=${v}`).join('\n'));
+  const exports={};vm.runInNewContext(code,{exports,require,URL,process:{env:{APP_ENV:'development',NODE_ENV:'development',HYPER_CORE_APP_ROOT:dir,...overrides}}});
+  return exports.configuration();
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
+test('normal runtime needs no migration switches and detects configured providers',()=>{
+ const bare=configure();assert.equal(bare.stripe.enabled,false);assert.equal(bare.notifications.enabled,false);assert.equal(bare.reminders.enabled,false);
+ assert.equal('bookingWritesEnabled' in bare,false);assert.equal('enabled' in bare.worker,false);assert.equal('paymentReconciliationEnabled' in bare,false);
+ const configured=configure({STRIPE_SECRET_KEY:'sk_test_example',SMTP_HOST:'smtp.example.invalid',MAIL_FROM_EMAIL:'dispatch@example.invalid'});
+ assert.equal(configured.stripe.enabled,true);assert.equal(configured.notifications.enabled,true);assert.equal(configured.reminders.enabled,true);
+ assert.equal(configured.stripe.returnUrl,'http://localhost:4200');assert.equal(configured.stripe.webhook,undefined);
+});
+test('provider validation and process overrides remain enforced',()=>{
+ assert.equal(configure({PORT:'3000'},{PORT:'3100'}).port,3100);
+ assert.throws(()=>configure({STRIPE_SECRET_KEY:'sk_live_example'}),/Live Stripe credentials/);
+ assert.throws(()=>configure({STRIPE_SECRET_KEY:'invalid'}),/Stripe Checkout configuration/);
+ assert.throws(()=>configure({STRIPE_SECRET_KEY:'sk_test_example',STRIPE_WEBHOOK_SECRET:'invalid'}),/Stripe Checkout configuration/);
+ assert.throws(()=>configure({SESSION_SECRET:'short'}),/SESSION_SECRET/);
+ assert.throws(()=>configure({CORS_ORIGINS:'*'}));
+});

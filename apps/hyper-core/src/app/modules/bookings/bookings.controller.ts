@@ -80,7 +80,6 @@ export class SavedPassengersController {
 
   @Post()
   async create(@Req() request: AuthenticatedRequest, @Body() input: SavedPassengerInput) {
-    this.bookings.requireWrites();
     const row = await this.db.query('INSERT INTO shuttle_saved_passengers (user_id,full_name,phone) VALUES (?,?,?)',
       [request.principal.id,input.fullName,input.phone ?? null]);
     return { id: String(row.insertId) };
@@ -88,7 +87,6 @@ export class SavedPassengersController {
 
   @Patch(':id')
   async update(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() input: SavedPassengerInput) {
-    this.bookings.requireWrites();
     if (!bookingId.test(id)) throw new NotFoundException('Saved passenger not found');
     const row = await this.db.query('UPDATE shuttle_saved_passengers SET full_name=?,phone=? WHERE id=? AND user_id=?',
       [input.fullName,input.phone ?? null,id,request.principal.id]);
@@ -99,7 +97,6 @@ export class SavedPassengersController {
   @Delete(':id')
   @HttpCode(204)
   async remove(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
-    this.bookings.requireWrites();
     if (!bookingId.test(id)) throw new NotFoundException('Saved passenger not found');
     const row = await this.db.query('DELETE FROM shuttle_saved_passengers WHERE id=? AND user_id=?', [id, request.principal.id]);
     if (!row.affectedRows) throw new NotFoundException('Saved passenger not found');

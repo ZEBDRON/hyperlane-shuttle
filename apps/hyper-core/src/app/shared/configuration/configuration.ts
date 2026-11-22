@@ -6,16 +6,12 @@ export function loadEnvironment() {
   let env = process.env;
   const appEnv = env.APP_ENV;
   if (!['development', 'staging', 'production'].includes(appEnv ?? '')) throw new Error('APP_ENV must be injected explicitly');
-  const envFileEnabled = env.ENV_FILE_ENABLED ?? 'true';
-  if (!['true', 'false'].includes(envFileEnabled)) throw new Error('Invalid configuration: ENV_FILE_ENABLED');
-  if (envFileEnabled === 'true') {
-    const appRoot = env.HYPER_CORE_APP_ROOT;
-    if (!appRoot || !isAbsolute(appRoot)) throw new Error('HYPER_CORE_APP_ROOT must be absolute');
-    const path = resolve(appRoot, `.env.${appEnv}`);
-    let values: Record<string, string>;
-    try { values = parse(readFileSync(path)); } catch { throw new Error('Selected environment file cannot be loaded'); }
-    env = { ...values, ...env, NODE_ENV: env.NODE_ENV };
-  }
+  const appRoot = env.HYPER_CORE_APP_ROOT;
+  if (!appRoot || !isAbsolute(appRoot)) throw new Error('HYPER_CORE_APP_ROOT must be absolute');
+  const path = resolve(appRoot, `.env.${appEnv}`);
+  let values: Record<string, string>;
+  try { values = parse(readFileSync(path)); } catch { throw new Error('Selected environment file cannot be loaded'); }
+  env = { ...values, ...env, NODE_ENV: env.NODE_ENV };
   return env;
 }
 
@@ -39,7 +35,6 @@ export function configuration() {
   };
   const url = (key: string) => { const value = required(key); const parsed = new URL(value); if (!['http:', 'https:'].includes(parsed.protocol) || (appEnv !== 'development' && parsed.protocol !== 'https:')) throw new Error(`Invalid URL: ${key}`); return value; };
   if (env.NODE_ENV !== (appEnv === 'development' ? 'development' : 'production')) throw new Error('NODE_ENV does not match APP_ENV');
-  if (boolean('DB_SYNCHRONIZE')) throw new Error('DB_SYNCHRONIZE must be false');
   if ((env.SERVICE_TIMEZONE ?? 'America/Vancouver') !== 'America/Vancouver') throw new Error('SERVICE_TIMEZONE must be America/Vancouver');
   const origins = required('CORS_ORIGINS').split(',').map(value => value.trim());
   for (const origin of origins) {
@@ -71,7 +66,8 @@ export function configuration() {
   if (env.SMTP_ENCRYPTION && !['none', 'starttls', 'tls'].includes(env.SMTP_ENCRYPTION)) throw new Error('Invalid SMTP_ENCRYPTION');
 
   if (appEnv !== 'production' && env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) throw new Error('Live Stripe credentials prohibited outside production');
-  const stripeEnabled = boolean('STRIPE_CHECKOUT_ENABLED');
+  const stripeEnabled = Boolean(env.STRIPE_SECRET_KEY?.trim());
+  const emailConfigured = Boolean(env.SMTP_HOST?.trim() && env.MAIL_FROM_EMAIL?.trim());
   const kioskEnabled = boolean('KIOSK_ENABLED');
   const kioskAccessKey = kioskEnabled ? required('KIOSK_ACCESS_KEY') : undefined;
   if (kioskAccessKey && kioskAccessKey.length < 32) throw new Error('KIOSK_ACCESS_KEY must contain at least 32 characters');
@@ -79,7 +75,7 @@ export function configuration() {
   if (kioskCookieName === (env.SESSION_COOKIE_NAME ?? 'hyper_core_session')) throw new Error('Session cookie names must be distinct');
   const currency = (env.STRIPE_CURRENCY || 'cad').toLowerCase();
   if (stripeEnabled && (currency !== 'cad' || !/^(sk|rk)_(test|live)_/.test(required('STRIPE_SECRET_KEY')) ||
-      !required('STRIPE_WEBHOOK_SECRET').startsWith('whsec_') ||
+      (env.STRIPE_WEBHOOK_SECRET && !env.STRIPE_WEBHOOK_SECRET.startsWith('whsec_')) ||
       (appEnv !== 'production' && /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY)))) {
     throw new Error('Invalid Stripe Checkout configuration');
   }
@@ -99,15 +95,13 @@ export function configuration() {
       returnUrl: stripeEnabled ? url('BOOKING_APP_URL') : undefined,
       kioskReturnUrl: stripeEnabled && kioskEnabled ? url('KIOSK_APP_URL') : undefined },
     kiosk: { enabled: kioskEnabled, accessKey: kioskAccessKey, cookieName: kioskCookieName, idleMs: integer('KIOSK_IDLE_SECONDS', 300, 60, 900) * 1000 },
-    bookingWritesEnabled: boolean('BOOKING_WRITES_ENABLED'),
-    publicManualPaymentEnabled: boolean('PUBLIC_MANUAL_PAYMENT_ENABLED'),
     sessionPoolMax: integer('SESSION_DB_POOL_MAX', 2, 1, 10),
     trustProxyHops: integer('TRUST_PROXY_HOPS', 0, 0, 5),
     appEnv, port: integer('PORT', 3000, 1, 65535), release: env.RELEASE_ID ?? 'unknown', origins,
     publicApiUrl: url('PUBLIC_API_URL'), docs: boolean('DOCS_ENABLED'), docsToken: env.DOCS_ACCESS_TOKEN,
     session: { secret, secure, sameSite: sameSite as 'lax' | 'strict' | 'none', name: env.SESSION_COOKIE_NAME ?? 'hyper_core_session', ttl: integer('SESSION_TTL_SECONDS', 28800) },
     db: { host: required('DB_HOST'), port: integer('DB_PORT', 3306, 1, 65535), database: required('DB_NAME'), username: required('DB_USER'), password: required('DB_PASSWORD'), poolSize: integer('DB_POOL_MAX', 10, 1, 50), extra: { queueLimit: integer('DB_POOL_QUEUE_LIMIT', 50, 1, 500) }, connectTimeout: integer('DB_CONNECT_TIMEOUT_MS', 10000), ssl: tls ? { rejectUnauthorized: true, ...(env.DB_TLS_CA_PATH ? { ca: readFileSync(env.DB_TLS_CA_PATH, 'utf8') } : {}) } : undefined },
-    worker: { enabled: boolean('WORKER_ENABLED'), pollMs: integer('WORKER_POLL_MS', 2000, 100), leaseSeconds: integer('WORKER_LEASE_SECONDS', 60, 10), maxAttempts: integer('WORKER_MAX_ATTEMPTS', 8, 1, 30) },
+    worker: { pollMs: integer('WORKER_POLL_MS', 2000, 100), leaseSeconds: integer('WORKER_LEASE_SECONDS', 60, 10), maxAttempts: integer('WORKER_MAX_ATTEMPTS', 8, 1, 30) },
     otp: {
       ttl: integer('OTP_TTL_SECONDS', 300, 60, 900),
       attempts: integer('OTP_MAX_ATTEMPTS', 5, 1, 10),
@@ -122,9 +116,8 @@ export function configuration() {
         sender: env.TWILIO_FROM_NUMBER, service: env.TWILIO_MESSAGING_SERVICE_SID,
       },
     },
-    reminders: { enabled: boolean('REMINDERS_ENABLED'), short: reminderShort },
-    paymentReconciliationEnabled: boolean('PAYMENT_RECONCILIATION_ENABLED'),
-    notifications: { enabled: boolean('NOTIFICATIONS_ENABLED'), whatsapp, sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
+    reminders: { enabled: emailConfigured, short: reminderShort },
+    notifications: { enabled: emailConfigured, whatsapp, sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
   };
 }
 export type Configuration = ReturnType<typeof configuration>;

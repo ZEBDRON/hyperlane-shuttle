@@ -1,5 +1,8 @@
 # Phase 7 payments, receipts and kiosk
 
+> Historical migration runbook: the enable/disable switches described here have been retired. Use the current [Hyper Core runtime configuration](../../apps/hyper-core/README.md#normal-runtime-configuration).
+
+
 HyperCore stores every payment attempt in `shuttle_payments`. The Phase 7 mapping table records Stripe Checkout Session and PaymentIntent IDs against the exact card attempt. Booking payment fields remain a summary. The mapping table starts empty for legacy payments because their session IDs cannot safely be assigned to an ambiguous attempt. Legacy bookings stay on the verified PHP return path or go to dispatch for reconciliation.
 
 ## Checkout and receipts

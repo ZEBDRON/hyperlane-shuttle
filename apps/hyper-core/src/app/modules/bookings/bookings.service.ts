@@ -1,10 +1,11 @@
 import { ACCOUNT_SOURCE } from '../auth/account-store';
 import { writeTransaction } from '../../shared/database/transaction-retry';
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomBytes } from 'node:crypto';
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import { createHmac, randomBytes } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { AccountProfile, BookingStatus } from '@hyperlane-shuttle/api-contracts';
 import { enqueue, idempotent } from '../../shared/database/commands';
@@ -42,36 +43,68 @@ const bookerColumns = (booker: BookerInput) => [
 export class BookingsService {
   constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly pricing: BookingPricing) {}
 
-  requireWrites() {
-    if (!this.config.get<boolean>('bookingWritesEnabled')) {
-      throw new ServiceUnavailableException('HyperCore booking writes are disabled');
-    }
-  }
-
   quote(actor: AccountProfile, input: QuoteInput) {
     return this.db.transaction('REPEATABLE READ', tx => this.pricing.quote(tx, input, actor.accountType));
   }
 
   create(actor: AccountProfile, key: string, input: CreateBookingInput) {
-    this.requireWrites();
     const staff = dispatchRoles.includes(actor.role);
     if (!staff && !['customer','hotel','corporate'].includes(actor.role)) throw new ForbiddenException();
     if (input.ownerId && input.ownerId !== actor.id && !staff) throw new ForbiddenException();
-    if (input.paymentMethod === 'invoice' && !staff) throw new ForbiddenException('Dispatch must arrange invoice bookings');
-    if (input.paymentMethod === 'manual' && !staff && !this.config.get<boolean>('publicManualPaymentEnabled')) {
-      throw new ForbiddenException('Manual payment is unavailable');
+    if (!staff && !['card', 'free'].includes(input.paymentMethod)) {
+      throw new ForbiddenException('Only online card payments are accepted');
     }
     const ownerId = input.ownerId ?? actor.id;
     return writeTransaction(this.db, tx => idempotent(tx, actor.id + ':booking-create', key ?? '',
       JSON.stringify(canonical(input)), () => this.reserve(tx, ownerId, actor.id, input, 'public')));
   }
 
+  quoteGuest(input: QuoteInput) {
+    return this.db.transaction('REPEATABLE READ', tx => this.pricing.quote(tx, input, 'individual'));
+  }
+
+  createGuest(sessionScope: string, key: string, input: CreateBookingInput) {
+    if (input.ownerId || !['card', 'free'].includes(input.paymentMethod)) throw new BadRequestException('Invalid guest booking');
+    const phone = parsePhoneNumberFromString(input.booker.phone, { defaultCountry: 'CA', extract: false });
+    if (!phone?.isValid()) throw new BadRequestException('Enter a valid international phone number');
+    const normalized = { ...input, booker: { ...input.booker, name: input.booker.name.trim(), email: input.booker.email.trim().toLowerCase(), phone: String(phone.number) } };
+    return writeTransaction(this.db, tx => idempotent(tx, sessionScope + ':guest-booking', key ?? '', JSON.stringify(canonical(normalized)), async () => {
+      const ownerId = await this.guestCustomer(tx, normalized.booker);
+      return this.reserve(tx, ownerId, null, normalized, 'public');
+    }));
+  }
+
+  private async guestCustomer(tx: EntityManager, booker: BookerInput): Promise<string> {
+    // Share the registration phone lock so concurrent sign-up/guest requests cannot duplicate an account.
+    const lock = createHmac('sha256', this.config.getOrThrow<{ secret: string }>('session').secret)
+      .update(JSON.stringify(['register-phone', booker.phone])).digest();
+    await tx.query(`INSERT INTO hyper_core_auth_limits VALUES (?,0,UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)
+      ON DUPLICATE KEY UPDATE expires_at=VALUES(expires_at)`, [lock]);
+    await tx.query("INSERT INTO shuttle_account_identities (email,account_kind) VALUES (?,'user') ON DUPLICATE KEY UPDATE id=id", [booker.email]);
+    const [identity] = await tx.query('SELECT id,account_kind FROM shuttle_account_identities WHERE email=? FOR UPDATE', [booker.email]);
+    const conflict = () => new ConflictException('These contact details cannot be used for guest checkout. Check your email and phone number, or sign in to your existing account.');
+    if (!identity || identity.account_kind !== 'user') throw conflict();
+    const digits = booker.phone.slice(1), local = /^1\d{10}$/.test(digits) ? digits.slice(1) : digits;
+    const contacts = await tx.query('SELECT id FROM shuttle_users WHERE phone_lookup IN (?,?) LIMIT 2 FOR UPDATE', [digits, local]);
+    const [driver] = await tx.query("SELECT id FROM shuttle_drivers WHERE REGEXP_REPLACE(COALESCE(NULLIF(TRIM(phone),''),alt_phone,''),'[^0-9]','') IN (?,?) LIMIT 1", [digits, local]);
+    const [existing] = await tx.query('SELECT id,role,is_active,phone_lookup FROM shuttle_users WHERE id=? FOR UPDATE', [identity.id]);
+    if (driver || contacts.length > 1) throw conflict();
+    if (existing) {
+      if (existing.role !== 'customer' || Number(existing.is_active) !== 1 || ![digits, local].includes(existing.phone_lookup) || contacts.some(row => String(row.id) !== String(existing.id))) throw conflict();
+      // Booking a trip never updates or verifies an existing account's identity/contact details.
+      return String(existing.id);
+    }
+    if (contacts.length) throw conflict();
+    await tx.query(`INSERT INTO shuttle_users (id,role,full_name,email,phone,password_hash)
+      VALUES (?,'customer',?,?,?,'!guest-unset')`, [identity.id, booker.name, booker.email, booker.phone]);
+    return String(identity.id);
+  }
+
   createKiosk(sessionHash: Buffer, key: string, input: CreateBookingInput) {
-    this.requireWrites();
     if (input.serviceMode !== 'shuttle' || input.ownerId || input.promoCode || input.paymentMethod === 'invoice' ||
         input.quotedTotalCents == null || input.pickup?.address) throw new BadRequestException('Invalid kiosk booking');
-    if (input.paymentMethod === 'manual' && !this.config.get<boolean>('publicManualPaymentEnabled')) {
-      throw new ForbiddenException('Manual payment is unavailable');
+    if (!['card', 'free'].includes(input.paymentMethod)) {
+      throw new ForbiddenException('Only online card payments are accepted');
     }
     return writeTransaction(this.db, async tx => {
       await tx.query(`INSERT INTO hyper_core_kiosk_checkout (session_hash,expires_at)
@@ -101,7 +134,8 @@ export class BookingsService {
     await this.pricing.lockTrips(tx, input.tripId);
     const quote = await this.pricing.quote(tx, input, owner.account_type, true);
     if (input.travellers.length !== quote.passengerTotal) throw new BadRequestException('Traveller details must match the passenger count');
-    if ((input.children || input.infants) && !input.childSafetyAgreed) throw new BadRequestException('Child safety acknowledgement is required');
+    if (input.travellers.slice(1).some(traveller => !Number.isInteger(traveller.age) || traveller.age < 0 || traveller.age > 120)) throw new BadRequestException('Enter an age between 0 and 120 for every additional passenger');
+    if (input.travellers.some(traveller => traveller.age != null && traveller.age < 12) && !input.childSafetyAgreed) throw new BadRequestException('Child safety acknowledgement is required');
     if (input.paymentMethod === 'free' && quote.totalCents > 0) throw new BadRequestException('This booking requires payment');
     if (input.quotedTotalCents != null && input.quotedTotalCents !== quote.totalCents) {
       throw new ConflictException('Fare changed. Review the new quote');
@@ -115,17 +149,17 @@ export class BookingsService {
     const dropoffAddress = await this.pricing.snapshot(tx, ownerId, input.booker.name, input.dropoff?.address);
     const inserted = await tx.query(`INSERT INTO shuttle_bookings
       (booking_number,user_id,account_type,trip_id,pickup_point_id,dropoff_point_id,pickup_address_id,dropoff_address_id,
-       passenger_adult,passenger_child,passenger_infant,passenger_total,booker_name,booker_email,booker_phone,customer_notes,
+       passenger_total,booker_name,booker_email,booker_phone,customer_notes,
        child_safety_agreed,status,payment_method,payment_status,custom_location_fee,subtotal_amount,discount_amount,total_amount,promo_code)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [bookingNumber, ownerId, owner.account_type, input.tripId ?? null, input.pickup?.pointId ?? null,
-      input.dropoff?.pointId ?? null, pickupAddress, dropoffAddress, input.adults, input.children, input.infants, quote.passengerTotal,
+      input.dropoff?.pointId ?? null, pickupAddress, dropoffAddress, quote.passengerTotal,
       ...bookerColumns(input.booker), Number(input.childSafetyAgreed), status, method, method === 'free' ? 'paid' : method === 'card' ? 'unpaid' : 'manual',
       money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
     const id = String(inserted.insertId);
     for (const traveller of input.travellers) {
-      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,notes,checkin_status) VALUES (?,?,?,?,'pending')",
-        [id, traveller.fullName, traveller.phone ?? null, traveller.notes ?? null]);
+      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,age,checkin_status) VALUES (?,?,?,'pending')",
+        [id, traveller.fullName.trim(), traveller.age ?? null]);
     }
     const payment = await tx.query('INSERT INTO shuttle_payments (booking_id,method,amount,status,reference) VALUES (?,?,?,?,?)',
       [id, method, money(quote.totalCents), method === 'free' ? 'paid' : 'pending', bookingNumber]);
@@ -151,12 +185,10 @@ export class BookingsService {
   }
 
   cancellationSnapshot(actor: AccountProfile, id: string, input: CancelBookingInput) {
-    this.requireWrites();
     return writeTransaction(this.db, tx => this.cancellationBooking(tx, actor, id, input.revision));
   }
 
   cancel(actor: AccountProfile, id: string, input: CancelBookingInput, expiredSessions: readonly string[]) {
-    this.requireWrites();
     return writeTransaction(this.db, async tx => {
       const booking = await this.cancellationBooking(tx, actor, id, input.revision);
       if (booking.status === 'cancelled') {
@@ -289,8 +321,8 @@ export class BookingsService {
   editTraveller(actor: AccountProfile, passengerId: string, input: EditTravellerInput) {
     return this.passengerMutation(actor, passengerId, input.revision, false, async (tx, booking) => {
       await this.requireEditable(tx, booking);
-      await tx.query('UPDATE shuttle_booking_passengers SET full_name=?,phone=?,notes=? WHERE id=? AND booking_id=?',
-        [input.fullName, input.phone ?? null, input.notes ?? null, passengerId, booking.id]);
+      await tx.query('UPDATE shuttle_booking_passengers SET full_name=?,age=? WHERE id=? AND booking_id=?',
+        [input.fullName.trim(), input.age ?? null, passengerId, booking.id]);
       await this.audit(tx, String(booking.id), actor.id, 'edit_traveller', { passengerId });
     });
   }
@@ -318,7 +350,6 @@ export class BookingsService {
     actor: AccountProfile, id: string, revision: number, driverAllowed: boolean,
     work: (tx: EntityManager, booking: Booking) => Promise<void>,
   ) {
-    this.requireWrites();
     if (!bookingId.test(id)) throw new NotFoundException('Passenger not found');
     const [row] = await this.db.query('SELECT booking_id FROM shuttle_booking_passengers WHERE id=?', [id]);
     if (!row) throw new NotFoundException('Passenger not found');
@@ -326,7 +357,6 @@ export class BookingsService {
   }
 
   private mutate(actor: AccountProfile, id: string, revision: number, work: (tx: EntityManager, booking: Booking) => Promise<void>, driverAllowed = false) {
-    this.requireWrites();
     if (!bookingId.test(id)) throw new NotFoundException('Booking not found');
     return writeTransaction(this.db, async tx => {
       const [booking]: Booking[] = await tx.query(`SELECT id,user_id,account_type,trip_id,passenger_total,status,

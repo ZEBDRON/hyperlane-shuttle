@@ -12,8 +12,9 @@ export class SavedPassengerInput {
   @IsOptional() @IsString() @MaxLength(50) phone?: string;
 }
 
-export class TravellerInput extends SavedPassengerInput {
-  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+export class TravellerInput {
+  @IsString() @Matches(nonBlank) @MaxLength(255) fullName: string;
+  @IsOptional() @IsInt() @Min(0) @Max(120) age?: number | null;
 }
 
 export class AddressInput {
@@ -36,9 +37,7 @@ export class QuoteInput {
   @IsOptional() @Matches(bookingId) tripId?: string;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => StopChoice) pickup?: StopChoice;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => StopChoice) dropoff?: StopChoice;
-  @IsInt() @Min(1) @Max(100) adults: number;
-  @IsInt() @Min(0) @Max(100) children: number;
-  @IsInt() @Min(0) @Max(100) infants: number;
+  @IsInt() @Min(1) @Max(100) passengerCount: number;
   @IsOptional() @Matches(/^[a-z0-9_-]{1,80}$/i) promoCode?: string;
 }
 

@@ -13,9 +13,8 @@ export class PublicCatalogController {
   @Get('booking-options')
   bookingOptions() {
     return {
-      bookingEnabled: this.config.get<boolean>('bookingWritesEnabled') === true,
+      bookingEnabled: true,
       cardEnabled: this.config.get<boolean>('stripe.enabled') === true,
-      manualEnabled: this.config.get<boolean>('publicManualPaymentEnabled') === true,
     };
   }
 

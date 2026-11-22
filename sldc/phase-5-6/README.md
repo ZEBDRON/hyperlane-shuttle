@@ -1,5 +1,8 @@
 # Phases 5–6 booking, addresses, travellers, charters and promotions
 
+> Historical migration runbook: the enable/disable switches described here have been retired. Use the current [Hyper Core runtime configuration](../../apps/hyper-core/README.md#normal-runtime-configuration).
+
+
 HyperCore calculates quotes and stores booked prices, booker contacts, traveller snapshots and saved passenger profiles separately. Bookings can be opened by database ID or existing public booking number after authorization. The public reference is an identifier and access still requires an authorized session.
 
 | API under `/api/v1` | Purpose |

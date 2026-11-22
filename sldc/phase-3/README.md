@@ -1,5 +1,8 @@
 # Phase 3 catalog, fleet and schedule
 
+> Historical migration runbook: the enable/disable switches described here have been retired. Use the current [Hyper Core runtime configuration](../../apps/hyper-core/README.md#normal-runtime-configuration).
+
+
 HyperCore serves airport, city, standard stop, route and upcoming trip catalog reads. The admin API also exposes vehicles, inactive records, and create/update operations. Dates and times are Vancouver service-local values. Trips read `trip_date` and `departure_time`. Trip edits also write the minute/text mirrors while PHP readers are being rolled over. The fare boundary uses integer CAD cents. Trip status, publishing, vehicle capacity, vehicle activation, city airport grouping and stop defaults remain separate fields.
 
 | Operation | API under `/api/v1` |

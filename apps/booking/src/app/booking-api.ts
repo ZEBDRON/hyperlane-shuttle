@@ -15,9 +15,7 @@ export interface StopChoice {
 }
 export interface QuoteInput {
   serviceMode: 'shuttle';
-  adults: number;
-  children: number;
-  infants: number;
+  passengerCount: number;
   promoCode?: string;
   tripId: string;
   pickup: StopChoice;
@@ -32,7 +30,7 @@ export interface Quote {
   passengerTotal: number;
   promoCode: string | null;
 }
-export interface Traveller { fullName: string; phone: string; notes: string }
+export interface Traveller { fullName: string; age?: number | null }
 export interface BookingDetail {
   id: string;
   bookingNumber: string;
@@ -59,7 +57,7 @@ export interface CreateBooking extends QuoteInput {
   booker: { name: string; email: string; phone: string; notes: string };
   travellers: Traveller[];
   childSafetyAgreed: boolean;
-  paymentMethod: PaymentMethod;
+  paymentMethod: 'card' | 'free';
   quotedTotalCents: number;
 }
 export interface BookingResult {
@@ -70,7 +68,7 @@ export interface BookingResult {
   paymentStatus?: string;
   checkoutUrl?: string;
 }
-export interface BookingOptions { bookingEnabled: boolean; cardEnabled: boolean; manualEnabled: boolean }
+export interface BookingOptions { bookingEnabled: boolean; cardEnabled: boolean }
 
 @Injectable({ providedIn: 'root' })
 export class BookingApi {
@@ -113,17 +111,17 @@ export class BookingApi {
     );
   }
 
-  quote(input: QuoteInput) {
-    return this.auth.write<Quote>('/bookings/quote', input, 'POST');
+  quote(input: QuoteInput, guest = false) {
+    return this.auth.write<Quote>((guest ? '/guest' : '') + '/bookings/quote', input, 'POST');
   }
 
-  create(input: CreateBooking, key: string) {
-    return this.auth.write<BookingResult>('/bookings', input, 'POST', { 'Idempotency-Key': key });
+  create(input: CreateBooking, key: string, guest = false) {
+    return this.auth.write<BookingResult>((guest ? '/guest' : '') + '/bookings', input, 'POST', { 'Idempotency-Key': key });
   }
 
-  checkout(id: string, start: boolean) {
+  checkout(id: string, start: boolean, guest = false) {
     const action = start ? 'checkout' : 'checkout/reconcile';
-    return this.auth.write<BookingResult>('/bookings/' + encodeURIComponent(id) + '/' + action, {}, 'POST');
+    return this.auth.write<BookingResult>((guest ? '/guest' : '') + '/bookings/' + encodeURIComponent(id) + '/' + action, {}, 'POST');
   }
 }
 

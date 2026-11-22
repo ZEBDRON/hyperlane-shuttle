@@ -1,6 +1,6 @@
 # Hyperlane Shuttle Booking
 
-The `booking` Nx app is the mobile-first Angular frontend for Hyperlane’s scheduled airport shuttles. Customers choose a trip and stops, enter traveller details, review their fare and any promo discount, and complete checkout. Hyper Core supplies the catalog, validates availability and pricing, and manages bookings and payments. Trip dates and times use Pacific time.
+The `booking` Nx app is the mobile-first Angular frontend for Hyperlane’s scheduled airport shuttles. Customers choose a trip, stops and total passenger count, enter their contact details plus each additional passenger’s name and age, then review the fare and complete checkout. Hyper Core supplies the catalog, validates availability and pricing, and manages bookings and payments. Trip dates and times use Pacific time.
 
 | Route | Purpose |
 | --- | --- |
@@ -34,13 +34,12 @@ Run the following commands from the repository root.
 
 ### Test checkout
 
-You can browse the catalog as a guest. Sign in or create an account to get a quote and submit a booking. Set these flags in `apps/hyper-core/.env.development` and restart the API after changing them.
+Guests can browse, get a quote, apply a promo and pay without signing in. A customer account is created when needed using the booking email and phone. Bookings are available by default. Configure payment settings in `apps/hyper-core/.env.development` and restart the API after changes.
 
 | Setting | Purpose |
 | --- | --- |
-| `BOOKING_WRITES_ENABLED=true` | Allow the app to create bookings in the development database |
-| `PUBLIC_MANUAL_PAYMENT_ENABLED=true` | Offer manual payment for testing without Stripe |
-| `STRIPE_CHECKOUT_ENABLED=true` | Enable card checkout with Stripe test credentials and `BOOKING_APP_URL=http://localhost:4200` for the return page |
+| `STRIPE_SECRET_KEY=sk_test_...` | Enable card checkout automatically; set `BOOKING_APP_URL=http://localhost:4200` for the return page |
+| `STRIPE_WEBHOOK_SECRET=whsec_...` | Verify incoming Stripe webhook events; without it, payment verification uses return-page/API reconciliation and the worker |
 
 ## Production build
 
@@ -49,3 +48,9 @@ npx nx build booking
 ```
 
 The build writes static assets to `dist/apps/booking/browser`. Serve that directory with a fallback to `index.html` for Angular routes. Set the HyperCore API URL in the matching [Angular environment file](../../README.md#angular-environments) before building. Add the booking site origin to `CORS_ORIGINS` and set `BOOKING_APP_URL` to the deployed booking page for Stripe returns.
+
+Passengers under 2 trigger an infant car-seat modal before checkout; ages 2–11 trigger the child-seat/booster modal. Mixed groups see both notices together. The customer must acknowledge responsibility before continuing. Changing passenger details and proceeding again asks for fresh acknowledgement. The same notice is used by kiosk bookings; Hyper Core independently checks the acknowledgement when creating a booking.
+
+Checkout follows the legacy PHP booking page: editable trip/contact/passenger review, refund policy, promo/medical-support code, online card payment, and a server-quoted fare breakdown with GST and discounts. Guests can complete checkout without signing in. Paid customer bookings use Stripe card checkout only. Zero-value bookings submit requests for dispatch confirmation without charging a card. Editing details preserves the form; an unapplied promo, missing quote or unavailable payment option blocks submission. Retries reuse the existing booking request key.
+
+Guest checkout uses `/api/v1/guest/bookings/quote`, `/guest/bookings` and the booking-specific `/guest/bookings/:id/checkout` endpoints. Calls retain credentials and CSRF protection. Stripe returns are reconciled using the same browser session; if that session expires, sign in separately to manage the booking. No account is automatically authenticated or marked verified during checkout.

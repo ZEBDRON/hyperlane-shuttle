@@ -1,5 +1,8 @@
 # Phase 10 deployment and cutover
 
+> Historical migration runbook: the enable/disable switches described here have been retired. Use the current [Hyper Core runtime configuration](../../apps/hyper-core/README.md#normal-runtime-configuration).
+
+
 ## Build the API release
 
 Run from the Nx workspace root. Install the committed workspace lockfile, then build only HyperCore.

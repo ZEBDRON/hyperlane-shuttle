@@ -40,7 +40,7 @@ HyperCore provides authentication, catalog, booking, payment, receipt and kiosk 
 
 ## Adding a trip
 
-In the admin app, open **Trips → Add trip**. Choose the From and To locations, service date and departure time, then enter capacity and fare. The destination selector offers locations of the opposite type. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. A trip needs an active assigned vehicle before customers can book it; capacity cannot exceed the vehicle capacity.
+In the admin app, open **Trips → Add trip**. Choose the From and To locations, service date and departure time, then enter capacity and fare. The destination selector offers locations of the opposite type. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. An open future trip accepts bookings before a driver or vehicle is assigned, using its own seat capacity. When a vehicle is assigned, it must be active and the trip capacity cannot exceed the vehicle capacity.
 
 Trip locations live directly on `shuttle_trips`. Only `from_location_id` and `to_location_id` define the trip endpoints; both reference `shuttle_locations.id`. Location types, city and direction are derived when queried. Trip endpoints cannot change after bookings are attached.
 
@@ -194,7 +194,7 @@ The three apps call `http://localhost:3000/api/v1` directly. Open them using `lo
 
 For deployment, set the API's HTTPS URL in each app's [Angular environment file](../../README.md#angular-environments) before building and list the frontend origins in `CORS_ORIGINS`. The default `SameSite=Lax` cookie expects the frontend and API to share a site.
 
-For a file-based staging deployment, copy [`.env.staging.example`](.env.staging.example) to `.env.staging` and fill in the staging database credentials and session secret. With environment-only deployment, set the same values on the host and use `ENV_FILE_ENABLED=false`. Enable Stripe Checkout only after setting the staging Stripe test credentials and webhook secret.
+For a file-based staging deployment, copy [`.env.staging.example`](.env.staging.example) to `.env.staging` and fill in the staging database credentials and session secret. Host environment variables can override the selected file. A configured Stripe secret key enables card checkout; configure the endpoint webhook secret to receive verified payment events.
 
 ## Passenger booking cancellation
 
@@ -225,13 +225,13 @@ Run these from `/Users/sebinalbert/repos/hyperlane-shuttle` after `cd` into that
 | Start compiled production API | `npm run hyper-core:start` |
 | Run development worker | `node apps/hyper-core/scripts/run.cjs worker development` |
 
-The worker exits when `WORKER_ENABLED=false`. Keep it disabled during initial setup. Enable individual background workflows and configure providers using the [Phase 8 runbook](../../sldc/phase-8/README.md).
+The worker runs when launched explicitly. It processes email notices and reminders when SMTP and a sender address are configured, and reconciles card payments when Stripe is configured. Stop the worker process to stop background processing.
 
 ## Environment selection and deployment
 
 Use `scripts/run.cjs` or the npm commands above. The launcher selects `APP_ENV`, sets `NODE_ENV` and disables Nx automatic dotenv loading before starting Nx. Avoid bare `nx serve` for environment-specific runs.
 
-HyperCore loads `apps/hyper-core/.env.<environment>` by default. Variables supplied by the process environment take precedence. For a deployment that supplies all settings through environment variables, set `ENV_FILE_ENABLED=false` in the process environment.
+HyperCore always loads `apps/hyper-core/.env.<environment>`. Variables supplied by the process environment take precedence. Keep the selected file present even when the host provides overrides.
 
 Staging and production use `NODE_ENV=production`. Use separate credentials, HTTPS URLs, and exact frontend origins. Session cookies default to secure in these environments. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Use a separate schema setup account and give the API and worker runtime permissions. Build first, then start compiled JavaScript; do not use a development server for hosting.
 
@@ -284,7 +284,7 @@ The migration rejects mismatched legacy role/type combinations instead of rewrit
 
 ## Saved passenger notes cleanup
 
-Apply [20261115-remove-saved-passenger-notes.sql](database/migrations/20261115-remove-saved-passenger-notes.sql) with matching API/booking app versions installed, writers stopped and a backup verified. The saved-passenger API accepts and returns only names and phone numbers alongside its IDs; notes are no longer accepted or displayed. The migration drops only `shuttle_saved_passengers.notes`, preserving saved-passenger IDs, owners, names, phones and creation timestamps. Booking-specific traveller notes remain available. The SQL is safe to re-run; discarded saved notes require the backup to recover.
+Apply [20261115-remove-saved-passenger-notes.sql](database/migrations/20261115-remove-saved-passenger-notes.sql) with matching API/booking app versions installed, writers stopped and a backup verified. The saved-passenger API accepts and returns only names and phone numbers alongside its IDs; notes are no longer accepted or displayed. The migration drops only `shuttle_saved_passengers.notes`, preserving saved-passenger IDs, owners, names, phones and creation timestamps. Existing booking-specific traveller notes remain stored for history; new passenger detail requests collect names and ages only. The SQL is safe to re-run; discarded saved notes require the backup to recover.
 
 ## Simplified trip locations
 
@@ -302,7 +302,7 @@ Focused verification: `node --test apps/hyper-core/tests/admin.test.cjs apps/hyp
 
 ## Booking until departure
 
-`booking_cutoff_minutes` has been removed from trip storage, catalog payloads and the admin editor. Pricing/reservation and kiosk availability now accept future departures without an advance cutoff window. At or after departure, booking is rejected. Trip/location/vehicle activity, bookable trip status and seat-capacity checks still apply.
+`booking_cutoff_minutes` has been removed from trip storage, catalog payloads and the admin editor. Pricing/reservation and kiosk availability now accept future departures without an advance cutoff window. At or after departure, booking is rejected. Active locations, bookable trip status and seat-capacity checks still apply. Vehicles are optional; assigned vehicles must be active.
 
 Back up the database, stop writers and apply [20261117-remove-booking-cutoff.sql](database/migrations/20261117-remove-booking-cutoff.sql) before restarting the updated apps:
 
@@ -386,7 +386,7 @@ The simplification preserves standard stop IDs, names, defaults and booking refe
 
 ### Trip lifecycle
 
-Trips use `draft`, `open`, `departed`, `completed` and `cancelled`; the trip `active` flag is removed. New trips default to `draft` and are hidden from public and kiosk schedules until published as `open`. Booking also requires active locations, an active assigned vehicle, a future departure and enough available seats. Fullness is calculated from capacity and seat-holding bookings, so a cancelled reservation releases seats without changing the trip status.
+Trips use `draft`, `open`, `departed`, `completed` and `cancelled`; the trip `active` flag is removed. New trips default to `draft` and are hidden from public and kiosk schedules until published as `open`. Booking also requires active locations, a future departure and enough available seats. A vehicle can be assigned later; until then the trip seat capacity determines availability. Assigned vehicles must be active and also limit available capacity. Fullness is calculated from capacity and seat-holding bookings, so a cancelled reservation releases seats without changing the trip status.
 
 Admin can publish a draft, mark an open trip departed, and mark a departed trip completed. Draft/open trips may be cancelled. Open trips may return to draft only if no bookings are attached. Terminal trips cannot be reopened. Endpoint changes remain blocked once bookings exist. Changing a trip status does not change passenger booking/payment statuses or automatically issue refunds or cancellation notices; handle affected reservations separately.
 
@@ -399,3 +399,40 @@ SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migra
 ```
 
 The migration can be rerun. It maps `scheduled`, `full` and `delayed` to `open`, and inactive pre-departure trips to `draft`. Existing `departed`, `completed` and `cancelled` statuses are retained even when inactive. IDs, assignments, and booking/payment references remain unchanged. No delay estimate is invented for legacy delayed trips; review them and enter the new departure time in Admin. Fresh databases already use the new structure in `schema.sql`. Earlier trip INSERT examples containing `active`, `scheduled`, `full` or `delayed` must be updated.
+
+### Single passenger count and ages
+
+Quote/create requests use `passengerCount` (integer 1–100, including the lead passenger), replacing `adults`, `children` and `infants`. Booking creation requires exactly that many `travellers`, each with `fullName`; every additional traveller also requires an integer `age` from 0–120. The lead passenger uses the booker name by default and does not require age. Passenger phone and notes are no longer accepted; booker contact details and booking instructions remain. If any supplied age is below 12, `childSafetyAgreed` must be true. Every traveller reserves one seat and pays the same passenger fare.
+
+For existing databases, stop the API/worker and apply:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261122-single-passenger-count.sql;
+```
+
+This adds nullable `shuttle_booking_passengers.age` for historical records and removes the three split-count columns from `shuttle_bookings`. Existing `passenger_total`, passenger IDs, booking links and historical phone/notes are retained. Old ages are not inferred. The script can be rerun; deploy the updated Booking/Kiosk app and API together. New databases use the revised baseline schema.
+
+### Normal runtime configuration
+
+Booking quotes and writes are available by default; there is no migration/cutover write switch. Access control, validation, capacity locks, payment verification and idempotency remain enforced. Configure the selected environment file using the PHP deployment’s connection/provider values, with separate environment credentials.
+
+A nonempty `STRIPE_SECRET_KEY` enables card checkout automatically. `STRIPE_WEBHOOK_SECRET` enables verification of Stripe webhook deliveries; missing or invalid signatures are always rejected. Without a webhook secret, use checkout return/API reconciliation and run the worker to reconcile payments in the background. The API never trusts a browser payment-success flag. Test environments still reject live Stripe credentials.
+
+Starting the worker explicitly enables configured background services: SMTP plus `MAIL_FROM_EMAIL` enables email notices and reminders; the Stripe key enables payment reconciliation. `WHATSAPP_ENABLED` and `KIOSK_ENABLED` control actual optional features. Database TLS, session cookies and notification sandbox settings remain operational/security settings. TypeORM synchronization stays disabled in code; apply existing-database changes with the provided SQL files.
+
+Public and kiosk bookings accept online card payments only. The manual-payment deployment flag and public checkout option have been removed. Valid zero-value bookings still use `free`; the backend verifies the quoted total before accepting that method. Historical manual/invoice records and authorized staff payment-recording workflows remain supported.
+
+### Guest customer checkout
+
+The public Booking app does not require sign-in at checkout. CSRF-protected and rate-limited guest endpoints support quoting, creation and payment:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/api/v1/guest/bookings/quote` | Individual-customer quote and promo validation |
+| POST | `/api/v1/guest/bookings` | Create/reuse a customer and reserve the trip; requires `Idempotency-Key` |
+| POST | `/api/v1/guest/bookings/:id/checkout` | Start/resume Stripe for a booking created in this browser session |
+| POST | `/api/v1/guest/bookings/:id/checkout/reconcile` | Verify that booking’s current payment status |
+
+A new customer receives an unverified account with an unusable password; they can sign in later using OTP. Existing active customer accounts are reused only when normalized email/phone contacts match. Guest checkout never changes an existing profile, sets verification flags, authenticates an account, or grants access to its earlier bookings. Conflicting or staff/business contacts require separate sign-in or corrected personal details. Guest promotions use the individual account type. Booking snapshots retain the contact details entered for that trip.
+
+Only bookings created through the guest endpoint are granted session-specific checkout access (up to the 20 most recent bookings). Session expiry requires normal account sign-in to recover access. Requests are limited per IP over a 15-minute window, and retries use a session-bound idempotency scope to prevent duplicate reservations. Card payments and zero-total promotions retain the same server pricing, seat locks and Stripe reconciliation checks as authenticated bookings. No new database tables or migrations are required beyond the current baseline schema.

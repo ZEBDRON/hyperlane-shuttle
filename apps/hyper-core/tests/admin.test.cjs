@@ -37,6 +37,7 @@ const { AdminDriversController } = load('modules/admin/admin-drivers.controller'
 const { AdminScopeQuery, AdminBookingsQuery } = load('modules/admin/admin.dto');
 const { ADMIN_ROLES } = load('modules/admin/admin.roles');
 const { RolesGuard, SessionGuard } = load('shared/http/security');
+const { GuestBookingsController } = load('modules/payments/guest-bookings.controller');
 const { BookingsService } = load('modules/bookings/bookings.service');
 const { BookingWriteController } = load('modules/bookings/bookings.controller');
 const { BookingAccess } = load('modules/auth/booking-access.controller');
@@ -385,7 +386,7 @@ test('booking reservation writes the simplified columns and keeps insert values 
   const quote = { passengerTotal: 1, totalCents: 1050, subtotalCents: 1000, discountCents: 0, customFeeCents: 0, promoCode: null };
   const pricing = { lockTrips: async () => undefined, quote: async () => quote, snapshot: async () => null };
   const service = new BookingsService({}, { get: () => false }, pricing);
-  await service.reserve(tx, '1', '1', { serviceMode: 'shuttle', tripId: '7', pickup: { pointId: '2' }, dropoff: { pointId: '3' }, adults: 1, children: 0, infants: 0, travellers: [{ fullName: 'Test' }], booker: { name: 'Test', email: 'test@example.invalid', phone: '+15555550100' }, childSafetyAgreed: false, paymentMethod: 'manual' }, 'public');
+  await service.reserve(tx, '1', '1', { serviceMode: 'shuttle', tripId: '7', pickup: { pointId: '2' }, dropoff: { pointId: '3' }, passengerCount: 1, travellers: [{ fullName: 'Test' }], booker: { name: 'Test', email: 'test@example.invalid', phone: '+15555550100' }, childSafetyAgreed: false, paymentMethod: 'manual' }, 'public');
   const insert = queries.find(query => query.sql.includes('INSERT INTO shuttle_bookings'));
   const columns = insert.sql.match(/shuttle_bookings\s*\(([^)]+)\)/)[1].split(',').map(column => column.trim());
   assert.equal(columns.length, insert.args.length);
@@ -578,15 +579,17 @@ test('kiosk catalogs preserve multiple airport trip pairs and expose typed stop 
   }
 });
 
-test('saved passenger requests reject notes while booking traveller requests retain them', async () => {
+test('saved passenger contacts are unchanged while booking travellers accept only name and age', async () => {
   const { SavedPassengerInput, TravellerInput } = load('modules/bookings/booking.dto');
   const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
   const person = { fullName: 'Alex Morgan', phone: '+16045550123' };
   await validation.transform(person, { type: 'body', metatype: SavedPassengerInput });
   await assert.rejects(validation.transform({ ...person, notes: 'Old saved note' }, { type: 'body', metatype: SavedPassengerInput }), e => e.getStatus() === 400);
-  const traveller = await validation.transform({ ...person, notes: 'Booking-specific note' }, { type: 'body', metatype: TravellerInput });
+  const traveller = await validation.transform({ fullName: person.fullName, age: 8 }, { type: 'body', metatype: TravellerInput });
   assert.equal(traveller.fullName, person.fullName);
-  assert.equal(traveller.notes, 'Booking-specific note');
+  assert.equal(traveller.age, 8);
+  await assert.rejects(validation.transform(person, { type: 'body', metatype: TravellerInput }), e => e.getStatus() === 400);
+  await assert.rejects(validation.transform({ fullName: person.fullName, notes: 'Removed' }, { type: 'body', metatype: TravellerInput }), e => e.getStatus() === 400);
 });
 
 test('trip creation rejects identical, unknown and same-type location pairs', async () => {
@@ -607,12 +610,12 @@ test('pricing reads endpoint types from locations rather than removed trip colum
 test('bookings remain available inside the former cutoff but close at departure', async () => {
   const pricing = new BookingPricing();
   const tx = { query: async () => [{ reserved: 0 }] };
-  const tripAt = timestamp => ({ id: 1, active: 1, trip_date: timestamp.split(' ')[0], departure_time: timestamp.split(' ')[1], status: 'open', seat_capacity: 10, vehicle_active: 1 });
+  const tripAt = timestamp => ({ id: 1, active: 1, trip_date: timestamp.split(' ')[0], departure_time: timestamp.split(' ')[1], status: 'open', seat_capacity: 10, vehicle_available: 1 });
   await pricing.requireSeats(tx, tripAt(localNow(1)), 1);
   for (const departure of [localNow(), localNow(-1)]) {
     await assert.rejects(pricing.requireSeats(tx, tripAt(departure), 1), e => e.getStatus() === 409);
   }
-  for (const override of [{ active: 0 }, { vehicle_active: 0 }, { status: 'departed' }, { status: 'cancelled' }, { status: 'full' }, { seat_capacity: 0 }, { departure_time: null }]) {
+  for (const override of [{ active: 0 }, { vehicle_available: 0 }, { status: 'departed' }, { status: 'cancelled' }, { status: 'full' }, { seat_capacity: 0 }, { departure_time: null }]) {
     await assert.rejects(pricing.requireSeats(tx, { ...tripAt(localNow(1)), ...override }, 1), e => e.getStatus() === 409);
   }
   await assert.rejects(pricing.requireSeats({ query: async () => [{ reserved: 10 }] }, tripAt(localNow(1)), 1), e => e.getStatus() === 409);
@@ -811,7 +814,7 @@ test('delay estimates are local valid datetimes later than departure and can be 
 
 test('delays extend booking availability and full trips reopen when reservations release seats', async () => {
   const pricing = new BookingPricing();
-  const trip = { id: 1, active: 1, trip_date: localNow(-1).split(' ')[0], departure_time: localNow(-1).split(' ')[1], estimated_departure_at: localNow(10), status: 'open', seat_capacity: 10, vehicle_active: 1 };
+  const trip = { id: 1, active: 1, trip_date: localNow(-1).split(' ')[0], departure_time: localNow(-1).split(' ')[1], estimated_departure_at: localNow(10), status: 'open', seat_capacity: 10, vehicle_available: 1 };
   await pricing.requireSeats({ query: async () => [{ reserved: 9 }] }, trip, 1);
   await assert.rejects(pricing.requireSeats({ query: async () => [{ reserved: 10 }] }, trip, 1), e => e.getStatus() === 409);
   await pricing.requireSeats({ query: async () => [{ reserved: 9 }] }, trip, 1);
@@ -828,4 +831,156 @@ test('schedule uses lifecycle filtering and reports numeric calculated seat avai
   assert.equal(result.items[0].remaining_seats, 0);
   assert(queries.every(sql => sql.includes("t.status='open'") && !sql.includes('t.active')));
   assert(queries[1].includes('SUM(b.passenger_total)') && queries[1].includes('AS remaining_seats'));
+});
+
+test('booking quotes validate a single passenger count and price every seat consistently', async () => {
+  const { QuoteInput } = load('modules/bookings/booking.dto');
+  const validation = new ValidationPipe({transform:true,whitelist:true,forbidNonWhitelisted:true});
+  const base = { serviceMode:'shuttle', tripId:'7', pickup:{pointId:'2'}, dropoff:{pointId:'3'}, passengerCount:3 };
+  await validation.transform(base,{type:'body',metatype:QuoteInput});
+  for(const count of [0,-1,101,1.5,'2',null]) {
+    await assert.rejects(validation.transform({...base,passengerCount:count},{type:'body',metatype:QuoteInput}),e=>e.getStatus()===400);
+  }
+  await assert.rejects(validation.transform({...base,adults:3},{type:'body',metatype:QuoteInput}),e=>e.getStatus()===400);
+  const pricing=new BookingPricing();let checked;
+  pricing.trip=async()=>({fare:'50.00'});pricing.requireSeats=async(_,trip,count)=>{checked=count;};pricing.stop=async()=>0;
+  const result=await pricing.quote({},base,'individual');
+  assert.equal(checked,3);assert.equal(result.passengerTotal,3);assert.equal(result.subtotalCents,15000);assert.equal(result.totalCents,15750);
+});
+
+test('additional passenger names and ages persist and mismatches cannot create bookings', async () => {
+  const writes=[];
+  const tx={query:async(sql,args)=>{
+    if(sql.includes('SELECT account_type,is_active'))return [{account_type:'individual',is_active:1}];
+    writes.push({sql,args});return {insertId:42};
+  }};
+  const quote={passengerTotal:2,totalCents:10500,subtotalCents:10000,discountCents:0,customFeeCents:0,promoCode:null};
+  const pricing={lockTrips:async()=>{},quote:async()=>quote,snapshot:async()=>null};
+  const service=new BookingsService({}, {get:()=>false},pricing);
+  const base={serviceMode:'shuttle',tripId:'7',passengerCount:2,travellers:[{fullName:'Lead'},{fullName:'Child',age:8}],booker:{name:'Lead',email:'lead@example.invalid',phone:'+16045550123'},childSafetyAgreed:true,paymentMethod:'manual'};
+  for(const travellers of [[{fullName:'Lead'}],[{fullName:'Lead'},{fullName:'Other'}],[{fullName:'Lead'},{fullName:'Other',age:-1}],[{fullName:'Lead'},{fullName:'Other',age:121}],[{fullName:'Lead'},{fullName:'Other',age:3.5}]]){
+    await assert.rejects(service.reserve(tx,'1','1',{...base,travellers},'public'),e=>e.getStatus()===400);
+  }
+  await assert.rejects(service.reserve(tx,'1','1',{...base,childSafetyAgreed:false},'public'),e=>e.getStatus()===400);
+  assert.equal(writes.length,0);
+  await service.reserve(tx,'1','1',base,'public');
+  const passengers=writes.filter(row=>row.sql.includes('INSERT INTO shuttle_booking_passengers'));
+  assert.deepEqual(passengers.map(row=>row.args),[['42','Lead',null],['42','Child',8]]);
+  const booking=writes.find(row=>row.sql.includes('INSERT INTO shuttle_bookings'));
+  assert(!/passenger_(adult|child|infant)/.test(booking.sql));
+  assert.equal(booking.args.length,(booking.sql.match(/\?/g)||[]).length);
+  // Infants aged zero also require acknowledgement.
+  await assert.rejects(service.reserve(tx,'1','1',{...base,travellers:[{fullName:'Lead'},{fullName:'Infant',age:0}],childSafetyAgreed:false},'public'),e=>e.getStatus()===400);
+});
+
+test('customer and kiosk requests cannot select manual or invoice payment', async () => {
+  const service=new BookingsService({transaction(){assert.fail('Offline payment must be rejected before a database transaction');}}, {get:()=>true}, {});
+  for(const role of ['customer','hotel','corporate']) {
+    for(const paymentMethod of ['manual','invoice']) {
+      assert.throws(()=>service.create({id:'1',role},'test-key',{paymentMethod}),e=>e.getStatus()===403);
+    }
+  }
+  for(const paymentMethod of ['manual','invoice']) {
+    assert.throws(()=>service.createKiosk(Buffer.from('test'),'test-key',{serviceMode:'shuttle',paymentMethod,quotedTotalCents:1000,pickup:{pointId:'1'}}),e=>[400,403].includes(e.getStatus()));
+  }
+});
+
+test('free payment requires a server-verified zero total and records no card charge', async () => {
+  const queries=[];
+  const tx={query:async(sql,args)=>{
+    if(sql.includes('SELECT account_type,is_active'))return [{account_type:'individual',is_active:1}];
+    queries.push({sql,args});return {insertId:42};
+  }};
+  const quote={passengerTotal:1,totalCents:1050,subtotalCents:1000,customFeeCents:0,discountCents:0,promoCode:null};
+  const service=new BookingsService({}, {get:()=>false}, {lockTrips:async()=>{},quote:async()=>quote,snapshot:async()=>null});
+  const input={serviceMode:'shuttle',tripId:'1',passengerCount:1,travellers:[{fullName:'Lead'}],booker:{name:'Lead',email:'test@example.invalid',phone:'+16045550123'},childSafetyAgreed:false,paymentMethod:'free'};
+  await assert.rejects(service.reserve(tx,'1','1',input,'public'),e=>e.getStatus()===400);
+  assert.equal(queries.length,0);
+  quote.totalCents=0;quote.discountCents=1000;
+  const result=await service.reserve(tx,'1','1',input,'public');
+  assert.equal(result.paymentMethod,'free');assert.equal(result.status,'pending_confirmation');
+  const payment=queries.find(q=>q.sql.includes('INSERT INTO shuttle_payments'));
+  assert.equal(payment.args[1],'free');assert.equal(payment.args[2],'0.00');assert.equal(payment.args[3],'paid');
+  assert(!queries.some(q=>q.sql.includes('hyper_core_card_attempts')));
+});
+
+test('guest checkout grants one-booking session access without authenticating an account', async () => {
+  const calls=[];const db={transaction:async work=>work({query:async sql=>sql.includes('SELECT attempts')?[{attempts:1}]:[]})};
+  const commands={createGuest:async(scope,key,input)=>{calls.push({scope,key,input});return {id:'42',bookingNumber:'GUEST-42',paymentMethod:'card'};},quoteGuest:async()=>({totalCents:1000})};
+  const payments={checkout:async(...args)=>{calls.push(args);return {id:'42',paymentStatus:'paid'};}};
+  const controller=new GuestBookingsController(db,commands,payments);
+  const req={ip:'127.0.0.1',sessionID:'browser-one',session:{csrfToken:'csrf',save:done=>done()}};
+  await controller.create(req,'guest-key-00000001',{});await controller.create(req,'guest-key-00000001',{});
+  assert.deepEqual(req.session.guestBookingIds,['42']);assert.equal(req.session.userId,undefined);assert.equal(calls[0].scope,calls[1].scope);assert.notEqual(calls[0].scope,req.sessionID);
+  await controller.checkout(req,'42');await controller.reconcile(req,'42');
+  assert.deepEqual(calls.slice(2),[['42','public',true],['42','public',false]]);
+  for(const id of ['43','bad'])await assert.rejects(controller.checkout(req,id),e=>e.getStatus()===404);
+  await assert.rejects(controller.checkout({session:{guestBookingIds:[]}},'42'),e=>e.getStatus()===404);
+});
+test('guest quote and creation reject excessive requests before booking work', async () => {
+  const db={transaction:async work=>work({query:async sql=>sql.includes('SELECT attempts')?[{attempts:999}]:[]})};
+  const controller=new GuestBookingsController(db,{quoteGuest(){assert.fail('Rate-limited request reached pricing');},createGuest(){assert.fail('Rate-limited request created a booking');}},{});
+  await assert.rejects(controller.quote({ip:'test'},{}),e=>e.getStatus()===429);
+  await assert.rejects(controller.create({ip:'test'},'guest-key-00000001',{}),e=>e.getStatus()===429);
+});
+test('guest customer creation reuses matching customers, rejects collisions and never updates identities', async () => {
+  const booker={name:'Guest',email:'guest@example.invalid',phone:'+16045550123'};
+  for(const kind of ['new','existing','inactive','business','staff','phone-collision','driver']){
+    const queries=[];
+    const tx={query:async(sql,args)=>{
+      queries.push({sql,args});
+      if(sql.includes('SELECT id,account_kind'))return [{id:42,account_kind:kind==='staff'?'admin':'user'}];
+      if(sql.includes('SELECT id FROM shuttle_users'))return kind==='phone-collision'?[{id:99}]:kind==='existing'?[{id:42}]:[];
+      if(sql.includes('SELECT id FROM shuttle_drivers'))return kind==='driver'?[{id:99}]:[];
+      if(sql.includes('SELECT id,role,is_active,phone_lookup'))return ['existing','inactive','business'].includes(kind)?[{id:42,role:kind==='business'?'hotel':'customer',is_active:kind==='inactive'?0:1,phone_lookup:'16045550123'}]:[];
+      return {insertId:42};
+    }};
+    const service=new BookingsService({}, {getOrThrow:()=>({secret:'test-secret'})},{});
+    if(['new','existing'].includes(kind)){
+      assert.equal(await service.guestCustomer(tx,booker),'42');
+      assert.equal(queries.filter(q=>q.sql.startsWith('INSERT INTO shuttle_users')).length,kind==='new'?1:0);
+    }else await assert.rejects(service.guestCustomer(tx,booker),e=>e.getStatus()===409);
+    assert(!queries.some(q=>/^UPDATE shuttle_(users|admins|drivers)/.test(q.sql)));
+  }
+});
+test('guest booking retries reuse one idempotent result and reject changed payloads', async () => {
+  let command,reservations=0;
+  const tx={query:async(sql,args)=>{
+    if(sql.startsWith('INSERT INTO hyper_core_commands')){command??={request_hash:args[2],response:null};return {};}
+    if(sql.startsWith('SELECT request_hash'))return [command];
+    if(sql.startsWith('UPDATE hyper_core_commands')){command.response=args[0];return {};}
+    assert.fail('Unexpected query '+sql);
+  }};
+  const service=new BookingsService({transaction:async(_,work)=>work(tx)},{},{});
+  service.guestCustomer=async()=> '42';service.reserve=async(_,owner,actor,input,channel)=>{reservations++;assert.equal(owner,'42');assert.equal(actor,null);assert.equal(channel,'public');assert.equal(input.booker.email,'guest@example.invalid');return {id:'7',bookingNumber:'GUEST-7',paymentMethod:'card'};};
+  const input={booker:{name:' Guest ',email:'GUEST@example.invalid',phone:'+16045550123'},paymentMethod:'card'};
+  const first=await service.createGuest('session-hash','guest-key-00000001',input);
+  const retry=await service.createGuest('session-hash','guest-key-00000001',input);
+  assert.equal(first.id,retry.id);assert.equal(reservations,1);
+  await assert.rejects(service.createGuest('session-hash','guest-key-00000001',{...input,passengerCount:3}),e=>e.getStatus()===409);
+});
+
+test('open trips without a vehicle accept reservations up to the trip capacity', async () => {
+  const pricing=new BookingPricing(),seen=[];
+  const departure=localNow(60);
+  const tx={query:async sql=>{
+    seen.push(sql);
+    if(sql.includes('SELECT t.id,t.trip_date'))return [{id:32,active:1,trip_date:departure.split(' ')[0],departure_time:departure.split(' ')[1],status:'open',seat_capacity:15,vehicle_available:1}];
+    return [{reserved:14}];
+  }};
+  const trip=await pricing.trip(tx,'32');await pricing.requireSeats(tx,trip,1);
+  await assert.rejects(pricing.requireSeats(tx,trip,2),e=>e.getStatus()===409);
+  assert(seen[0].includes('COALESCE(v.passenger_capacity,t.seat_capacity)'));
+  assert(seen[0].includes('IF(t.vehicle_id IS NULL,1,COALESCE(v.active,0))'));
+  for(const status of ['draft','departed','completed','cancelled'])await assert.rejects(pricing.requireSeats(tx,{...trip,status},1),e=>e.getStatus()===409);
+  await assert.rejects(pricing.requireSeats(tx,{...trip,vehicle_available:0},1),e=>e.getStatus()===409);
+});
+
+test('kiosk availability uses optional vehicle assignment and the same capacity fallback', async () => {
+  const sql=[];const controller=new KioskController({query:async statement=>{sql.push(statement);return [];}},config,{}, {}, {});
+  controller.requireActive=()=>{};
+  await controller.schedule({},'2030-01-01');
+  assert(sql[0].includes('LEFT JOIN shuttle_vehicles'));
+  assert(sql[0].includes('COALESCE(v.passenger_capacity,t.seat_capacity)'));
+  assert(sql[0].includes('(t.vehicle_id IS NULL OR v.active=1)'));
 });

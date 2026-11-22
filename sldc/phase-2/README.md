@@ -1,5 +1,8 @@
 # Phase 2 legacy database baseline
 
+> Historical migration runbook: the enable/disable switches described here have been retired. Use the current [Hyper Core runtime configuration](../../apps/hyper-core/README.md#normal-runtime-configuration).
+
+
 The TypeORM schemas describe all 15 shuttle tables observed in the local MariaDB database. HyperCore registers these mappings with synchronization disabled globally and per table. The database remains responsible for column defaults, automatic timestamps, and constraints. Future repositories should expose explicit projections. The user mapping excludes password hashes and OTP codes from default entity selects.
 
 Legacy INT IDs are numbers inside the persistence layer. BIGINT address IDs and foreign keys are strings, as are DECIMAL amounts. Convert to API IDs and integer cents at the service boundary without floating-point arithmetic. Keep `DATE` and `TIME` as service-local strings. For wall-clock `DATETIME` fields such as charter departure, use a raw string projection and explicit Vancouver interpretation, since TypeORM hydrates `DATETIME` and `TIMESTAMP` entities as JavaScript dates.

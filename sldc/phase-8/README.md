@@ -1,5 +1,8 @@
 # Phase 8 dispatch, reminders and background work
 
+> Historical migration runbook: the enable/disable switches described here have been retired. Use the current [Hyper Core runtime configuration](../../apps/hyper-core/README.md#normal-runtime-configuration).
+
+
 HyperCore writes dispatch history and recipient jobs in one transaction. Booking creation, status changes and verified card payment also queue customer notices when notifications are enabled. The worker processes the existing outbox, with expiring leases and bounded retries. A successful provider response means the provider accepted the message. A crash after provider acceptance can result in a retry, so delivery is at least once.
 
 | Endpoint | Access and purpose |

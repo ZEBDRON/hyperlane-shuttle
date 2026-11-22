@@ -1111,7 +1111,7 @@
     top: calc(var(--booking-header-height, 64px) - 1px);
 
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: start;
 
     width: 100vw;
@@ -1345,4 +1345,72 @@
     animation: none;
     transition: none;
   }
+}
+
+.booking-page .passenger-count-field {
+  display: grid;
+  gap: .5rem;
+  margin-top: 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.booking-page .passenger-count-field label { margin: 0; }
+.booking-page .passenger-count-field small { color: var(--muted); }
+.booking-page .passenger-count-field .counter { justify-content: flex-start; gap: .75rem; }
+.booking-page .passenger-count-field .counter button { min-width: 44px; min-height: 44px; flex: 0 0 44px; }
+.booking-page .passenger-count-field .counter input { width: 5rem; min-width: 0; min-height: 44px; }
+
+.booking-page .checkout-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; margin-bottom: 1.25rem; }
+.booking-page .checkout-heading h1 { margin-bottom: 0; }
+.booking-page .checkout-secure { display: inline-flex; align-items: center; gap: .4rem; color: var(--blue); font-size: .85rem; font-weight: 700; }
+.booking-page .checkout-card .booking-review-head h2 { margin: 0; color: var(--ink); font-size: 1.05rem; line-height: 1.3; }
+.booking-page .checkout-card .fare-breakup-heading h2 { margin: 0; color: var(--ink); font-size: 1.35rem; line-height: 1.3; }
+.booking-page .checkout-passenger-list { padding-left: 1.1rem; margin: .35rem 0 0; color: var(--ink); font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
+.booking-page .checkout-card .refund-policy-list i { padding-top: .15rem; }
+.booking-page .checkout-card .refund-policy-list span { min-width: 0; }
+.booking-page .policy-eligible { color: #047857; }
+.booking-page .policy-ineligible { color: #b91c1c; }
+.booking-page .checkout-payment-form { margin: 0; }
+.booking-page .checkout-options { align-items: start; }
+.booking-page .checkout-options > * { min-width: 0; }
+.booking-page .checkout-card .promo-code-field { display: flex; align-items: flex-end; gap: .5rem; }
+.booking-page .checkout-card .promo-code-field label { flex: 1; min-width: 0; margin: 0; }
+.booking-page .checkout-card .promo-code-field button { min-height: 48px; flex-shrink: 0; margin: 0; }
+.booking-page .checkout-payment-method p { margin: .5rem 0 0; line-height: 1.5; }
+.booking-page .checkout-payment-note, .booking-page .checkout-fare-loading { display: flex; align-items: flex-start; gap: .5rem; color: var(--muted); font-size: .9rem; line-height: 1.6; }
+.booking-page .checkout-payment-note i, .booking-page .checkout-fare-loading i { padding-top: .25rem; flex-shrink: 0; }
+.booking-page .checkout-sign-in { padding: 1rem; background: #f3f7fc; border: 1px solid var(--line); border-radius: 12px; }
+.booking-page .checkout-sign-in > h2 { margin: 0; font-size: 1.15rem; color: var(--ink); }
+.booking-page .checkout-sign-in > p { color: var(--muted); line-height: 1.6; }
+.booking-page .checkout-pending { display: flex; align-items: center; gap: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: #f3f7fc; }
+.booking-page .checkout-refresh { padding: 1rem; border: 1px dashed var(--line); border-radius: 12px; }
+.booking-page .checkout-pay-button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; }
+.booking-page .checkout-card .fare-deal-banner { flex-wrap: wrap; text-align: center; }
+@media (max-width: 600px) {
+  .booking-page .checkout-heading { align-items: flex-start; }
+  .booking-page .checkout-submit-actions { display: flex; flex-direction: column-reverse; gap: .75rem; }
+  .booking-page .checkout-submit-actions .btn { width: 100%; min-height: 48px; }
+  .booking-page .checkout-card .booking-review-row { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .5rem; }
+  .booking-page .checkout-card .booking-review-row > div { min-width: 0; }
+  .booking-page .checkout-card .booking-review-edit { min-height: 44px; }
+  .booking-page .checkout-card .fare-total-line { gap: .75rem; flex-wrap: wrap; }
+  .booking-page .checkout-sign-in { padding: .85rem; }
+}
+.booking-page .checkout-payment-method .checkout-card-method {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 48px;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8fafc;
+  color: var(--blue);
+  font-weight: 700;
+}
+.booking-page .checkout-account-note { color: var(--muted); line-height: 1.6; font-size: .95rem; }
+@media (max-width: 600px) {
+  .booking-page .checkout-card .promo-code-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+  .booking-page .checkout-card .promo-code-field button { width: 100%; }
 }

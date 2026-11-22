@@ -16,16 +16,11 @@ const logger = FileLogger.fromEnvironment('worker');
 async function worker() {
   const app = await NestFactory.createApplicationContext(AppModule, { logger, abortOnError: false });
   const config = app.get(ConfigService).getOrThrow<Configuration['worker']>('worker');
-  if (!config.enabled) {
-    logger.event('info', 'worker_disabled');
-    await app.close();
-    return;
-  }
   logger.event('info', 'worker_started');
   const db = app.get(DataSource), provider = app.get(NotificationProvider), owner = randomUUID();
   const settings = app.get(ConfigService);
   const reminders = settings.getOrThrow<Configuration['reminders']>('reminders');
-  const paymentEnabled = settings.get<boolean>('paymentReconciliationEnabled') === true;
+  const paymentEnabled = settings.get<boolean>('stripe.enabled') === true;
   const notificationsEnabled = settings.get<boolean>('notifications.enabled') === true;
   const work = new BackgroundWork(db, provider, app.get(PaymentsService), reminders, paymentEnabled);
   let nextSchedule = 0;

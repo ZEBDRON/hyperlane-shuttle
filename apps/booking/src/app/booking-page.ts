@@ -5,6 +5,7 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
+import { PassengerSafetyDialog } from './passenger-safety-dialog';
 import { MobileNavigation } from './mobile-navigation';
 import { ShuttleAuthClient, ShuttleAuthPage, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 import {
@@ -32,7 +33,7 @@ type Side = 'pickup' | 'dropoff';
 
 @Component({
   selector: 'app-booking-page',
-  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage, ShuttlePhoneInput, MobileNavigation],
+  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage, ShuttlePhoneInput, MobileNavigation, PassengerSafetyDialog],
   templateUrl: './booking-page.html',
 })
 export class BookingPage implements OnInit {
@@ -45,12 +46,7 @@ export class BookingPage implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly clock = localNow();
   protected readonly today = this.clock.slice(0, 10);
-  protected readonly steps = ['Trip', 'Passengers', 'Details', 'Checkout'];
-  protected readonly counters = [
-    { key: 'adults', name: 'Adult', hint: 'Passenger age 12+', min: 1 },
-    { key: 'children', name: 'Children 2–11', hint: 'Bring the appropriate booster or child seat.', min: 0 },
-    { key: 'infants', name: 'Infant under 2 years', hint: 'Book a seat and bring an approved rear-facing infant car seat.', min: 0 },
-  ] as const;
+  protected readonly steps = ['Trip', 'Passenger Details', 'Checkout'];
   protected readonly sides = [
     { key: 'pickup', label: 'Pickup' }, { key: 'dropoff', label: 'Drop-off' },
   ] as const;
@@ -64,7 +60,7 @@ export class BookingPage implements OnInit {
     pickup: this.stopForm(),
     dropoff: this.stopForm(),
   });
-  protected readonly passengers = this.fb.group({ adults: 1, children: 0, infants: 0 });
+  protected readonly passengers = this.fb.group({ passengerCount: [1, [Validators.required, Validators.min(1), Validators.max(100), Validators.pattern(/^\d+$/)]] });
   protected readonly booker = this.fb.group({
     name: ['', text(255)], email: ['', [Validators.required, Validators.email, Validators.maxLength(255)]],
     phone: ['', [Validators.required, ...bookerPhone]], notes: ['', Validators.maxLength(4096)],
@@ -72,9 +68,9 @@ export class BookingPage implements OnInit {
   protected readonly travellers = this.fb.array([this.travellerForm()]);
   protected readonly useBooker = this.fb.control(true);
   protected readonly promo = this.fb.control('', promoCode);
-  protected readonly payment = this.fb.control<'card' | 'manual'>('card');
   protected readonly safety = this.fb.control(false);
-  protected readonly checkoutForm = this.fb.group({ promo: this.promo, payment: this.payment, safety: this.safety });
+  protected readonly safetyNotice = signal(false);
+  protected readonly checkoutForm = this.fb.group({ promo: this.promo, safety: this.safety });
   protected readonly step = signal(0);
   protected readonly errors = signal<string[]>([]);
   protected readonly promoErrors = signal<string[]>([]);
@@ -88,7 +84,7 @@ export class BookingPage implements OnInit {
   protected readonly account = signal<AccountProfile | null>(null);
   protected readonly trips = signal<Departure[]>([]);
   protected readonly result = signal<BookingResult | null>(null);
-  protected readonly pending = signal<{ input: CreateBooking; key: string; accountId: string } | null>(null);
+  protected readonly pending = signal<{ input: CreateBooking; key: string; accountId: string | null } | null>(null);
   protected readonly returnId = signal('');
   protected readonly returned = signal('');
   protected readonly locations = signal<Location[]>([]);
@@ -104,7 +100,7 @@ export class BookingPage implements OnInit {
       });
     }
     effect(() => {
-      if (this.step() === 3 && this.options() && (!this.options()?.bookingEnabled || (this.quote() && !this.paymentAvailable))) {
+      if (this.step() === 2 && this.options() && (!this.options()?.bookingEnabled || (this.quote() && !this.paymentAvailable))) {
         untracked(() => this.toast.warning('Online checkout is currently unavailable. Please contact dispatch.'));
       }
     });
@@ -121,11 +117,11 @@ export class BookingPage implements OnInit {
       const account = await this.auth.me();
       if (eligible(account)) this.account.set(account);
     } catch {
-      // A guest can browse the form and sign in when ready for a quote.
+      // Guests can quote, book and pay without signing in.
     }
     if (this.returnId()) {
       this.loading.set(false);
-      if (this.account()) await this.checkout(false);
+      await this.checkout(false);
     }
   }
 
@@ -140,7 +136,6 @@ export class BookingPage implements OnInit {
       this.locations.set(locations.map(place => ({ value: place.type + ':' + place.id, name: place.name, label: place.name })));
       this.stops.set(stops);
       this.options.set(options);
-      this.payment.setValue(options.cardEnabled ? 'card' : 'manual');
     } catch (error) {
       this.catalogError.set(bookingError(error, 'Booking options are temporarily unavailable. Please try again.'));
     } finally {
@@ -149,10 +144,10 @@ export class BookingPage implements OnInit {
   }
 
   protected get total() {
-    const { adults, children, infants } = this.passengers.getRawValue();
-    return adults + children + infants;
+    return this.passengers.controls.passengerCount.value;
   }
-  protected get needsSafety() { return this.passengers.controls.children.value + this.passengers.controls.infants.value > 0; }
+  protected get passengerAges() { return this.travellers.controls.map(traveller => traveller.controls.age.value); }
+  protected get needsSafety() { return this.travellers.controls.some(traveller => traveller.controls.age.value !== null && traveller.controls.age.value < 12); }
   protected get selectedLocations() {
     const { from, to } = this.trip.getRawValue();
     const [fromType, fromId] = from.split(':');
@@ -170,7 +165,7 @@ export class BookingPage implements OnInit {
   protected get paymentAvailable() {
     if (!this.options()?.bookingEnabled) return false;
     if (this.quote()?.totalCents === 0) return true;
-    return this.payment.value === 'card' ? this.options()?.cardEnabled : this.options()?.manualEnabled;
+    return this.options()?.cardEnabled === true;
   }
 
   protected places(direction: 'from' | 'to') {
@@ -252,7 +247,7 @@ export class BookingPage implements OnInit {
 
   private travellerForm() {
     return this.fb.group({
-      fullName: ['', text(255)], phone: ['', [Validators.required, ...phone]], notes: ['', Validators.maxLength(2000)],
+      fullName: ['', text(255)], age: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(120), Validators.pattern(/^\d+$/)]),
     });
   }
 
@@ -267,10 +262,9 @@ export class BookingPage implements OnInit {
     this.clearQuote();
   }
 
-  protected adjust(key: 'adults' | 'children' | 'infants', change: number) {
-    const control = this.passengers.controls[key];
-    control.setValue(control.value + change);
-    if (!this.needsSafety) this.safety.reset();
+  protected adjust(change: number) {
+    const control = this.passengers.controls.passengerCount;
+    control.setValue(Math.max(1, Math.min(100, control.value + change)));
     this.clearQuote();
   }
 
@@ -314,20 +308,23 @@ export class BookingPage implements OnInit {
           this.focusInvalid();
           return;
         }
-        this.go(1);
-        break;
-      case 1:
-        if (this.total > 100) {
-          this.errors.set(['Choose up to 100 passengers.']);
+        this.passengers.markAllAsTouched();
+        if (this.passengers.invalid || !Number.isInteger(this.total)) {
+          this.errors.set(['Choose between 1 and 100 passengers.']);
           return;
         }
         while (this.travellers.length > this.total) this.travellers.removeAt(this.travellers.length - 1);
-        while (this.travellers.length < this.total) this.travellers.push(this.travellerForm());
+        while (this.travellers.length < this.total) {
+          const traveller = this.travellerForm();
+          traveller.controls.age.addValidators(Validators.required);
+          traveller.controls.age.updateValueAndValidity();
+          this.travellers.push(traveller);
+        }
         this.syncTraveller();
-        if (this.account() && !(await this.refreshQuote())) return;
-        this.go(2);
+        if (!(await this.refreshQuote())) return;
+        this.go(1);
         break;
-      case 2:
+      case 1:
         this.syncTraveller();
         this.booker.markAllAsTouched();
         this.travellers.markAllAsTouched();
@@ -335,15 +332,30 @@ export class BookingPage implements OnInit {
           this.focusInvalid();
           return;
         }
-        this.go(3);
-        if (this.account() && !this.quote()) await this.refreshQuote();
+        this.safety.setValue(false);
+        if (this.needsSafety) {
+          this.safetyNotice.set(true);
+          return;
+        }
+        await this.proceedToCheckout();
         break;
     }
   }
 
+  protected async confirmPassengerSafety() {
+    this.safety.setValue(true);
+    this.safetyNotice.set(false);
+    await this.proceedToCheckout();
+  }
+
+  private async proceedToCheckout() {
+    this.go(2);
+    if (!this.quote()) await this.refreshQuote();
+  }
+
   protected syncTraveller() {
     if (this.useBooker.value) {
-      this.travellers.at(0).patchValue({ fullName: this.booker.controls.name.value, phone: this.booker.controls.phone.value });
+      this.travellers.at(0).patchValue({ fullName: this.booker.controls.name.value });
     }
   }
 
@@ -392,7 +404,7 @@ export class BookingPage implements OnInit {
     this.quote.set(null);
     this.busy.set(true);
     try {
-      const quote = await this.api.quote(this.quoteInput(requestedCode));
+      const quote = await this.api.quote(this.quoteInput(requestedCode), !this.account());
       this.appliedPromo = requestedCode;
       this.quote.set(quote);
       return true;
@@ -411,7 +423,7 @@ export class BookingPage implements OnInit {
   protected async submit() {
     const quote = this.quote();
     const account = this.account();
-    if (!account || !quote || this.promoNeedsApply || !this.paymentAvailable || this.busy()) return;
+    if (!quote || this.promoNeedsApply || !this.paymentAvailable || this.busy()) return;
     this.safety.setValidators(this.needsSafety ? Validators.requiredTrue : null);
     this.safety.updateValueAndValidity();
     this.safety.markAsTouched();
@@ -424,15 +436,12 @@ export class BookingPage implements OnInit {
     booker.phone = parsePhone(booker.phone)?.number ?? booker.phone;
     this.pending.set({
       key: crypto.randomUUID(),
-      accountId: account.id,
+      accountId: account?.id ?? null,
       input: {
         ...this.quoteInput(this.appliedPromo), booker,
-        travellers: this.travellers.getRawValue().map((value, index) => ({
-          fullName: value.fullName.trim(), phone: index === 0 && this.useBooker.value ? booker.phone : value.phone.trim(),
-          notes: value.notes.trim(),
-        })),
+        travellers: this.travellers.getRawValue().map(value => ({ fullName: value.fullName.trim(), age: value.age })),
         childSafetyAgreed: this.safety.value, quotedTotalCents: quote.totalCents,
-        paymentMethod: quote.totalCents === 0 ? 'free' : this.payment.value,
+        paymentMethod: quote.totalCents === 0 ? 'free' : 'card',
       },
     });
     await this.create();
@@ -441,7 +450,7 @@ export class BookingPage implements OnInit {
   protected async create() {
     const pending = this.pending();
     if (!pending || this.busy()) return;
-    if (pending.accountId !== this.account()?.id) {
+    if (pending.accountId !== null && pending.accountId !== this.account()?.id) {
       this.account.set(null);
       this.errors.set(['Sign in with the account that started this booking to retry it.']);
       return;
@@ -450,14 +459,13 @@ export class BookingPage implements OnInit {
     this.errors.set([]);
     let result: BookingResult | undefined;
     try {
-      result = await this.api.create(pending.input, pending.key);
+      result = await this.api.create(pending.input, pending.key, pending.accountId === null);
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500 &&
           ![401, 403, 408, 429].includes(error.status)) {
         this.pending.set(null);
         this.quote.set(null);
-      } else if (error instanceof HttpErrorResponse && error.status === 403 && error.error?.message === 'Manual payment is unavailable') {
-        this.pending.set(null);
+
       }
       this.errors.set(bookingError(error, 'Could not verify whether the request was saved. Retry the same request to avoid a duplicate.'));
       this.checkSession(error);
@@ -479,7 +487,7 @@ export class BookingPage implements OnInit {
     this.busy.set(true);
     this.errors.set([]);
     try {
-      const result = await this.api.checkout(this.returnId(), start);
+      const result = await this.api.checkout(this.returnId(), start, !this.account());
       this.result.set(result);
       if (start && result.checkoutUrl) window.location.assign(result.checkoutUrl);
       else {

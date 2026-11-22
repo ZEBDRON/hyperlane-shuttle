@@ -52,6 +52,7 @@ export class CatalogRepository {
       if (query.trip_date) { where.push('t.trip_date=?'); params.push(query.trip_date); }
       if (publicRead) {
         where.push("t.status='open' AND t.departure_time IS NOT NULL");
+        where.push('(t.vehicle_id IS NULL OR EXISTS (SELECT 1 FROM shuttle_vehicles available_vehicle WHERE available_vehicle.id=t.vehicle_id AND available_vehicle.active=1))');
         const clock = Object.fromEntries(vancouverClock.formatToParts(new Date()).map(part => [part.type, part.value]));
         where.push('COALESCE(t.estimated_departure_at,TIMESTAMP(t.trip_date,t.departure_time)) > TIMESTAMP(?,?)');
         const today = `${clock.year}-${clock.month}-${clock.day}`;

@@ -84,7 +84,6 @@ export class PaymentsService {
       await this.apply(attempt.token, session);
       checkoutUrl = this.openUrl(session, attempt);
     } else if (attempt?.attempt_status === 'pending' && booking.status === 'pending_payment') {
-      if (start) this.bookings.requireWrites();
       const create = await this.prepare(attempt, start);
       if (create) {
         // Stable metadata, parameters and provider key survive a crash between the POST and the local commit.
@@ -133,7 +132,6 @@ export class PaymentsService {
   }
 
   async manual(actorId: string, id: string, paymentId: string) {
-    this.bookings.requireWrites();
     if (!bookingId.test(id) || !bookingId.test(paymentId)) throw new NotFoundException('Payment attempt not found');
     return writeTransaction(this.db, async tx => {
       const [booking] = await tx.query('SELECT payment_method,payment_status,total_amount,status FROM shuttle_bookings WHERE id=? FOR UPDATE', [id]);

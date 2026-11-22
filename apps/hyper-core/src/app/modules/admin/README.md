@@ -60,7 +60,7 @@ Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL sy
 
 Status changes delegate to `BookingsService.status`: revision checking, payment verification, allowed transitions, trip locks, seat capacity, audit entries and notifications are preserved. A stale revision returns HTTP 409. The client retries only a middleware `CSRF_INVALID` response, never a permission failure, conflict or generic failure.
 
-Use the existing deployed Hyper Core schema, including booking revisions, unified locations, sessions and authentication tables. This module creates no new tables, seed accounts or credentials. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`, and enable `BOOKING_WRITES_ENABLED` when operational booking writes are intended. A successful read does not imply writes are enabled. Production origins must match the deployed admin app.
+Use the existing deployed Hyper Core schema, including booking revisions, unified locations, sessions and authentication tables. This module creates no new tables, seed accounts or credentials. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`. Booking writes are available by default and remain subject to authentication and authorization. Production origins must match the deployed admin app.
 
 ## Verification
 
