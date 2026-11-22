@@ -47,7 +47,7 @@ interface Field {
       </form>
     </dialog>
   `,
-    styles: [`:host{display:contents} dialog input:not([type=checkbox]){display:block;width:100%;padding:10px;font:inherit;font-size:12px;color:#625173;border:1px solid #e4dcec;border-radius:6px}dialog form{border:0;margin:0}dialog .checkbox-label{display:flex;align-items:center;gap:8px}dialog .checkbox-label input{width:auto}dialog select:disabled{opacity:.7}dialog p{margin-top:14px}.editor-help{color:#77788e;font-size:13px;line-height:1.6}.editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}`],
+    styles: [`:host{display:contents} dialog input:not([type=checkbox]){display:block;width:100%;padding:10px;font:inherit;font-size:12px;color:var(--ink,#0f172a);border:1px solid #a8b6c8;border-radius:6px}dialog form{border:0;margin:0}dialog .checkbox-label{display:flex;align-items:center;gap:8px}dialog .checkbox-label input{width:auto}dialog select:disabled{opacity:.7}dialog p{margin-top:14px}.editor-help{color:var(--muted,#526277);font-size:13px;line-height:1.6}.editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}`],
 })
 export class CatalogEditor implements OnInit, AfterViewInit {
     private readonly api = inject(AdminApi);

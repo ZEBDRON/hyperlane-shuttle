@@ -398,7 +398,7 @@ export class App implements OnInit, OnDestroy {
     get filteredVehicles() { return this.vehicles().filter(v => `${v.unit_number} ${v.make_model || ''} ${v.plate_number || ''}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(v.active) === this.status)); }
     get distribution() {
         const total = this.totalScopedBookings;
-        return [{ label: 'Confirmed', count: this.confirmed, color: '#6554d8' }, { label: 'Completed', count: this.completed, color: '#42b6a0' }, { label: 'Pending confirmation', count: this.pending, color: '#e8ad50' }, { label: 'Other', count: total - this.confirmed - this.completed - this.pending, color: '#dce1ee' }];
+        return [{ label: 'Confirmed', count: this.confirmed, color: '#063970' }, { label: 'Completed', count: this.completed, color: '#047857' }, { label: 'Pending confirmation', count: this.pending, color: '#92400e' }, { label: 'Other', count: total - this.confirmed - this.completed - this.pending, color: '#64748b' }];
     }
     get donut() {
         let start = 0;
