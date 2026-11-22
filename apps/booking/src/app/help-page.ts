@@ -19,7 +19,7 @@ import { MobileNavigation } from './mobile-navigation';
         <nav aria-label="Booking"><a class="btn primary header-account-button" routerLink="/shuttle/book">Book</a></nav>
       </header>
       <main class="help-main"><app-help-content /></main>
-      <footer class="shuttle-footer">Hyperlane Solutions Ltd. · Serving Terrace, Kitimat &amp; Prince Rupert, BC</footer>
+      <footer class="shuttle-footer">Hyperlane Solutions Ltd. · Terrace, BC</footer>
     </div>
   `,
   styles: [`

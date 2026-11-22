@@ -49,7 +49,3 @@ npx nx build booking
 ```
 
 The build writes static assets to `dist/apps/booking/browser`. Serve that directory with a fallback to `index.html` for Angular routes. Set the HyperCore API URL in the matching [Angular environment file](../../README.md#angular-environments) before building. Add the booking site origin to `CORS_ORIGINS` and set `BOOKING_APP_URL` to the deployed booking page for Stripe returns.
-
-## Regional page content
-
-Booking page titles, headings and service descriptions identify Terrace, Kitimat and Prince Rupert in Northwest British Columbia. The airport is named Northwest Regional Airport Terrace-Kitimat (YXT). The root HTML supplies the default title and description, and `BookingPageMetadata` updates both on Angular navigation, including the `/shuttle/book` alias, Help and account routes. Geographic wording describes the existing airport-to-city service and does not imply direct city-to-city routes. Static HTML uses the booking description; other route metadata is applied in the browser.

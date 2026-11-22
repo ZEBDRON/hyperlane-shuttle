@@ -5,7 +5,7 @@
         <img src="hyperlane-logo.png" alt="">
         <span class="shuttle-brand-name">Hyperlane Shuttle</span>
       </a>
-      <span class="shuttle-brand-note">Serving Terrace, Kitimat &amp; Prince Rupert, BC. Please pre-book.</span>
+      <span class="shuttle-brand-note">Please pre-book all scheduled shuttles.</span>
     </div>
     <app-mobile-navigation placement="header" />
     <nav class="shuttle-nav" aria-label="Account">
@@ -76,8 +76,7 @@
         @switch (step()) {
           @case (0) {
             <form class="form-card step-card active" tabindex="-1" data-current-panel [formGroup]="trip" (ngSubmit)="next()">
-              <span class="step-badge">Step 1</span><h1>Book your Terrace airport shuttle</h1>
-              <p class="muted local-service-intro">Book scheduled rides between Northwest Regional Airport Terrace-Kitimat (YXT) and Kitimat or Prince Rupert in Northwest British Columbia. Choose your date, departure and pickup point below.</p>
+              <span class="step-badge">Step 1</span><h1>Select Trip</h1>
               <div class="grid two">
                 @for (direction of ['from', 'to']; track direction) {
                   <label>{{ direction === 'from' ? 'From' : 'To' }}
@@ -322,7 +321,7 @@
       </div>
     }
   </main>
-  <footer class="shuttle-footer"><p>Hyperlane Solutions Ltd. · Serving Terrace, Kitimat &amp; Prince Rupert, BC</p></footer>
+  <footer class="shuttle-footer"><p>Hyperlane Solutions Ltd. · Terrace, BC</p></footer>
 </div>
 
 <ng-template #fieldError let-control="control" let-format="format">

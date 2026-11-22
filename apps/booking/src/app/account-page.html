@@ -48,11 +48,11 @@
         @if (profile(); as account) {
           <div class="dashboard-welcome"><p class="dashboard-eyebrow">My account</p><h1 id="account-title">Welcome, {{ account.fullName }}</h1></div>
           @if (passengerAccount) {
-            <p>Manage your shuttle bookings between Terrace airport, Kitimat and Prince Rupert, along with your profile and payments.</p>
+            <p>Manage your shuttle bookings, profile, and payments.</p>
           }
         } @else {
           <h1 id="account-title">{{ registering() && !pending() ? 'Create an account' : 'Sign in' }}</h1>
-          <p>{{ registering() && !pending() ? 'Create your Hyperlane Shuttle account for airport transfers in Terrace, Kitimat and Prince Rupert, BC.' : 'Sign in by phone to manage your Terrace, Kitimat and Prince Rupert shuttle bookings.' }}</p>
+          <p>{{ registering() && !pending() ? 'Enter your details below to start setting up your Hyperlane Shuttle account.' : 'Use your phone number to receive a one-time login code.' }}</p>
         }
 
 
