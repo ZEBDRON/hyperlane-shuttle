@@ -99,8 +99,8 @@ export class BookingPricing {
     const id = side === 'from' ? trip.from_location_id : trip.to_location_id;
     if (choice.pointId) {
       const [point] = await tx.query(`SELECT id FROM shuttle_pickup_points
-        WHERE id=? AND active=1 AND user_address_id IS NULL AND point_type=? AND location_id=?`,
-      [choice.pointId, type, id]);
+        WHERE id=? AND active=1 AND location_id=?`,
+      [choice.pointId, id]);
       if (!point) throw new BadRequestException('Stop does not match the selected trip endpoint');
       return 0;
     }

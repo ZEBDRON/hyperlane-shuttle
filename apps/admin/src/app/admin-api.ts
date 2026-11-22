@@ -4,90 +4,90 @@ import { firstValueFrom } from 'rxjs';
 import { HYPER_CORE_API_BASE } from '@hyperlane-shuttle/shuttle-auth';
 import type { Page } from '@hyperlane-shuttle/api-contracts';
 import { AdminAuthClient } from './admin-auth';
-export type CatalogResource = 'airports' | 'cities' | 'stops' | 'vehicles' | 'trips';
+export type CatalogResource = 'locations' | 'airports' | 'cities' | 'stops' | 'vehicles' | 'trips';
 export type Query = Record<string, string | number | undefined>;
-export interface Booking {
+// Fields exposed by the admin APIs over Hyper Core's schema.sql.
+// IDs are serialized as strings, flags as booleans, and catalog fares as cents.
+export type LocationType = 'airport' | 'city';
+export type TripStatus = 'scheduled' | 'open' | 'full' | 'delayed' | 'departed' | 'completed' | 'cancelled';
+export type BookingStatus = 'pending_payment' | 'pending_confirmation' | 'confirmed' | 'rejected' | 'cancelled' | 'completed' | 'no_show';
+export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'refunded' | 'manual';
+export interface Journey {
+    from_location_id: string;
+    to_location_id: string;
+}
+export interface Booking extends Journey {
     id: string;
     bookingNumber: string;
-    status: string;
-    paymentStatus: string;
-    serviceMode: string;
+    status: BookingStatus;
+    paymentStatus: PaymentStatus;
     passengerTotal: number;
-    tripDate: string | null;
+    tripDate: string;
     departureTime: string | null;
-    from_type: 'airport' | 'city';
-    from_location_id: string;
-    to_type: 'airport' | 'city';
-    to_location_id: string;
-    cityId: string | null;
-    direction: string | null;
-    tripId: string | null;
-    bookerName?: string;
-    bookerEmail?: string;
-    bookerPhone?: string;
-    revision?: number;
-    pickupName?: string;
-    dropoffName?: string;
-    notes?: string;
+    tripId: string;
+    bookerName: string;
+    bookerEmail: string;
+    bookerPhone: string;
+    revision: number;
+    // Detail-only aliases for customer_notes and joined pickup/drop-off records.
+    pickupName?: string | null;
+    dropoffName?: string | null;
+    notes?: string | null;
     passengers?: {
         id: string;
         fullName: string;
-        checkInStatus: string;
+        checkInStatus: 'pending' | 'checked_in' | 'no_show' | 'cancelled';
     }[];
 }
-export interface Trip {
+export interface Trip extends Journey {
     id: string;
-    from_type: 'airport' | 'city';
-    from_location_id: string;
-    to_type: 'airport' | 'city';
-    to_location_id: string;
-    city_id: string;
-    direction: string;
     trip_date: string;
     departure_time: string | null;
     seat_capacity: number;
     driver_id: string | null;
     vehicle_id: string | null;
-    status: string;
+    status: TripStatus;
     active: boolean;
     fare_cents: number;
-    driver_name?: string;
 }
+// The dashboard returns a bounded trip summary, not an editable catalog record.
+export type DashboardTrip = Pick<Trip, 'id' | 'from_location_id' | 'to_location_id' | 'trip_date' | 'departure_time' | 'seat_capacity' | 'driver_id' | 'vehicle_id' | 'status'>;
 export interface Vehicle {
     id: string;
     unit_number: string;
-    plate_number: string;
-    make_model: string;
+    plate_number: string | null;
+    make_model: string | null;
     passenger_capacity: number;
     active: boolean;
-    colour: string;
-    description?: string;
+    colour: string | null;
+    description: string | null;
 }
 export interface Location {
-    type?: 'airport' | 'city';
     id: string;
+    type: LocationType;
     name: string;
     active: boolean;
-    location_id?: string | null;
-    city_id?: string | null;
-    point_type?: string;
-    address?: string;
-    is_default?: boolean;
 }
+export interface PickupPoint {
+    id: string;
+    location_id: string;
+    point_type: LocationType;
+    name: string;
+    is_default: boolean;
+    active: boolean;
+}
+export type LocationItem = Location | PickupPoint;
 export interface Driver {
     id: string;
     fullName: string;
     phone: string | null;
     active: boolean;
 }
-export type CatalogItem = Trip | Vehicle | Location;
+export type CatalogItem = Trip | Vehicle | Location | PickupPoint;
 export interface Dashboard {
     serviceDate: string;
     timeZone: string;
-    bookingScope: {
-        date: string | null;
-        serviceMode: string | null;
-    };
+    bookingScope: { date: string | null };
     summary: {
         pendingConfirmation: number;
         confirmed: number;
@@ -99,11 +99,8 @@ export interface Dashboard {
         missingDrivers: number;
         missingVehicles: number;
     };
-    statuses: {
-        status: string;
-        count: number;
-    }[];
-    todayTrips: Trip[];
+    statuses: { status: BookingStatus; count: number }[];
+    todayTrips: DashboardTrip[];
     upcomingBookings: Booking[];
 }
 @Injectable({ providedIn: 'root' })
@@ -128,7 +125,7 @@ export class AdminApi {
             revision: number;
         }>('/admin/bookings/' + encodeURIComponent(id) + '/status', { revision, status, reason }, 'PATCH');
     }
-    catalog<T extends CatalogItem>(resource: CatalogResource | 'locations', query: Query = {}) {
+    catalog<T extends CatalogItem>(resource: CatalogResource, query: Query = {}) {
         return this.all<T>('/catalog/' + resource, query).then(rows => resource !== 'trips' ? rows : rows.map(row => {
             const trip = row as Trip;
             return { ...trip, driver_id: trip.driver_id === '0' ? null : trip.driver_id, vehicle_id: trip.vehicle_id === '0' ? null : trip.vehicle_id } as T;

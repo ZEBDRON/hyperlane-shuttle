@@ -131,7 +131,7 @@
                         <select formControlName="pointId" (change)="updateStop(side.key)" required>
                           <option value="">Select {{ side.label.toLowerCase() }} point</option>
                           @for (point of points(side.key); track point.id) {
-                            <option [value]="point.id">{{ point.name }}{{ point.address ? ' — ' + point.address : '' }}</option>
+                            <option [value]="point.id">{{ point.name }}</option>
                           }
                           @if (canCustomize(side.key)) { <option value="custom">Add custom address</option> }
                         </select>

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { initializeSchema } from './initialize-schema';
 import { Global, Injectable, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -29,6 +32,16 @@ export class Database {
 @Global()
 @Module({
   imports: [TypeOrmModule.forRootAsync({
+    dataSourceFactory: async options => {
+      const source = await new DataSource(options!).initialize();
+      try {
+        await initializeSchema(source, readFileSync(join(__dirname, 'database/schema.sql'), 'utf8'));
+        return source;
+      } catch (error) {
+        await source.destroy();
+        throw error;
+      }
+    },
     inject: [ConfigService],
     useFactory: (config: ConfigService) => ({
       type: 'mysql',

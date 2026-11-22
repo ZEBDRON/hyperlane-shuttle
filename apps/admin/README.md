@@ -1,0 +1,42 @@
+# Hyperlane Admin
+
+Run `npx nx serve admin` from the repository root and open `http://localhost:4201`.
+
+## Google Maps location search
+
+The location name field supports Google Places Autocomplete (New). Select an airport or city, type at least two characters, and choose a suggestion. The primary place name is used intact (for example, `Prince Rupert`), without the address/province suffix. Search matches the selected location type worldwide, with Canadian region formatting. There is no country restriction. The name remains editable; manual entry works if Maps is unavailable. Existing location names are not looked up automatically.
+
+Set `googleMapsApiKey` in each applicable file:
+
+- `src/environments/environment.ts`
+- `src/environments/environment.staging.ts`
+- `src/environments/environment.production.ts`
+
+Use a browser API key from a Google Cloud project with billing, **Maps JavaScript API** and **Places API (New)** enabled. Restrict the key to those APIs and the admin application's HTTP referrers (including `http://localhost:4201/*` for development and your exact staging/production admin origins). This is a browser-visible Maps key; Google sign-in OAuth credentials are unrelated. Empty keys keep manual entry available and do not load Google scripts.
+
+Requests are debounced, autocomplete session tokens are renewed after selection, and Place Details requests ask only for `displayName`. Predictions stay inside the editor dialog and provide keyboard navigation and Google Maps attribution. Only the selected/edited name is submitted through the existing catalog API; no place IDs, full addresses, or coordinates are added to the location schema. No database migration is required.
+
+References: [Autocomplete Data API](https://developers.google.com/maps/documentation/javascript/place-autocomplete-data), [API security](https://developers.google.com/maps/api-security-best-practices).
+
+## Checks
+
+```sh
+node --test apps/admin/tests/api-wiring.test.cjs
+npx ngc -p apps/admin/tsconfig.app.json --noEmit
+npx eslint apps/admin/src/app
+```
+
+## Troubleshooting Maps search
+
+Development uses `environment.ts`; staging and production use their corresponding environment replacements. After setting or changing the key, restart the dev server and reload the browser so it uses the new bundle. Staging/production need a rebuild and deployment.
+
+- **Not configured:** the running bundle has an empty key. Configure the environment used for that build.
+- **Could not load:** check browser connectivity, blockers and CSP; allow the Maps JavaScript SDK and its Google endpoints.
+- **Denied:** in Google Cloud, enable Maps JavaScript API and Places API (New), confirm billing, and allow the actual admin page origin in the key's website restrictions. `localhost` and `127.0.0.1` are different referrers.
+- **Quota reached:** check the project's quota/billing limits.
+
+The field distinguishes these failures without showing the key. For additional diagnosis, open the browser developer console and copy Google's error code (for example `RefererNotAllowedMapError` or `ApiNotActivatedMapError`). Do not copy the key or credential URLs. Try `Terrace Airport` with Airport selected, or `Bengaluru` with City selected; location searches are no longer limited to Canada.
+
+## Pickup points
+
+Pickup points belong to either a city or an airport. Use **Pickup point** on a location row to open the editor with that location selected, or use **Add pickup point** in the directory header. City appears before Airport in type selectors and cities appear first in combined trip-location dropdowns. New forms default to City, except when opened from the Airports tab or a specific airport. Editing an existing record preserves its location type and owner.

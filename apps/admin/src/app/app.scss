@@ -14,3 +14,33 @@
 .google-sign-in:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
 .google-sign-in:disabled { opacity: .6; cursor: wait; }
 .google-sign-in svg { flex-shrink: 0; }
+
+.locations-panel .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
+.location-switches { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 22px 20px; border-bottom: 1px solid var(--line); }
+.location-switches button { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: #62617a; font: inherit; font-size: 12px; cursor: pointer; }
+.location-switches button.selected { background: #f0ecff; border-color: #d8cff7; color: #5841b6; font-weight: 600; }
+.location-switches button span { padding: 2px 6px; border-radius: 5px; background: #f1f1f7; font-size: 11px; }
+.location-switches button.selected span { background: #e2dafb; }
+.location-switches button:focus-visible { outline: 2px solid var(--purple); outline-offset: 3px; }
+.location-result-count { padding: 0 22px 14px; color: var(--muted); font-size: 12px; }
+.location-name { display: flex; align-items: center; gap: 12px; }
+.location-symbol { width: 38px; height: 38px; border-radius: 10px; background: #eeebfb; color: #7861bc; display: grid; place-items: center; flex-shrink: 0; }
+.location-symbol.city { background: #e8f3f1; color: #3f8c7a; }
+.location-type { color: #62617a; font-size: 12px; }
+.location-status-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; display: inline-block; margin-right: 6px; }
+.location-table .inactive { background: #f1f2f6; color: #757889; }
+.location-empty { padding: 48px 20px; }
+.location-empty .button { margin-top: 16px; }
+.location-access-note { margin: 0; padding: 16px 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.location-access-note i { margin-right: 6px; }
+@media (max-width: 640px) {
+  .locations-panel .panel-heading { align-items: flex-start; }
+  .location-switches { padding: 0 16px 16px; gap: 6px; }
+  .location-switches button { padding: 9px 10px; }
+  .locations-panel .table-toolbar { align-items: stretch; }
+  .locations-panel .search-field { width: 100%; }
+  .location-result-count { padding-left: 16px; }
+  .location-table { min-width: 620px; }
+}
+
+.location-row-actions { display: flex; gap: 12px; justify-content: flex-end; align-items: center; }

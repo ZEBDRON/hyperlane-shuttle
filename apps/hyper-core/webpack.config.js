@@ -18,7 +18,7 @@ module.exports = {
         { entryName: 'worker', entryPath: './src/worker.ts' },
       ],
       tsConfig: './tsconfig.app.json',
-      assets: ["./src/assets"],
+      assets: ["./src/assets", { input: "./database", glob: "schema.sql", output: "database" }],
       optimization: false,
       outputHashing: 'none',
       generatePackageJson: true,

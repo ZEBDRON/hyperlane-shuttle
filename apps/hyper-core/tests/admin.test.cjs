@@ -289,8 +289,8 @@ test('pricing validates pickup and dropoff against the trip endpoints directly',
   const pricing = new BookingPricing();
   await pricing.stop(tx, { from_type: 'city', from_location_id: 9, to_type: 'airport', to_location_id: 1 }, 'from', { pointId: '4' });
   await pricing.stop(tx, { from_type: 'city', from_location_id: 9, to_type: 'airport', to_location_id: 1 }, 'to', { pointId: '5' });
-  assert(seen[0].sql.includes('location_id=?')); assert.deepEqual(seen[0].args, ['4', 'city', 9]);
-  assert(seen[1].sql.includes('location_id=?')); assert.deepEqual(seen[1].args, ['5', 'airport', 1]);
+  assert(seen[0].sql.includes('location_id=?')); assert.deepEqual(seen[0].args, ['4', 9]);
+  assert(seen[1].sql.includes('location_id=?')); assert.deepEqual(seen[1].args, ['5', 1]);
 });
 
 test('location writes accept only the name and reject removed metadata', async () => {
@@ -326,7 +326,7 @@ test('unified locations preserve type, reject airport associations and create an
   const { service, writes } = tripFixture();
   await service.save(CatalogResource.Locations, { type: 'airport', name: 'Terrace', active: true });
   assert.equal(writes[0].resource, 'locations');
-  assert.deepEqual(writes[1].values, { point_type: 'airport', location_id: '7', name: 'Terrace', is_default: 1, active: 1 });
+  assert.deepEqual(writes[1].values, { location_id: '7', name: 'Terrace', is_default: 1, active: 1 });
   await service.save(CatalogResource.Locations, { type: 'city', name: 'Kitimat', active: true });
   assert.equal(writes.length, 3);
   await assert.rejects(service.save(CatalogResource.Locations, { type: 'airport', name: 'Terrace', airport_id: '7', active: true }), e => e.getStatus() === 400);
@@ -746,4 +746,32 @@ test('Google admin login distinguishes unprovisioned and inactive accounts witho
     } };
     await assert.rejects(new AuthService(db, config, {}).loginGoogleAdmin(request().req, 'admin@gmail.com'), error => error.getResponse().code === code);
   }
+});
+
+test('pickup point writes use stop names and reject the removed address field', async () => {
+  const { service, writes } = tripFixture();
+  const point = { point_type: 'city', owner_id: '9', name: 'Kitimat Hotel', is_default: false, active: true };
+  await service.save(CatalogResource.Stops, point);
+  assert.equal(writes[0].values.name, 'Kitimat Hotel');
+  assert.equal(writes[0].values.location_id, '9');
+  assert.equal('address' in writes[0].values, false);
+  await assert.rejects(service.save(CatalogResource.Stops, { ...point, address: 'Removed street address' }), error => error.getStatus() === 400);
+  assert.equal(writes.length, 1);
+});
+
+test('stop catalog derives type through its parent and never references removed stop columns', async () => {
+  const queries=[];
+  const tx={query:async(sql,args)=>{queries.push({sql,args});return sql.includes('COUNT(*)')?[{total:0}]:[];}};
+  const repository=new CatalogRepository({transaction:async(_,work)=>work(tx)});
+  await repository.list(CatalogResource.Stops,new CatalogQuery(),true);
+  await repository.find(tx,CatalogResource.Stops,'42',true);
+  for(const {sql} of queries){
+    assert(sql.includes('stop_location.id=p.location_id'));
+    assert(!/user_address_id|city_id|p\.point_type/.test(sql));
+  }
+  assert(queries.some(({sql})=>sql.includes('stop_location.type AS point_type')));
+  assert(queries.at(-1).sql.endsWith('FOR UPDATE'));
+  const {service,writes}=tripFixture();
+  await service.save(CatalogResource.Stops,{point_type:'city',owner_id:'9',name:'Hotel',is_default:false,active:true});
+  for(const key of ['point_type','city_id','user_address_id']) assert.equal(key in writes[0].values,false);
 });

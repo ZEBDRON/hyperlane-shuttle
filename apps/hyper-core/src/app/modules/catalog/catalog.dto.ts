@@ -28,7 +28,6 @@ export class CityInput extends NamedInput {
 export class StopInput extends NamedInput {
   @IsIn(locationTypes) point_type: LocationType;
   @Matches(id) owner_id: string;
-  @IsOptional() @IsString() @MaxLength(4096) address?: string;
   @IsBoolean() is_default: boolean;
 }
 

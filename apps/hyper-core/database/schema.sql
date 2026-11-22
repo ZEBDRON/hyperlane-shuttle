@@ -227,21 +227,14 @@ CREATE TABLE `shuttle_user_addresses` (
 
 CREATE TABLE `shuttle_pickup_points` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `point_type` enum('airport','city') NOT NULL,
-  `location_id` int(11) DEFAULT NULL,
-  `city_id` int(11) GENERATED ALWAYS AS (CASE WHEN point_type='city' THEN location_id END) STORED,
+  `location_id` int(11) NOT NULL,
   `name` varchar(255) NOT NULL,
-  `address` text DEFAULT NULL,
   `is_default` tinyint(1) NOT NULL DEFAULT 0,
   `active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
-  `user_address_id` bigint(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `fk_shuttle_point_location` (`location_id`,`point_type`),
-  KEY `fk_shuttle_point_address` (`user_address_id`),
-  CONSTRAINT `fk_shuttle_point_address` FOREIGN KEY (`user_address_id`) REFERENCES `shuttle_user_addresses` (`id`),
-  CONSTRAINT `fk_shuttle_point_location` FOREIGN KEY (`location_id`,`point_type`) REFERENCES `shuttle_locations` (`id`,`type`),
-  CONSTRAINT `chk_shuttle_standard_stop_owner` CHECK (`user_address_id` IS NOT NULL OR `location_id` IS NOT NULL)
+  KEY `idx_shuttle_pickup_location` (`location_id`),
+  CONSTRAINT `fk_shuttle_pickup_location` FOREIGN KEY (`location_id`) REFERENCES `shuttle_locations` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 CREATE TABLE `shuttle_trips` (

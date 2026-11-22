@@ -62,14 +62,14 @@ export class BookingAccess {
         b.pickup_point_id AS pickupPointId,b.dropoff_point_id AS dropoffPointId,
         CAST(pa.id AS CHAR) AS pickupAddressId,CAST(da.id AS CHAR) AS dropoffAddressId,
         COALESCE(pa.address_line1,pp.name) AS pickupName,COALESCE(da.address_line1,dp.name) AS dropoffName,
-        IF(pa.id IS NULL,pp.address,CONCAT_WS(', ',pa.address_line1,pa.city,pa.province,NULLIF(pa.postal_code,''))) AS pickupAddress,
-        IF(da.id IS NULL,dp.address,CONCAT_WS(', ',da.address_line1,da.city,da.province,NULLIF(da.postal_code,''))) AS dropoffAddress
+        IF(pa.id IS NULL,NULL,CONCAT_WS(', ',pa.address_line1,pa.city,pa.province,NULLIF(pa.postal_code,''))) AS pickupAddress,
+        IF(da.id IS NULL,NULL,CONCAT_WS(', ',da.address_line1,da.city,da.province,NULLIF(da.postal_code,''))) AS dropoffAddress
         ${user.role === 'driver' ? '' : ',b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,b.customer_notes AS notes,b.total_amount AS totalAmount,b.subtotal_amount AS subtotalAmount,b.discount_amount AS discountAmount,b.promo_code AS promoCode,b.payment_status AS paymentStatus'}
         ${from}
         LEFT JOIN shuttle_pickup_points pp ON pp.id=b.pickup_point_id
         LEFT JOIN shuttle_pickup_points dp ON dp.id=b.dropoff_point_id
-        LEFT JOIN shuttle_user_addresses pa ON pa.id=COALESCE(b.pickup_address_id,pp.user_address_id) AND pa.user_id=b.user_id
-        LEFT JOIN shuttle_user_addresses da ON da.id=COALESCE(b.dropoff_address_id,dp.user_address_id) AND da.user_id=b.user_id
+        LEFT JOIN shuttle_user_addresses pa ON pa.id=b.pickup_address_id AND pa.user_id=b.user_id
+        LEFT JOIN shuttle_user_addresses da ON da.id=b.dropoff_address_id AND da.user_id=b.user_id
         WHERE (b.id=? OR b.booking_number=?) AND ${condition} ORDER BY b.id=? DESC LIMIT 1`,
       [/^[1-9]\d{0,9}$/.test(id) ? id : null,id,...params,/^[1-9]\d{0,9}$/.test(id) ? id : null]);
       if (!booking) throw new NotFoundException('Booking not found');

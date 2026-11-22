@@ -16,7 +16,7 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   locations: { name: 'shuttle_locations', columns: 'id,type,name,active' },
   airports: { name: 'shuttle_locations', columns: 'id,type,name,active' },
   cities: { name: 'shuttle_locations', columns: 'id,type,name,active' },
-  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,point_type,city_id,name,address,is_default,active' },
+  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,name,is_default,active' },
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
@@ -43,8 +43,7 @@ export class CatalogRepository {
     if (resource === CatalogResource.Airports) where.push("type='airport'");
     if (resource === CatalogResource.Cities) where.push("type='city'");
     const params: string[] = [];
-    if (resource === CatalogResource.Stops) where.push('user_address_id IS NULL');
-    if (publicRead) where.push(resource === CatalogResource.Trips ? 't.active=1' : 'active=1');
+    if (publicRead) where.push(resource === CatalogResource.Trips ? 't.active=1' : resource === CatalogResource.Stops ? 'p.active=1' : 'active=1');
     if (resource === CatalogResource.Trips) {
       if (query.city_id) { where.push(tripLocationProjection.city_id + '=?'); params.push(query.city_id); }
       for (const key of ['from_location_id', 'to_location_id'] as const) {
@@ -61,13 +60,13 @@ export class CatalogRepository {
       }
     }
     const filter = where.join(' AND ');
-    const order = resource === CatalogResource.Trips ? 't.trip_date,t.departure_time,t.id' : 'id';
+    const order = resource === CatalogResource.Trips ? 't.trip_date,t.departure_time,t.id' : resource === CatalogResource.Stops ? 'p.id' : 'id';
     // Keep staff assignments out of the public schedule.
     const selection = publicRead && resource === CatalogResource.Trips
       ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,active'
       : columns;
-    const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins}` : name;
-    const projectedSelection = resource === CatalogResource.Trips ? this.tripSelection(selection) : selection;
+    const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins}` : resource === CatalogResource.Stops ? `${name} p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id` : name;
+    const projectedSelection = resource === CatalogResource.Trips ? this.tripSelection(selection) : resource === CatalogResource.Stops ? this.stopSelection(selection) : selection;
     return this.db.transaction('REPEATABLE READ', async tx => {
       const [count] = await tx.query(`SELECT COUNT(*) AS total FROM ${source} WHERE ${filter}`, params);
       const rows: CatalogRow[] = await tx.query(
@@ -84,8 +83,11 @@ export class CatalogRepository {
       const [row] = await tx.query(`SELECT ${this.tripSelection(columns)} FROM ${name} t ${tripLocationJoins} WHERE t.id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
       return row as CatalogRow | undefined;
     }
-    const standard = resource === CatalogResource.Stops ? ' AND user_address_id IS NULL' :
-      resource === CatalogResource.Airports ? " AND type='airport'" : resource === CatalogResource.Cities ? " AND type='city'" : '';
+    if (resource === CatalogResource.Stops) {
+      const [row] = await tx.query(`SELECT ${this.stopSelection(columns)} FROM ${name} p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id WHERE p.id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
+      return row as CatalogRow | undefined;
+    }
+    const standard = resource === CatalogResource.Airports ? " AND type='airport'" : resource === CatalogResource.Cities ? " AND type='city'" : '';
     const [row] = await tx.query(
       `SELECT ${columns} FROM ${name} WHERE id=?${standard}${lock ? ' FOR UPDATE' : ''}`, [id],
     );
@@ -105,6 +107,10 @@ export class CatalogRepository {
       Object.values(values),
     );
     return String(result.insertId);
+  }
+
+  private stopSelection(columns: string) {
+    return [...columns.split(',').map(column => 'p.' + column), 'stop_location.type AS point_type'].join(',');
   }
 
   private tripSelection(columns: string) {

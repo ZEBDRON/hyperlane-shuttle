@@ -45,10 +45,10 @@ export class KioskController {
   async catalog(@Req() req: Request) {
     this.requireActive(req);
     const rows = await this.db.query(`SELECT DISTINCT a.id AS fromLocationId,a.name AS airport,c.id AS toLocationId,c.name AS city ${destinations} ORDER BY c.id`, [localNow()]);
-    const points = await this.db.query(`SELECT DISTINCT p.id,p.name,p.address,p.location_id AS locationId,p.point_type AS pointType,p.is_default AS isDefault
-      FROM shuttle_pickup_points p JOIN (SELECT DISTINCT a.id AS from_location_id,c.id AS to_location_id ${destinations}) ends
-      ON (p.point_type='airport' AND p.location_id=ends.from_location_id) OR (p.point_type='city' AND p.location_id=ends.to_location_id)
-      WHERE p.active=1 AND p.user_address_id IS NULL ORDER BY isDefault DESC,p.name,p.id`, [localNow()]);
+    const points = await this.db.query(`SELECT DISTINCT p.id,p.name,p.location_id AS locationId,stop_location.type AS pointType,p.is_default AS isDefault
+      FROM shuttle_pickup_points p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id JOIN (SELECT DISTINCT a.id AS from_location_id,c.id AS to_location_id ${destinations}) ends
+      ON (stop_location.type='airport' AND p.location_id=ends.from_location_id) OR (stop_location.type='city' AND p.location_id=ends.to_location_id)
+      WHERE p.active=1 ORDER BY isDefault DESC,p.name,p.id`, [localNow()]);
     const stringify = (row: Record<string, unknown>) => {
       for (const name of ['id','fromLocationId','toLocationId','locationId']) if (row[name] != null) row[name] = String(row[name]);
       return row;

@@ -6,6 +6,26 @@ The app is a modular monolith backed by MySQL/MariaDB. Controllers handle HTTP, 
 
 The 12 shuttle table mappings live in `src/app/modules/<feature>/*.entity.ts` and are registered in [DatabaseModule](src/app/shared/database/database.module.ts). [database/schema.sql](database/schema.sql) defines the initial MariaDB schema, including the infrastructure tables used by sessions, auth, payments and the worker. When changing the schema, update the SQL, the affected entity mappings and any affected raw queries. Apply the corresponding DDL separately to any existing database that needs to retain its data.
 
+## Start with an empty database
+
+Create a separate empty database for the new app and set `DB_NAME=hyperlane_core` in the selected Hyper Core environment file. Do not point the fresh installation at the PHP database you intend to migrate later.
+
+```sql
+CREATE DATABASE hyperlane_core CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci;
+```
+
+Start Hyper Core normally:
+
+```sh
+node apps/hyper-core/scripts/run.cjs serve development
+```
+
+On startup, the API and worker initialize an empty database from `database/schema.sql` before serving requests or processing jobs. All business and infrastructure tables are created, including authentication and sessions. Webpack packages the baseline at `dist/apps/hyper-core/database/schema.sql`; deploy that file with the API and worker bundles. The database account needs permission to create tables, indexes and constraints.
+
+A connection-scoped database lock prevents simultaneous initialization by multiple processes. Subsequent starts check that every baseline table exists and leave existing tables and data unchanged. This is fresh-install initialization, not automatic field synchronization: later column/index changes still require explicit migrations. Existing partial or legacy schemas stop startup with the missing-table list. If a fresh baseline fails halfway, inspect the error and recreate that disposable database before retrying; DDL is not rolled back as one transaction.
+
+No accounts, trips or sample data are seeded. Create or import an admin identity and its matching `shuttle_admins` row before signing in. Legacy data can be migrated table by table later, preserving IDs and foreign-key relationships.
+
 ## What works today
 
 The current code provides the backend foundation:
@@ -338,3 +358,28 @@ For production, substitute the actual admin origin. `ADMIN_APP_URL` must match a
 The frontend obtains a CSRF-protected authorization URL, redirects to Google, then posts the returned code/state to Hyper Core. Hyper Core validates a single-use, five-minute browser-session state and exchanges the code with PKCE. Identity is fetched directly from Google's HTTPS userinfo endpoint using the server-obtained access token. The client secret and Google access token remain on the backend; neither is returned to the frontend or saved in its session. Successful login rotates the existing Hyper Core session and CSRF token. Cancellation, stale state, invalid Google responses and unauthorized accounts return to sign-in with a useful message. Google accounts using unrelated third-party email addresses must use password sign-in because Google is not authoritative for those email accounts.
 
 Endpoints: `GET /api/v1/admin/auth/google` returns only feature availability; `POST /api/v1/admin/auth/google/start` and `POST /api/v1/admin/auth/google/callback` require the existing CSRF cookie/header protection. Keep credentials in ignored environment files or the deployment secret store.
+
+## Pickup point names
+
+Standard pickup/dropoff points display their `name` and associated location. Their separate `address` column and admin address input have been removed. Stop writes no longer accept `address`. Custom passenger addresses remain in `shuttle_user_addresses`; booking details continue returning those custom addresses, while standard stops return their names with a null address.
+
+For an existing database, back up any stop addresses you need to retain and apply the following before restarting the matching API and apps:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261122-remove-pickup-point-address.sql;
+```
+
+The migration can be re-run. It preserves pickup-point IDs, names, parent locations, defaults, activity and booking references, and changes no user-address data. Fresh databases use the updated `schema.sql`; startup does not alter an existing table.
+
+## Simplified pickup point ownership
+
+`shuttle_pickup_points` now stores `id`, required `location_id`, `name`, `is_default`, `active` and `created_at`. The stop API continues returning `point_type` as a read-only alias of `shuttle_locations.type`, so city and airport dropdowns work without storing that type twice. The admin's `point_type`/`owner_id` input remains a validated location selection; only `location_id` is written. The generated stop `city_id` is removed. Custom booking addresses are resolved directly through `shuttle_bookings.pickup_address_id` and `dropoff_address_id`.
+
+With writers stopped and a backup verified, apply:
+
+```sql
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261122-remove-pickup-point-address.sql;
+SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261122-simplify-pickup-points.sql;
+```
+
+The simplification preserves standard stop IDs, names, defaults and booking references, replaces the composite type foreign key with a location-ID foreign key, and can be re-run. It refuses missing/invalid parent locations, conflicting stored types, or legacy rows with `user_address_id` before altering the table. Legacy private pickup rows must first be migrated to the booking's direct address fields and retired from the standard catalog; they must not become publicly visible standard stops. No legacy address association is silently discarded. Fresh installs use the updated baseline; existing tables require this explicit migration.

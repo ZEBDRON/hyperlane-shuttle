@@ -32,7 +32,7 @@ export class CatalogService {
       const savedId = await this.repository.write(tx, resource, values, id);
       if (!id && (resource === CatalogResource.Airports || (resource === CatalogResource.Locations && values.type === 'airport'))) {
         await this.repository.write(tx, CatalogResource.Stops, {
-          point_type: 'airport', location_id: savedId, name: values.name, is_default: 1, active: values.active,
+          location_id: savedId, name: values.name, is_default: 1, active: values.active,
         });
       }
       return this.repository.present(await this.repository.find(tx, resource, savedId));
@@ -65,10 +65,10 @@ export class CatalogService {
         return { type: 'city', name, active };
       }
       case CatalogResource.Stops: {
-        const { point_type, owner_id, name, address, is_default } = input as StopInput;
+        const { point_type, owner_id, name, is_default } = input as StopInput;
         await this.requireLocation(tx, point_type, owner_id);
         return {
-          point_type, name, address: address ?? null, is_default: is_default ? 1 : 0, active,
+          name, is_default: is_default ? 1 : 0, active,
           location_id: owner_id,
         };
       }

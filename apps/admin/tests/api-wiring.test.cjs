@@ -32,16 +32,19 @@ function load(filename, api, auth, http, browser = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, experimentalDecorators: true },
   }).outputText;
   vm.runInNewContext(code, {
-    exports, console, Intl, Date, setTimeout, clearTimeout, URL, URLSearchParams, Blob, window: browser,
+    exports, console, Intl, Date, setTimeout, clearTimeout, URL, URLSearchParams, Blob, window: browser, document: browser.document,
     require: name => {
       if (name === '@angular/core') return {
         Component: decorator, Injectable: decorator, ViewChild: decorator, HostListener: decorator,
-        signal, input, output: () => ({ emit() { return undefined; } }),
+        forwardRef: fn => fn, signal, input, output: () => ({ emit() { return undefined; } }),
         inject: token => token === HttpClient ? http : token === AuthClient ? auth : token === baseToken ? 'http://localhost:3000/api/v1' : api,
       };
       if (name === '@angular/common/http') return { HttpClient, HttpErrorResponse, HttpParams: Params };
       if (name === '@angular/common') return { DatePipe: class {} };
-      if (name === '@angular/forms') return { FormsModule: class {} };
+      if (name === '@angular/forms') return { FormsModule: class {}, NG_VALUE_ACCESSOR: Symbol('valueAccessor') };
+      if (name === './location-name-input') return { LocationNameInput: class {} };
+      if (name === './google-places') return load('google-places.ts', api, auth, http, browser);
+      if (name === '../environments/environment') return { environment: { googleMapsApiKey: 'test-browser-key' } };
       if (name === '@hyperlane-shuttle/shuttle-auth') return { HYPER_CORE_API_BASE: baseToken };
       if (name === './admin-auth') return { AdminAuthClient: AuthClient };
       if (name === './admin-api') return { AdminApi: Api };
@@ -86,14 +89,14 @@ test('typed API reads all admin endpoints with credentials and encoded, defined 
   const http = { get: (url, options) => { calls.push({ url, options }); return of({ items: [], total: 0 }); } };
   const { AdminApi } = load('admin-api.ts', {}, {}, http);
   const api = new AdminApi();
-  await api.dashboard({ date: '2026-11-15', serviceMode: 'shuttle', unused: undefined });
+  await api.dashboard({ date: '2026-11-15', unused: undefined });
   await api.bookings({ q: 'Olivia & Co', status: 'confirmed', cityId: '3', page: 2, pageSize: 6 });
   await api.booking('2');
   await api.drivers();
   for (const resource of ['airports', 'cities', 'stops', 'vehicles', 'trips']) await api.catalog(resource);
   assert(calls.every(call => call.options.withCredentials));
   assert.equal(calls[0].url, 'http://localhost:3000/api/v1/admin/dashboard');
-  assert.deepEqual(plain(calls[0].options.params.values), { date: '2026-11-15', serviceMode: 'shuttle' });
+  assert.deepEqual(plain(calls[0].options.params.values), { date: '2026-11-15' });
   assert.equal(calls[1].options.params.values.q, 'Olivia & Co');
   assert.equal(calls[1].options.params.values.page, '2');
   assert.equal(calls[2].url, 'http://localhost:3000/api/v1/admin/bookings/2');
@@ -132,19 +135,19 @@ test('exports paginate with the active filters; incomplete results fail visibly'
 
 test('dashboard uses aggregate counts rather than the six upcoming booking rows', async () => {
   const { app, calls } = appFixture();
-  app.date = '2026-11-15'; app.service = 'shuttle'; await app.loadView();
+  app.date = '2026-11-15'; await app.loadView();
   assert.equal(app.pending, 45); assert.equal(app.confirmed, 100); assert.equal(app.tripCount, 12);
   assert.equal(app.passengerCount, 83); assert.equal(app.missingDrivers, 2); assert.equal(app.missingVehicles, 3);
   assert.equal(app.totalScopedBookings, 100); assert.equal(app.bookingPage.length, 1);
-  assert.deepEqual(plain(calls[0]), ['dashboard', { date: '2026-11-15', serviceMode: 'shuttle' }]);
+  assert.deepEqual(plain(calls[0]), ['dashboard', { date: '2026-11-15' }]);
 });
 
 test('booking search and pages are sent to the backend and totals use the server response', async () => {
   const { app, calls } = appFixture();
   app.view = 'Bookings'; app.search = ' Olivia '; app.status = 'confirmed'; app.date = '2026-11-15';
-  app.service = 'shuttle'; app.cityFilter = '3'; app.page = 2;
+  app.cityFilter = '3'; app.page = 2;
   await app.loadView();
-  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', serviceMode: 'shuttle', status: 'confirmed', cityId: '3', page: 2, pageSize: 6 }]);
+  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', status: 'confirmed', cityId: '3', page: 2, pageSize: 6 }]);
   assert.equal(app.bookingTotal, 80); assert.equal(app.pageCount, 14); assert.equal(app.bookingPage.length, 1);
 });
 
@@ -189,7 +192,7 @@ test('catalog editor preserves trip fields, converts CAD to cents and omits empt
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true);
-  editor.item.set({ id: '7', from_type: 'airport', from_location_id: '1', to_type: 'city', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, status: 'scheduled', active: true });
+  editor.item.set({ id: '7', from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, status: 'scheduled', active: true });
   editor.ngOnInit(); editor.values.driver_id = ''; editor.values.vehicle_id = ''; await editor.save();
   assert.deepEqual(plain(writes[0]), ['trips', { active: true, from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'scheduled' }, '7']);
   editor.allowed.set(false); await editor.save(); assert.equal(writes.length, 1);
@@ -209,7 +212,7 @@ test('trip editor rejects fractional cents and invalid capacities before calling
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true); editor.ngOnInit();
-  Object.assign(editor.values, { from_type: 'airport', from_location_id: '1', to_type: 'city', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', fare_dollars: 75.999 });
+  Object.assign(editor.values, { from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', fare_dollars: 75.999 });
   await editor.save(); assert.match(editor.error(), /two decimal places/); assert.equal(writes.length, 0);
   editor.values.fare_dollars = 75; editor.values.seat_capacity = 1.5;
   await editor.save(); assert.match(editor.error(), /seat capacity/); assert.equal(writes.length, 0);
@@ -234,8 +237,8 @@ test('trip labels resolve both directions from canonical endpoint locations', ()
   const { app } = appFixture({});
   app.airports.set([{ id: '1', name: 'Terrace' }]);
   app.cities.set([{ id: '9', name: 'Kitimat' }]);
-  assert.equal(app.tripName({ from_type: 'airport', from_location_id: '1', to_type: 'city', to_location_id: '9' }), 'Terrace → Kitimat');
-  assert.equal(app.tripName({ from_type: 'city', from_location_id: '9', to_type: 'airport', to_location_id: '1' }), 'Kitimat → Terrace');
+  assert.equal(app.tripName({ from_location_id: '1', to_location_id: '9' }), 'Terrace → Kitimat');
+  assert.equal(app.tripName({ from_location_id: '9', to_location_id: '1' }), 'Kitimat → Terrace');
 });
 
 test('trip endpoint selectors infer location types and clear incompatible destinations', () => {
@@ -299,4 +302,254 @@ test('Google callback displays the actual account or session error instead of a 
     assert.equal(app.error(), message);
     assert.equal(app.profile(), null);
   }
+});
+
+test('unified location form creates an airport or city through the locations API and locks type on edits', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  for (const type of ['airport', 'city']) {
+    const editor = new CatalogEditor(); editor.resource.set('locations'); editor.defaultLocationType.set(type); editor.allowed.set(true); editor.ngOnInit();
+    editor.values.name = '  New ' + type + '  ';
+    await editor.save();
+    assert.deepEqual(plain(writes.at(-1)), ['locations', { active: true, type, name: 'New ' + type }, null]);
+  }
+  const editor = new CatalogEditor(); editor.resource.set('locations'); editor.allowed.set(true);
+  editor.item.set({ id: '3', type: 'city', name: 'Kitimat', active: false }); editor.ngOnInit();
+  assert.equal(editor.fields.find(field => field.key === 'type').locked, true);
+  await editor.save();
+  assert.deepEqual(plain(writes.at(-1)), ['locations', { active: false, type: 'city', name: 'Kitimat' }, '3']);
+});
+
+test('location directory combines types, filters availability and searches pickup owners', () => {
+  const { app } = appFixture(); app.view = 'Locations';
+  app.airports.set([{ id: '1', type: 'airport', name: 'Terrace', active: true }]);
+  app.cities.set([{ id: '2', type: 'city', name: 'Kitimat', active: false }]);
+  app.stops.set([{ id: '3', point_type: 'city', location_id: '2', name: 'Town centre', active: true }]);
+  assert.deepEqual(plain(app.filteredLocations).map(row => row.id), ['1', '2']);
+  app.status = 'false'; assert.deepEqual(plain(app.filteredLocations).map(row => row.id), ['2']);
+  app.selectLocations('stops'); app.search = ' kitimat ';
+  assert.deepEqual(plain(app.filteredLocations).map(row => row.id), ['3']);
+  assert.equal(app.locationStopCount('2'), 1);
+  app.selectLocations('airports'); assert.equal(app.search, ''); assert.equal(app.status, '');
+});
+
+test('location creation stays available from pickup points and saved locations become visible without old filters', async () => {
+  const { app } = appFixture({ catalog: async resource => resource === 'locations' ? [{ id: '9', type: 'city', name: 'New city', active: true }] : [] });
+  app.view = 'Locations'; app.selectLocations('stops'); app.search = 'old';
+  app.openEditor(null, 'locations');
+  assert.equal(app.editorOpen(), true); assert.equal(app.editorResource(), 'locations');
+  await app.catalogSaved();
+  assert.equal(app.locationResource, 'locations'); assert.equal(app.search, '');
+  assert.equal(app.filteredLocations[0].name, 'New city');
+  app.profile.set({ ...profile, role: 'read_only' }); app.openEditor(null, 'locations');
+  assert.equal(app.editorOpen(), false);
+});
+
+test('admin catalog models and status choices match Hyper Core schema columns and enums', () => {
+  const schema = fs.readFileSync(path.join(__dirname, '../../hyper-core/database/schema.sql'), 'utf8');
+  const source = ts.createSourceFile('admin-api.ts', fs.readFileSync(path.join(__dirname, '../src/app/admin-api.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
+  const declaration = name => source.statements.find(node => node.name?.text === name);
+  const table = name => schema.match(new RegExp('CREATE TABLE `' + name + '` \\(([\\s\\S]*?)\\n\\) ENGINE'))[1];
+  for (const [model, sqlTable, aliases] of [
+    ['Trip', 'shuttle_trips', { fare_cents: 'fare' }],
+    ['Vehicle', 'shuttle_vehicles', {}],
+    ['Location', 'shuttle_locations', {}],
+    ['PickupPoint', 'shuttle_pickup_points', {}],
+  ]) {
+    const columns = new Set([...table(sqlTable).matchAll(/^  `([^`]+)`/gm)].map(match => match[1]));
+    const node = declaration(model);
+    const members = [...node.members, ...(model === 'Trip' ? declaration('Journey').members : [])];
+    for (const member of members) {
+      if (model === 'PickupPoint' && member.name.text === 'point_type') {
+        const repository = fs.readFileSync(path.join(__dirname, '../../hyper-core/src/app/modules/catalog/catalog.repository.ts'), 'utf8');
+        assert(repository.includes('stop_location.type AS point_type'), 'Pickup point type must derive from its location');
+        continue;
+      }
+      assert(columns.has(aliases[member.name.text] || member.name.text), `${model}.${member.name.text} has no schema column or transport alias`);
+    }
+  }
+  for (const [alias, sqlTable, column] of [
+    ['TripStatus', 'shuttle_trips', 'status'], ['BookingStatus', 'shuttle_bookings', 'status'],
+    ['PaymentStatus', 'shuttle_bookings', 'payment_status'], ['LocationType', 'shuttle_locations', 'type'],
+  ]) {
+    const dbValues = [...table(sqlTable).match(new RegExp('`' + column + '` enum\\(([^)]+)\\)'))[1].matchAll(/'([^']+)'/g)].map(match => match[1]).sort();
+    const modelValues = declaration(alias).type.types.map(node => node.literal.text).sort();
+    assert.deepEqual(modelValues, dbValues, alias + ' drifted from schema.sql');
+  }
+});
+
+test('city filters and dashboard navigation work in both directions with endpoint IDs alone', () => {
+  const { app } = appFixture(); app.demo.set(true); app.view = 'Trips';
+  app.airports.set([{ id: '1', type: 'airport', name: 'Terrace', active: true }]);
+  app.cities.set([{ id: '9', type: 'city', name: 'Kitimat', active: true }]);
+  const common = { trip_date: '2030-01-01', departure_time: null, seat_capacity: 12, driver_id: null, vehicle_id: null, active: true, status: 'scheduled', fare_cents: 6500 };
+  const outbound = { ...common, id: '1', from_location_id: '1', to_location_id: '9' };
+  const inbound = { ...common, id: '2', from_location_id: '9', to_location_id: '1' };
+  app.trips.set([outbound, inbound, { ...common, id: '3', from_location_id: '1', to_location_id: '10' }]);
+  app.cityFilter = '9';
+  assert.deepEqual(plain(app.visibleTrips).map(row => row.id), ['1', '2']);
+  app.bookings.set([outbound, inbound].map(trip => ({ ...trip, bookingNumber: trip.id, tripDate: trip.trip_date, departureTime: null, bookerName: 'Passenger' })));
+  assert.equal(app.filteredBookings.length, 2);
+  assert.equal(app.cityFor(inbound), '9');
+  assert.equal(app.tripName(inbound), 'Kitimat → Terrace');
+  app.airports.set([]); assert.equal(app.tripName(outbound), 'Location #1 → Kitimat');
+});
+
+test('pickup editor submits only supported fields and ignores removed legacy address on edit', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor(); editor.resource.set('stops'); editor.allowed.set(true);
+  editor.item.set({ id: '4', point_type: 'city', location_id: '9', name: 'Town centre', address: null, is_default: false, active: true });
+  editor.ngOnInit(); await editor.save();
+  assert.deepEqual(plain(writes[0]), ['stops', { active: true, name: 'Town centre', point_type: 'city', owner_id: '9', is_default: false }, '4']);
+});
+
+test('Google Places filters airports/cities worldwide and retrieves only the primary place name', async () => {
+  const requests = [], fields = [];
+  const library = {
+    AutocompleteSessionToken: class {},
+    AutocompleteSuggestion: { fetchAutocompleteSuggestions: async request => { requests.push(request); return { suggestions: [{ placePrediction: { placeId: '1' } }, {}] }; } },
+  };
+  const { GooglePlaces } = load('google-places.ts', {}, {}, {}, { google: { maps: { importLibrary: async () => library } } });
+  const places = new GooglePlaces(); const token = await places.session();
+  assert.equal((await places.search('Terrace', 'airport', token)).length, 1);
+  await places.search('Prince', 'city', token);
+  assert.deepEqual(plain(requests[0].includedPrimaryTypes), ['airport']);
+  assert.deepEqual(plain(requests[1].includedPrimaryTypes), ['(cities)']);
+  assert.equal(requests[0].includedRegionCodes, undefined);
+  assert.equal(requests[0].region, 'ca');
+  assert(requests.every(request => request.sessionToken === token));
+  const name = await places.name({ mainText: { text: 'Prince Rupert' }, toPlace: () => ({ displayName: 'Prince Rupert, BC, Canada', fetchFields: async options => fields.push(options) }) });
+  assert.equal(name, 'Prince Rupert');
+  assert.deepEqual(plain(fields), [{ fields: ['displayName'] }]);
+});
+
+test('location autocomplete ignores stale searches, selects the name and starts a new billing session', async () => {
+  let first, started;
+  const entered = new Promise(resolve => started = resolve);
+  let tokens = 0;
+  const prediction = { placeId: 'new', mainText: { text: 'Prince Rupert' } };
+  const places = { configured: true, session: async () => ({ id: ++tokens }), search: query => query === 'Old' ? new Promise(resolve => { first = resolve; started(); }) : Promise.resolve([prediction]), name: async () => 'Prince Rupert' };
+  const { LocationNameInput } = load('location-name-input.ts', places);
+  const input = new LocationNameInput(); const changed = []; input.registerOnChange(value => changed.push(value));
+  input.typed('Old'); clearTimeout(input.timer); const old = input.search('Old', input.version);
+  await entered;
+  input.typed('Prince'); clearTimeout(input.timer); await input.search('Prince', input.version);
+  first([{ placeId: 'old' }]); await old;
+  assert.equal(input.suggestions()[0].placeId, 'new');
+  await input.choose(prediction);
+  assert.equal(input.value, 'Prince Rupert'); assert.equal(changed.at(-1), 'Prince Rupert');
+  assert.equal(input.selected(), true); assert.equal(input.token, undefined);
+  input.ngOnDestroy();
+});
+
+test('manual entry remains usable during place search failures and old selections cannot replace later edits', async () => {
+  let finish;
+  const places = { configured: true, session: async () => ({}), search: async () => { throw new Error('quota'); }, name: () => new Promise(resolve => finish = resolve) };
+  const { LocationNameInput } = load('location-name-input.ts', places);
+  const input = new LocationNameInput(); const changed = []; input.registerOnChange(value => changed.push(value));
+  input.typed('Kitimat'); clearTimeout(input.timer); await input.search('Kitimat', input.version);
+  assert.match(input.message(), /manually/); assert.equal(changed.at(-1), 'Kitimat');
+  const selection = input.choose({ placeId: 'old' });
+  input.typed('Custom town'); clearTimeout(input.timer); finish('Old selection'); await selection;
+  assert.equal(input.value, 'Custom town'); assert.equal(changed.at(-1), 'Custom town');
+  input.ngOnDestroy();
+});
+
+test('catalog save waits for a selected Google place name to finish loading', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor(); editor.resource.set('locations'); editor.allowed.set(true); editor.ngOnInit(); editor.values.name = 'Prince';
+  editor.placeSelecting.set(true); await editor.save(); assert.equal(writes.length, 0);
+  editor.values.name = 'Prince Rupert'; editor.placeSelecting.set(false); await editor.save();
+  assert.equal(writes[0][1].name, 'Prince Rupert');
+});
+
+test('autocomplete supports keyboard selection and manual input when no Maps key is configured', async () => {
+  const { LocationNameInput } = load('location-name-input.ts', { configured: false });
+  const input = new LocationNameInput(); const changed = []; input.registerOnChange(value => changed.push(value));
+  input.typed('Prince Rupert'); assert.equal(changed.at(-1), 'Prince Rupert'); assert.match(input.message(), /manually/);
+  input.suggestions.set([{ placeId: '1' }, { placeId: '2' }]);
+  const event = key => ({ key, preventDefault() {}, stopPropagation() {} });
+  input.key(event('ArrowUp')); assert.equal(input.activeIndex, 1);
+  input.key(event('ArrowDown')); assert.equal(input.activeIndex, 0);
+  let selected; input.choose = prediction => selected = prediction.placeId;
+  input.key(event('Enter')); assert.equal(selected, '1');
+  input.key(event('Escape')); assert.equal(input.suggestions().length, 0);
+  input.ngOnDestroy();
+});
+
+test('place search diagnostics identify setup, authentication and quota failures without exposing credentials', () => {
+  const { placeSearchMessage } = load('google-places.ts');
+  assert.match(placeSearchMessage({ code: 'MISSING_KEY' }), /not configured/);
+  assert.match(placeSearchMessage({ code: 'SCRIPT_LOAD_FAILED' }), /could not load/);
+  assert.match(placeSearchMessage({ code: 'AUTH_FAILED' }), /denied/);
+  assert.match(placeSearchMessage({ code: 'REQUEST_DENIED' }), /allowed websites/);
+  assert.match(placeSearchMessage({ message: 'This API project is not authorized to use this API' }), /denied/);
+  assert.match(placeSearchMessage({ code: 'RESOURCE_EXHAUSTED' }), /quota/);
+  assert(!placeSearchMessage({ message: 'Secret example-key in https://provider.example?key=example-key' }).includes('example-key'));
+});
+
+test('Maps SDK authentication callback reports the cause and does not retry a rejected key', async () => {
+  let loads = 0, removed = 0;
+  const browser = {};
+  browser.document = {
+    createElement: () => ({ remove: () => removed++ }),
+    head: { appendChild: () => { loads++; browser.gm_authFailure(); } },
+  };
+  const { GooglePlaces } = load('google-places.ts', {}, {}, {}, browser);
+  const places = new GooglePlaces();
+  await assert.rejects(places.session(), error => error.code === 'AUTH_FAILED');
+  await assert.rejects(places.session(), error => error.code === 'AUTH_FAILED');
+  assert.equal(loads, 1); assert.equal(removed, 1);
+  assert.equal(browser.hyperlaneMapsReady, undefined);
+});
+
+test('Maps SDK script failures clean up and permit a subsequent retry', async () => {
+  let removed = 0;
+  const browser = { document: { createElement: () => ({ remove: () => removed++ }), head: { appendChild: script => script.onerror() } } };
+  const { GooglePlaces } = load('google-places.ts', {}, {}, {}, browser);
+  const places = new GooglePlaces();
+  await assert.rejects(places.session(), error => error.code === 'SCRIPT_LOAD_FAILED');
+  assert.equal(removed, 1); assert.equal(browser.gm_authFailure, undefined);
+  browser.google = { maps: { importLibrary: async () => ({ AutocompleteSessionToken: class {} }) } };
+  assert(await places.session());
+});
+
+test('location and pickup type dropdowns put City first, and mixed trip selectors list cities first', () => {
+  const { CatalogEditor } = load('catalog-editor.ts', {});
+  for (const resource of ['locations', 'stops']) {
+    const editor = new CatalogEditor(); editor.resource.set(resource); editor.ngOnInit();
+    const key = resource === 'locations' ? 'type' : 'point_type';
+    assert.deepEqual(plain(editor.fields.find(field => field.key === key).options).map(row => row.value), ['city', 'airport']);
+    assert.equal(editor.values[key], 'city');
+  }
+  const trip = new CatalogEditor(); trip.resource.set('trips');
+  trip.cities.set([{ id: '9', type: 'city', name: 'Kitimat', active: true }]);
+  trip.airports.set([{ id: '1', type: 'airport', name: 'Terrace', active: true }]); trip.ngOnInit();
+  assert.deepEqual(plain(trip.fields.find(field => field.key === 'from_location_id').options).map(row => row.value), ['9', '1']);
+});
+
+test('pickup points can be created directly from either a city or an airport row', async () => {
+  for (const type of ['city', 'airport']) {
+    const location = { id: type === 'city' ? '9' : '1', type, name: type === 'city' ? 'Kitimat' : 'Terrace', active: true };
+    const { app } = appFixture(); app.view = 'Locations'; app.openPickupPoint(location);
+    assert.equal(app.editorOpen(), true); assert.equal(app.editorResource(), 'stops');
+    assert.equal(app.pickupLocation().id, location.id);
+    const writes = [];
+    const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+    const editor = new CatalogEditor(); editor.resource.set('stops'); editor.allowed.set(true); editor.pickupLocation.set(app.pickupLocation()); editor.ngOnInit();
+    editor.values.name = 'Meeting point'; await editor.save();
+    assert.deepEqual(plain(writes[0][1]), { active: true, name: 'Meeting point', point_type: type, owner_id: location.id, is_default: false });
+  }
+});
+
+test('City defaults preserve an existing airport pickup owner and read-only accounts cannot add pickup points', () => {
+  const { CatalogEditor } = load('catalog-editor.ts', {});
+  const editor = new CatalogEditor(); editor.resource.set('stops');
+  editor.item.set({ id: '7', location_id: '1', point_type: 'airport', name: 'Arrivals', active: true, is_default: true }); editor.ngOnInit();
+  assert.equal(editor.values.point_type, 'airport'); assert.equal(editor.values.owner_id, '1');
+  const { app } = appFixture(); app.profile.set({ ...profile, role: 'read_only' });
+  app.openPickupPoint({ id: '9', type: 'city', name: 'Kitimat', active: true });
+  assert.equal(app.editorOpen(), false); assert.equal(app.pickupLocation(), null);
 });
