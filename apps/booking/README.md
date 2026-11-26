@@ -56,3 +56,5 @@ Checkout follows the legacy PHP booking page: editable trip/contact/passenger re
 Guest checkout uses `/api/v1/guest/bookings/quote`, `/guest/bookings` and the booking-specific `/guest/bookings/:id/checkout` endpoints. Calls retain credentials and CSRF protection. Stripe returns are reconciled using the same browser session; if that session expires, sign in separately to manage the booking. No account is automatically authenticated or marked verified during checkout.
 
 Passenger phone numbers are stored per booking in `shuttle_booking_passengers.phone`. Optional numbers are validated and normalized to international format. Blank numbers are stored as NULL. No age is captured.
+
+In staging and production, Hyper Core rejects disposable, placeholder and non-mail-receiving email domains during registration and booking. The booking, registration and kiosk flows show specific email errors; temporary DNS verification failures ask the user to retry. Development still supports test addresses. These checks do not mark a mailbox verified or prove inbox ownership.

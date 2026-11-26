@@ -8,6 +8,7 @@ import { Request } from 'express';
 import { DataSource, EntityManager } from 'typeorm';
 import { AccountProfile, AuthSession, UserRole } from '@hyperlane-shuttle/api-contracts';
 import { Configuration } from '../../shared/configuration/configuration';
+import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
 import { CustomerRegisterInput, LoginInput, OtpChannel, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { OtpDelivery } from './otp-delivery';
 import { ACCOUNT_COLUMNS, ACCOUNT_SOURCE, accountKind, accountTable, accountProjection } from './account-store';
@@ -48,17 +49,19 @@ export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly secret: string;
   private readonly otp: Configuration['otp'];
+  private readonly emailPolicy: CustomerEmailPolicy;
 
   constructor(private readonly db: DataSource, config: ConfigService, private readonly delivery: OtpDelivery) {
     this.secret = config.getOrThrow<Configuration['session']>('session').secret;
     this.otp = config.getOrThrow<Configuration['otp']>('otp');
+    this.emailPolicy = new CustomerEmailPolicy(config.get?.('appEnv'));
   }
 
   async register(input: RegisterInput, ip: string) {
     await this.limit('register', ip, 8);
     const phone = normalizedPhone(input.phone);
     if (!phone) throw new BadRequestException('Enter a valid international phone number');
-    const email = input.email.toLowerCase();
+    const email = await this.emailPolicy.validate(input.email);
     const password = await this.newHash(input.password);
     try {
       await this.db.transaction(async tx => {

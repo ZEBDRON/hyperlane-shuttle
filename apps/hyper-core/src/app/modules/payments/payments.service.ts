@@ -8,6 +8,7 @@ import { BookingsService } from '../bookings/bookings.service';
 import { BookingPricing, cents } from '../bookings/booking-pricing';
 import { CancelBookingInput, bookingId } from '../bookings/booking.dto';
 import { Stripe, StripeEvent, StripeSession } from './stripe';
+import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
 
 const staff = ['super_admin', 'airport_admin', 'dispatcher'];
 const events = new Set(['checkout.session.completed', 'checkout.session.expired',
@@ -26,7 +27,10 @@ const selectAttempt = `SELECT a.*,p.amount,p.status AS attempt_status,b.booking_
 
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly db: DataSource, private readonly stripe: Stripe, private readonly pricing: BookingPricing, private readonly bookings: BookingsService, private readonly config: ConfigService) {}
+  private readonly emailPolicy: CustomerEmailPolicy;
+  constructor(private readonly db: DataSource, private readonly stripe: Stripe, private readonly pricing: BookingPricing, private readonly bookings: BookingsService, private readonly config: ConfigService) {
+    this.emailPolicy = new CustomerEmailPolicy(config.get?.('appEnv'));
+  }
 
   async cancelBooking(actor: AccountProfile, id: string, input: CancelBookingInput) {
     const booking = await this.bookings.cancellationSnapshot(actor, id, input);
@@ -72,8 +76,9 @@ export class PaymentsService {
   }
 
   async checkout(id: string, channel: 'public' | 'kiosk', start: boolean) {
-    const [booking] = await this.db.query('SELECT booking_number,status,payment_method,payment_status,total_amount FROM shuttle_bookings WHERE id=?', [id]);
+    const [booking] = await this.db.query('SELECT booking_number,booker_email,status,payment_method,payment_status,total_amount FROM shuttle_bookings WHERE id=?', [id]);
     if (!booking) throw new NotFoundException('Booking not found');
+    if (start && booking.status === 'pending_payment') await this.emailPolicy.validate(booking.booker_email);
     const [attempt]: Attempt[] = booking.payment_method === 'card'
       ? await this.db.query(selectAttempt + ' WHERE a.booking_id=? AND a.channel=? ORDER BY a.payment_id DESC LIMIT 1', [id, channel])
       : [];

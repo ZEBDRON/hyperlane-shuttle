@@ -442,3 +442,15 @@ A new customer receives an unverified account with an unusable password; they ca
 Only bookings created through the guest endpoint are granted session-specific checkout access (up to the 20 most recent bookings). Session expiry requires normal account sign-in to recover access. Requests are limited per IP over a 15-minute window, and retries use a session-bound idempotency scope to prevent duplicate reservations. Card payments and zero-total promotions retain the same server pricing, seat locks and Stripe reconciliation checks as authenticated bookings. No new database tables or migrations are required beyond the current baseline schema.
 
 Passenger phone numbers use the existing nullable `shuttle_booking_passengers.phone` column. Booking and kiosk clients collect optional numbers with a country-code selector; Hyper Core validates nonempty numbers and saves international E.164 values. Omitted or blank numbers are saved as NULL. Name-only passenger edits retain existing numbers; sending an empty phone explicitly clears it. Booking details expose these numbers to authorized viewers. No database migration is needed.
+
+### Customer email guardrails
+
+Staging and production automatically validate customer email addresses on registration, guest booking, signed-in booking, kiosk booking, booking contact changes and starting pending card checkout. There is no enable/disable environment flag. Development keeps test addresses available; normal request DTO format validation still applies.
+
+The server normalizes email addresses and rejects malformed addresses, reserved/example domains, obvious placeholder local parts (such as `test123` and `noreply`), and known disposable domains including their subdomains. A bundled CC0 disposable-domain snapshot supplies the blocklist; see [the email-policy source notes](src/app/shared/email/README.md) for provenance and refresh instructions. Personal and business domains, internationalized domains and normal plus aliases remain supported.
+
+Hosted email domains must publish a non-null MX record. Configure normal DNS resolution/outbound DNS access on the API server. DNS timeouts or failures block the write with retryable `EMAIL_VALIDATION_UNAVAILABLE` (503), while confirmed missing mail records return `EMAIL_DOMAIN_UNDELIVERABLE` (400). Positive checks cache for five minutes, negative results for one minute, with bounded cache size and concurrent lookups. Only the domain is sent to DNS; no full address is sent to an email-validation provider.
+
+Blocked operations do not create customer accounts or bookings or start Stripe checkout. Existing payment reconciliation, webhooks and paid booking history remain available. Existing accounts are not deleted and nothing is marked `email_verified` by these checks. Apply/deploy the rebuilt API and booking app together; no database migration or new credentials are required.
+
+These checks cannot prove that a particular inbox exists or that the customer owns it. Enforcing ownership requires email OTP or a confirmation link, which is separate from the existing phone-based sign-in flow.

@@ -1,3 +1,4 @@
+import { emailErrorMessage } from '@hyperlane-shuttle/shuttle-auth';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -127,6 +128,8 @@ export class BookingApi {
 }
 
 export function bookingError(error: unknown, fallback: string): string[] {
+  const emailMessage = emailErrorMessage(error);
+  if (emailMessage) return [emailMessage];
   if (!(error instanceof HttpErrorResponse) || error.status >= 500 || !error.status) return [fallback];
   const message: unknown = error.error?.message;
   if (Array.isArray(message)) return message.filter((item): item is string => typeof item === 'string');

@@ -1,4 +1,5 @@
 import { PassengerSafetyDialog } from './passenger-safety-dialog';
+import { emailErrorMessage } from '@hyperlane-shuttle/shuttle-auth';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -221,8 +222,8 @@ export class KioskPage implements OnInit, OnDestroy {
     this.busy.set(true);
     this.toast.clear();
     try { await action(epoch); }
-    catch {
-      if (epoch === this.epoch) this.toast.error('Kiosk request unavailable. Check your selection or ask dispatch for help.');
+    catch (error) {
+      if (epoch === this.epoch) this.toast.error(emailErrorMessage(error) ?? 'Kiosk request unavailable. Check your selection or ask dispatch for help.');
     } finally {
       if (epoch === this.epoch) this.busy.set(false);
     }

@@ -12,6 +12,7 @@ import { BookingEditor } from './booking-editor';
 import { BookingCancel } from './booking-cancel';
 import { MobileNavigation } from './mobile-navigation';
 import { HelpContent } from './help-content';
+import { emailErrorMessage } from '@hyperlane-shuttle/shuttle-auth';
 
 type Bookings = Awaited<ReturnType<ShuttleAuthClient['bookings']>>['items'];
 type PendingLogin = { challengeId: string; identifier: string };
@@ -280,8 +281,8 @@ export class AccountPage implements OnInit {
         else this.toast.warning('No open checkout is available. Contact dispatch for help.');
         await this.loadBookings();
       }
-    } catch {
-      this.toast.error('Checkout is unavailable. Please try again or contact dispatch.');
+    } catch (error) {
+      this.toast.error(emailErrorMessage(error) ?? 'Checkout is unavailable. Please try again or contact dispatch.');
     } finally {
       this.busy.set(false);
     }
@@ -334,6 +335,8 @@ export class AccountPage implements OnInit {
   }
 
   private requestError(error: unknown, fallback: string) {
+    const emailMessage = emailErrorMessage(error);
+    if (emailMessage) return emailMessage;
     if (error instanceof HttpErrorResponse) {
       const otpMessage = otpErrorMessage(error);
       if (otpMessage) return otpMessage;

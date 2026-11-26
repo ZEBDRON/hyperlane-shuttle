@@ -15,6 +15,7 @@ import {
   QuoteInput, RescheduleInput, StatusInput, bookingId,
 } from './booking.dto';
 import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
+import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
 
 const dispatchRoles = ['super_admin','airport_admin','dispatcher'];
 function passengerPhone(value?: string): string | null {
@@ -47,7 +48,14 @@ const bookerColumns = (booker: BookerInput) => [
 
 @Injectable()
 export class BookingsService {
-  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly pricing: BookingPricing) {}
+  private readonly emailPolicy: CustomerEmailPolicy;
+  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly pricing: BookingPricing) {
+    this.emailPolicy = new CustomerEmailPolicy(config.get?.('appEnv'));
+  }
+
+  private async checkedInput<T extends { booker: BookerInput }>(input: T): Promise<T> {
+    return { ...input, booker: { ...input.booker, email: await this.emailPolicy.validate(input.booker.email) } };
+  }
 
   quote(actor: AccountProfile, input: QuoteInput) {
     return this.db.transaction('REPEATABLE READ', tx => this.pricing.quote(tx, input, actor.accountType));
@@ -61,8 +69,8 @@ export class BookingsService {
       throw new ForbiddenException('Only online card payments are accepted');
     }
     const ownerId = input.ownerId ?? actor.id;
-    return writeTransaction(this.db, tx => idempotent(tx, actor.id + ':booking-create', key ?? '',
-      JSON.stringify(canonical(input)), () => this.reserve(tx, ownerId, actor.id, input, 'public')));
+    return this.checkedInput(input).then(input => writeTransaction(this.db, tx => idempotent(tx, actor.id + ':booking-create', key ?? '',
+      JSON.stringify(canonical(input)), () => this.reserve(tx, ownerId, actor.id, input, 'public'))));
   }
 
   quoteGuest(input: QuoteInput) {
@@ -74,10 +82,10 @@ export class BookingsService {
     const phone = parsePhoneNumberFromString(input.booker.phone, { defaultCountry: 'CA', extract: false });
     if (!phone?.isValid()) throw new BadRequestException('Enter a valid international phone number');
     const normalized = { ...input, booker: { ...input.booker, name: input.booker.name.trim(), email: input.booker.email.trim().toLowerCase(), phone: String(phone.number) } };
-    return writeTransaction(this.db, tx => idempotent(tx, sessionScope + ':guest-booking', key ?? '', JSON.stringify(canonical(normalized)), async () => {
+    return this.checkedInput(normalized).then(normalized => writeTransaction(this.db, tx => idempotent(tx, sessionScope + ':guest-booking', key ?? '', JSON.stringify(canonical(normalized)), async () => {
       const ownerId = await this.guestCustomer(tx, normalized.booker);
       return this.reserve(tx, ownerId, null, normalized, 'public');
-    }));
+    })));
   }
 
   private async guestCustomer(tx: EntityManager, booker: BookerInput): Promise<string> {
@@ -112,7 +120,7 @@ export class BookingsService {
     if (!['card', 'free'].includes(input.paymentMethod)) {
       throw new ForbiddenException('Only online card payments are accepted');
     }
-    return writeTransaction(this.db, async tx => {
+    return this.checkedInput(input).then(input => writeTransaction(this.db, async tx => {
       await tx.query(`INSERT INTO hyper_core_kiosk_checkout (session_hash,expires_at)
         VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 2 HOUR) ON DUPLICATE KEY UPDATE session_hash=session_hash`, [sessionHash]);
       return idempotent(tx, sessionHash.toString('hex') + ':kiosk-booking', key ?? '', JSON.stringify(canonical(input)), async () => {
@@ -131,7 +139,7 @@ export class BookingsService {
         await tx.query('UPDATE hyper_core_kiosk_checkout SET booking_id=? WHERE session_hash=?', [result.id, sessionHash]);
         return result;
       });
-    });
+    }));
   }
 
   private async reserve(tx: EntityManager, ownerId: string, actorId: string | null, input: CreateBookingInput, channel: 'public' | 'kiosk') {
@@ -181,12 +189,12 @@ export class BookingsService {
   }
 
   edit(actor: AccountProfile, id: string, input: EditBookingInput) {
-    return this.mutate(actor, id, input.revision, async (tx, booking) => {
+    return this.checkedInput(input).then(input => this.mutate(actor, id, input.revision, async (tx, booking) => {
       await this.requireEditable(tx, booking);
       await tx.query(`UPDATE shuttle_bookings SET booker_name=?,booker_email=?,booker_phone=?,customer_notes=?
         WHERE id=?`, [...bookerColumns(input.booker), id]);
       await this.audit(tx, id, actor.id, 'edit_contact', {});
-    });
+    }));
   }
 
   cancellationSnapshot(actor: AccountProfile, id: string, input: CancelBookingInput) {

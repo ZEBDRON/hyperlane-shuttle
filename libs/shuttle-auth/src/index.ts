@@ -1,5 +1,7 @@
 export { ToastService } from './toast.service';
 export { ToastHost } from './toast-host';
+export { emailErrorMessage } from './email-errors';
+import { emailErrorMessage } from './email-errors';
 import { ToastService } from './toast.service';
 export { ShuttlePhoneInput } from './phone-input';
 import { ShuttlePhoneInput } from './phone-input';
@@ -244,7 +246,7 @@ export class ShuttleAuthPage implements OnInit {
       this.code = '';
       this.toast.success('A fresh login code was sent.');
     } catch (error) {
-      this.toast.error(otpErrorMessage(error) ?? (error instanceof HttpErrorResponse && error.status === 429
+      this.toast.error(emailErrorMessage(error) ?? otpErrorMessage(error) ?? (error instanceof HttpErrorResponse && error.status === 429
         ? 'Too many attempts. Try again later.' : 'Could not send a new code. Try again.'));
     } finally {
       this.busy.set(false);
@@ -272,7 +274,7 @@ export class ShuttleAuthPage implements OnInit {
         await this.show(account);
       }
     } catch (error) {
-      this.toast.error(otpErrorMessage(error) ?? (error instanceof HttpErrorResponse && error.status === 429 ? 'Too many attempts. Try again later.' :
+      this.toast.error(emailErrorMessage(error) ?? otpErrorMessage(error) ?? (error instanceof HttpErrorResponse && error.status === 429 ? 'Too many attempts. Try again later.' :
         'The request could not be completed. Check your details and try again.'));
     } finally {
       this.busy.set(false);
@@ -308,8 +310,8 @@ export class ShuttleAuthPage implements OnInit {
         if (result.paymentStatus === 'paid') this.toast.warning('This booking has already been paid.');
         else this.toast.warning('No open checkout is available.');
       }
-    } catch {
-      this.toast.error('Checkout is unavailable. Try again or contact dispatch.');
+    } catch (error) {
+      this.toast.error(emailErrorMessage(error) ?? 'Checkout is unavailable. Try again or contact dispatch.');
     } finally {
       this.busy.set(false);
     }

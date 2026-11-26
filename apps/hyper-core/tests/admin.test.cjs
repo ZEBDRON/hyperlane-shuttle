@@ -39,6 +39,7 @@ const { ADMIN_ROLES } = load('modules/admin/admin.roles');
 const { RolesGuard, SessionGuard } = load('shared/http/security');
 const { GuestBookingsController } = load('modules/payments/guest-bookings.controller');
 const { BookingsService } = load('modules/bookings/bookings.service');
+const { PaymentsService } = load('modules/payments/payments.service');
 const { BookingWriteController } = load('modules/bookings/bookings.controller');
 const { BookingAccess } = load('modules/auth/booking-access.controller');
 const { Database } = load('shared/database/database.module');
@@ -1028,4 +1029,33 @@ test('kiosk availability uses optional vehicle assignment and the same capacity 
   assert(sql[0].includes('LEFT JOIN shuttle_vehicles'));
   assert(sql[0].includes('COALESCE(v.passenger_capacity,t.seat_capacity)'));
   assert(sql[0].includes('(t.vehicle_id IS NULL OR v.active=1)'));
+});
+
+test('hosted email rules block registration and all booking entry points before identity or booking writes',async()=>{
+ const input={serviceMode:'shuttle',tripId:'1',passengerCount:1,travellers:[{fullName:'Passenger'}],
+  pickup:{pointId:'1'},dropoff:{pointId:'2'},booker:{name:'Passenger',email:'alice@mailinator.com',phone:'+16045550123'},
+  paymentMethod:'card',quotedTotalCents:10500,childSafetyAgreed:false};
+ for(const environment of ['staging','production']){
+  const config={get:key=>key==='appEnv'?environment:false,getOrThrow:key=>key==='session'?{secret:'test-secret'}:{}};
+  const db={transaction:async()=>assert.fail('Invalid email reached a write transaction')};
+  const bookings=new BookingsService(db,config,{});
+  for(const action of [()=>bookings.create({id:'1',role:'customer'},'key',input),()=>bookings.createGuest('scope','key',input),
+   ()=>bookings.createKiosk(Buffer.from('device'),'key',input),()=>bookings.edit({id:'1'},'1',{booker:input.booker,revision:1})]){
+   await assert.rejects(action(),error=>error.getStatus()===400&&error.getResponse().code==='EMAIL_DISPOSABLE_NOT_ALLOWED');
+  }
+  const auth=new AuthService(db,config,{});auth.limit=async()=>{};
+  await assert.rejects(auth.register({fullName:'Passenger',email:input.booker.email,phone:input.booker.phone,password:'TestPass123!'},'test-ip'),
+   error=>error.getResponse().code==='EMAIL_DISPOSABLE_NOT_ALLOWED');
+ }
+});
+
+test('hosted checkout blocks old junk booking contacts while payment reconciliation stays available',async()=>{
+ const config={get:key=>key==='appEnv'?'production':false};let reads=0;
+ const booking={booking_number:'OLD-1',booker_email:'alice@example.invalid',status:'pending_payment',payment_method:'card',payment_status:'pending',total_amount:'50.00'};
+ const db={query:async()=>{reads++;return [booking];}};
+ const payments=new PaymentsService(db,{}, {},{},config);
+ await assert.rejects(payments.checkout('1','public',true),error=>error.getResponse().code==='EMAIL_PLACEHOLDER_NOT_ALLOWED');
+ assert.equal(reads,1);
+ booking.payment_method='free';booking.status='pending_confirmation';booking.payment_status='paid';
+ const result=await payments.checkout('1','public',false);assert.equal(result.paymentStatus,'paid');
 });
