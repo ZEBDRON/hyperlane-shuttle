@@ -147,7 +147,7 @@
                           <input type="radio" formControlName="tripId" [value]="departure.id" [attr.disabled]="departure.remaining_seats === 0 ? '' : null" (change)="clearQuote()">
                           <span><strong>{{ formatTime(departure.departure_time) }}</strong>
                             @if (departure.estimated_departure_at) { <small>Estimated departure: {{ departure.estimated_departure_at.replace('T', ' ').slice(0, 16) }}</small> }
-                          <small>{{ departure.remaining_seats === 0 ? 'Full' : departure.remaining_seats + ' seats available' }}</small>
+                          <small>{{ departure.remaining_seats === null ? 'Available' : departure.remaining_seats === 0 ? 'Full' : departure.remaining_seats + ' seats available' }}</small>
                           <small>{{ departure.fare_cents / 100 | currency:'CAD':'symbol' }} per passenger</small></span>
                         </label>
                       }

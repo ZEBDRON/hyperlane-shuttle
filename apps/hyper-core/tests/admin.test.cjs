@@ -226,7 +226,7 @@ test('AdminModule resolves Nest dependencies and registers each admin route once
   } finally { await app.close(); }
 });
 
-const tripInput = { from_location_id: '1', to_location_id: '9', trip_date: '2030-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'open' };
+const tripInput = { from_location_id: '1', to_location_id: '9', trip_date: '2030-11-15', departure_time: '08:30', fare_cents: 7599, status: 'open' };
 function tripFixture(existing, booked = false) {
   const writes = [], reads = [];
   const tx = { query: async sql => sql.includes('SELECT id FROM shuttle_bookings') ? (booked ? [{ id: 1 }] : []) : [{ reserved: 0 }] };
@@ -261,7 +261,7 @@ test('trip creation accepts direct locations in both directions with no route ca
     assert.equal(values.airport_id, undefined, 'Generated columns must not be written');
   }
   const { service, writes } = tripFixture();
-  for (const body of [{ ...tripInput, route_id: '1' }, { ...tripInput, from_location_id: undefined }, { ...tripInput, from_type: 'invalid' }, { ...tripInput, to_type: 'airport' }, { ...tripInput, airport_id: '1' }]) {
+  for (const body of [{ ...tripInput, seat_capacity: 12 }, { ...tripInput, route_id: '1' }, { ...tripInput, from_location_id: undefined }, { ...tripInput, from_type: 'invalid' }, { ...tripInput, to_type: 'airport' }, { ...tripInput, airport_id: '1' }]) {
     await assert.rejects(service.save(CatalogResource.Trips, body), e => e.getStatus() === 400);
   }
   assert.equal(writes.length, 0);
@@ -642,12 +642,12 @@ test('pricing reads endpoint types from locations rather than removed trip colum
 test('bookings remain available inside the former cutoff but close at departure', async () => {
   const pricing = new BookingPricing();
   const tx = { query: async () => [{ reserved: 0 }] };
-  const tripAt = timestamp => ({ id: 1, active: 1, trip_date: timestamp.split(' ')[0], departure_time: timestamp.split(' ')[1], status: 'open', seat_capacity: 10, vehicle_available: 1 });
+  const tripAt = timestamp => ({ id: 1, active: 1, trip_date: timestamp.split(' ')[0], departure_time: timestamp.split(' ')[1], status: 'open', passenger_capacity: 10, vehicle_available: 1 });
   await pricing.requireSeats(tx, tripAt(localNow(1)), 1);
   for (const departure of [localNow(), localNow(-1)]) {
     await assert.rejects(pricing.requireSeats(tx, tripAt(departure), 1), e => e.getStatus() === 409);
   }
-  for (const override of [{ active: 0 }, { vehicle_available: 0 }, { status: 'departed' }, { status: 'cancelled' }, { status: 'full' }, { seat_capacity: 0 }, { departure_time: null }]) {
+  for (const override of [{ active: 0 }, { vehicle_available: 0 }, { status: 'departed' }, { status: 'cancelled' }, { status: 'full' }, { passenger_capacity: 0 }, { departure_time: null }]) {
     await assert.rejects(pricing.requireSeats(tx, { ...tripAt(localNow(1)), ...override }, 1), e => e.getStatus() === 409);
   }
   await assert.rejects(pricing.requireSeats({ query: async () => [{ reserved: 10 }] }, tripAt(localNow(1)), 1), e => e.getStatus() === 409);
@@ -846,7 +846,7 @@ test('delay estimates are local valid datetimes later than departure and can be 
 
 test('delays extend booking availability and full trips reopen when reservations release seats', async () => {
   const pricing = new BookingPricing();
-  const trip = { id: 1, active: 1, trip_date: localNow(-1).split(' ')[0], departure_time: localNow(-1).split(' ')[1], estimated_departure_at: localNow(10), status: 'open', seat_capacity: 10, vehicle_available: 1 };
+  const trip = { id: 1, active: 1, trip_date: localNow(-1).split(' ')[0], departure_time: localNow(-1).split(' ')[1], estimated_departure_at: localNow(10), status: 'open', passenger_capacity: 10, vehicle_available: 1 };
   await pricing.requireSeats({ query: async () => [{ reserved: 9 }] }, trip, 1);
   await assert.rejects(pricing.requireSeats({ query: async () => [{ reserved: 10 }] }, trip, 1), e => e.getStatus() === 409);
   await pricing.requireSeats({ query: async () => [{ reserved: 9 }] }, trip, 1);
@@ -1009,29 +1009,40 @@ test('guest booking retries reuse one idempotent result and reject changed paylo
   await assert.rejects(service.createGuest('session-hash','guest-key-00000001',{...input,passengerCount:3}),e=>e.getStatus()===409);
 });
 
-test('open trips without a vehicle accept reservations up to the trip capacity', async () => {
+test('unassigned open trips stay bookable and assigned vehicle capacity is enforced', async () => {
   const pricing=new BookingPricing(),seen=[];
   const departure=localNow(60);
   const tx={query:async sql=>{
     seen.push(sql);
-    if(sql.includes('SELECT t.id,t.trip_date'))return [{id:32,active:1,trip_date:departure.split(' ')[0],departure_time:departure.split(' ')[1],status:'open',seat_capacity:15,vehicle_available:1}];
+    if(sql.includes('SELECT t.id,t.trip_date'))return [{id:32,active:1,trip_date:departure.split(' ')[0],departure_time:departure.split(' ')[1],status:'open',passenger_capacity:null,vehicle_available:1}];
     return [{reserved:14}];
   }};
   const trip=await pricing.trip(tx,'32');await pricing.requireSeats(tx,trip,1);
-  await assert.rejects(pricing.requireSeats(tx,trip,2),e=>e.getStatus()===409);
-  assert(seen[0].includes('COALESCE(v.passenger_capacity,t.seat_capacity)'));
+  await pricing.requireSeats(tx,trip,2);
+  await assert.rejects(pricing.requireSeats(tx,{...trip,passenger_capacity:15},2),e=>e.getStatus()===409);
+  assert(seen[0].includes('v.passenger_capacity') && !seen[0].includes('seat_capacity'));
   assert(seen[0].includes('IF(t.vehicle_id IS NULL,1,COALESCE(v.active,0))'));
   for(const status of ['draft','departed','completed','cancelled'])await assert.rejects(pricing.requireSeats(tx,{...trip,status},1),e=>e.getStatus()===409);
   await assert.rejects(pricing.requireSeats(tx,{...trip,vehicle_available:0},1),e=>e.getStatus()===409);
 });
 
-test('kiosk availability uses optional vehicle assignment and the same capacity fallback', async () => {
+test('kiosk availability derives capacity from an optional assigned vehicle', async () => {
   const sql=[];const controller=new KioskController({query:async statement=>{sql.push(statement);return [];}},config,{}, {}, {});
   controller.requireActive=()=>{};
   await controller.schedule({},'2030-01-01');
   assert(sql[0].includes('LEFT JOIN shuttle_vehicles'));
-  assert(sql[0].includes('COALESCE(v.passenger_capacity,t.seat_capacity)'));
+  assert(sql[0].includes('v.passenger_capacity') && !sql[0].includes('seat_capacity'));
   assert(sql[0].includes('(t.vehicle_id IS NULL OR v.active=1)'));
+});
+
+test('unassigned vehicle availability stays unknown instead of turning into zero seats',async()=>{
+  const repository=new CatalogRepository({});
+  assert.equal(repository.present({id:7,remaining_seats:null}).remaining_seats,null);
+  assert.equal(repository.present({id:7,remaining_seats:'0'}).remaining_seats,0);
+  const controller=new KioskController({query:async()=>[{id:7,fromLocationId:1,toLocationId:2,remaining:null,fare:'50.00'}]},config,{}, {}, {});
+  controller.requireActive=()=>{};
+  const result=await controller.schedule({},'2030-01-01');
+  assert.equal(result.items[0].remaining,null);
 });
 
 test('hosted email rules block registration and all booking entry points before identity or booking writes',async()=>{
@@ -1074,4 +1085,23 @@ test('optional passenger emails are validated by the hosted policy before any bo
  const passenger=await validation.transform({fullName:'Companion',phone:'+16045550124',email:'companion@gmail.com'},{type:'body',metatype:TravellerInput});
  assert.equal(passenger.email,'companion@gmail.com');
  await assert.rejects(validation.transform({fullName:'Companion',phone:'+16045550124',email:'not-an-email'},{type:'body',metatype:TravellerInput}),error=>error.getStatus()===400);
+});
+
+test('vehicle capacity cannot shrink below reservations on an assigned trip',async()=>{
+ let written=false;
+ const tx={query:async()=>[{id:7}]};
+ const repository={find:async()=>({id:'2',passenger_capacity:15}),write:async()=>{written=true;}};
+ const service=new CatalogService({transaction:async work=>work(tx)},repository);
+ await assert.rejects(service.save(CatalogResource.Vehicles,{unit_number:'VAN-1',passenger_capacity:5,active:true},'2'),error=>error.getStatus()===409);
+ assert.equal(written,false);
+});
+
+test('assigning a vehicle below the number of reserved seats is rejected',async()=>{
+ let written=false;
+ const tx={query:async()=>[{reserved:12}]};
+ const repository={find:async(_,resource,id)=>resource==='trips'?{...tripInput,id:'7'}:resource==='locations'?{id,type:id==='1'?'airport':'city'}:{id,passenger_capacity:10},
+  write:async()=>{written=true;}};
+ const service=new CatalogService({transaction:async work=>work(tx)},repository);
+ await assert.rejects(service.save(CatalogResource.Trips,{...tripInput,vehicle_id:'2'},'7'),error=>error.getStatus()===409);
+ assert.equal(written,false);
 });

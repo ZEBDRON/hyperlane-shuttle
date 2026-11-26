@@ -9,7 +9,7 @@ const flatten = sql => sql.replace(/^\s*--.*$/gm,'').split(';').map(s => s.trim(
 const migration = fs.readFileSync(path.join(root,'migrations/20261122-trip-lifecycle.sql'),'utf8')
  .replace(/^\s*--.*$/gm,'').replace(/^DELIMITER .*$/gm,'').split('//').map(s=>s.trim().replace(/\s+/g,' ')).filter(Boolean).join(';\n')+';\n';
 const assertSql = (condition,message) => `CREATE PROCEDURE assert_lifecycle() BEGIN IF NOT (${condition}) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='${message}'; END IF; END;\nCALL assert_lifecycle();\nDROP PROCEDURE assert_lifecycle;\n`;
-const oldSchema = schema.replace("enum('draft','open','departed','completed','cancelled') NOT NULL DEFAULT 'draft'", "enum('scheduled','open','full','delayed','departed','completed','cancelled') NOT NULL DEFAULT 'open'")
+const oldSchema = schema.replace('  `trip_date` date NOT NULL,', '  `trip_date` date NOT NULL,\n  `seat_capacity` int NOT NULL,').replace("enum('draft','open','departed','completed','cancelled') NOT NULL DEFAULT 'draft'", "enum('scheduled','open','full','delayed','departed','completed','cancelled') NOT NULL DEFAULT 'open'")
  .replace('`estimated_departure_at` datetime DEFAULT NULL,','`active` tinyint NOT NULL DEFAULT 1,');
 const seed = "INSERT INTO shuttle_locations (id,type,name) VALUES (1,'airport','YXT'),(2,'city','Kitimat');\n";
 test('trip migration maps legacy states, preserves bookings and supports fresh installs and retries', {skip:!available},()=>{
@@ -25,7 +25,7 @@ test('trip migration maps legacy states, preserves bookings and supports fresh i
    migration+migration+assertSql("(SELECT COUNT(*) FROM shuttle_trips)=14 AND (SELECT COUNT(*) FROM shuttle_trips WHERE status='draft')=4 AND (SELECT COUNT(*) FROM shuttle_trips WHERE status='open')=4 AND (SELECT COUNT(*) FROM shuttle_trips WHERE status IN ('departed','completed','cancelled'))=6 AND (SELECT trip_id FROM shuttle_bookings WHERE id=1)=6 AND NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='shuttle_trips' AND COLUMN_NAME='active')",'Lifecycle migration lost state or references'));
   run("USE upgraded;\nUPDATE shuttle_trips SET estimated_departure_at='2030-01-01 08:00:00' WHERE id=8;\n"+migration+assertSql("(SELECT estimated_departure_at FROM shuttle_trips WHERE id=8)='2030-01-01 08:00:00'",'Retry lost delay estimate'));
   run('CREATE DATABASE fresh;\nUSE fresh;\n'+flatten(schema)+seed+migration+migration+
-   "INSERT INTO shuttle_trips (id,from_location_id,to_location_id,trip_date,seat_capacity) VALUES (99,1,2,'2030-01-01',15);\n"+
+   "INSERT INTO shuttle_trips (id,from_location_id,to_location_id,trip_date) VALUES (99,1,2,'2030-01-01');\n"+
    assertSql("(SELECT status FROM shuttle_trips WHERE id=99)='draft' AND (SELECT estimated_departure_at FROM shuttle_trips WHERE id=99) IS NULL",'New trip default is not draft'));
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -20,7 +20,7 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
-    columns: 'id,from_location_id,to_location_id,trip_date,departure_time,seat_capacity,driver_id,vehicle_id,fare,status,estimated_departure_at',
+    columns: 'id,from_location_id,to_location_id,trip_date,departure_time,driver_id,vehicle_id,fare,status,estimated_departure_at',
   },
 };
 
@@ -116,7 +116,7 @@ export class CatalogRepository {
 
   private tripSelection(columns: string) {
     const derived = Object.entries(tripLocationProjection).map(([name, expression]) => `${expression} AS ${name}`);
-    const remaining = `GREATEST(0,LEAST(t.seat_capacity,COALESCE((SELECT v.passenger_capacity FROM shuttle_vehicles v WHERE v.id=t.vehicle_id),t.seat_capacity))-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b WHERE b.trip_id=t.id AND b.status IN ('pending_payment','pending_confirmation','confirmed')),0)) AS remaining_seats`;
+    const remaining = `GREATEST(0,(SELECT v.passenger_capacity FROM shuttle_vehicles v WHERE v.id=t.vehicle_id)-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b WHERE b.trip_id=t.id AND b.status IN ('pending_payment','pending_confirmation','confirmed')),0)) AS remaining_seats`;
     return [...columns.split(',').map(column => 't.' + column), remaining, ...derived].join(',');
   }
 
@@ -124,7 +124,7 @@ export class CatalogRepository {
     const result: CatalogRow = { ...row };
     for (const [key, value] of Object.entries(result)) {
       if (value != null && (key === 'id' || key.endsWith('_id'))) result[key] = String(value);
-      if (key === 'remaining_seats') result[key] = Number(value);
+      if (key === 'remaining_seats') result[key] = value == null ? null : Number(value);
       if (key === 'active' || key === 'is_default') result[key] = Number(value) === 1;
     }
     if (typeof result.fare === 'string') {

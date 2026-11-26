@@ -45,8 +45,7 @@ export interface Trip extends Journey {
     id: string;
     trip_date: string;
     departure_time: string | null;
-    seat_capacity: number;
-    remaining_seats: number;
+    remaining_seats: number | null;
     driver_id: string | null;
     vehicle_id: string | null;
     status: TripStatus;
@@ -54,7 +53,7 @@ export interface Trip extends Journey {
     fare_cents: number;
 }
 // The dashboard returns a bounded trip summary, not an editable catalog record.
-export type DashboardTrip = Pick<Trip, 'id' | 'from_location_id' | 'to_location_id' | 'trip_date' | 'departure_time' | 'seat_capacity' | 'driver_id' | 'vehicle_id' | 'status' | 'estimated_departure_at'>;
+export type DashboardTrip = Pick<Trip, 'id' | 'from_location_id' | 'to_location_id' | 'trip_date' | 'departure_time' | 'driver_id' | 'vehicle_id' | 'status' | 'estimated_departure_at'>;
 export interface Vehicle {
     id: string;
     unit_number: string;

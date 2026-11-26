@@ -42,7 +42,6 @@ export class VehicleInput extends ActiveInput {
 
 export class TripInput {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/) @IsDateString({ strict: true }) estimated_departure_at?: string | null;
-  @IsOptional() @IsInt() @Min(1) @Max(2147483647) seat_capacity?: number;
   @Matches(id) from_location_id: string;
   @Matches(id) to_location_id: string;
   @Matches(serviceDate) @IsDateString({ strict: true }) trip_date: string;

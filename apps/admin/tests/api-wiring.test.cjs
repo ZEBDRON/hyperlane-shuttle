@@ -192,9 +192,9 @@ test('catalog editor preserves trip fields, converts CAD to cents and omits empt
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true);
-  editor.item.set({ id: '7', from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', seat_capacity: 12, fare_cents: 7599, status: 'open', active: true });
+  editor.item.set({ id: '7', from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30:00', driver_id: '4', vehicle_id: '2', fare_cents: 7599, status: 'open', active: true });
   editor.ngOnInit(); editor.values.driver_id = ''; editor.values.vehicle_id = ''; await editor.save();
-  assert.deepEqual(plain(writes[0]), ['trips', { estimated_departure_at: null, from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', seat_capacity: 12, fare_cents: 7599, status: 'open' }, '7']);
+  assert.deepEqual(plain(writes[0]), ['trips', { estimated_departure_at: null, from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', fare_cents: 7599, status: 'open' }, '7']);
   editor.allowed.set(false); await editor.save(); assert.equal(writes.length, 1);
 });
 
@@ -208,14 +208,14 @@ test('stop edits map the selected owner', async () => {
   stop.changed('point_type'); assert.equal(stop.values.owner_id, '');
 });
 
-test('trip editor rejects fractional cents and invalid capacities before calling the backend', async () => {
+test('trip editor rejects fractional cents before calling the backend', async () => {
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('trips'); editor.allowed.set(true); editor.ngOnInit();
   Object.assign(editor.values, { from_location_id: '1', to_location_id: '3', trip_date: '2026-11-15', departure_time: '08:30', fare_dollars: 75.999 });
   await editor.save(); assert.match(editor.error(), /two decimal places/); assert.equal(writes.length, 0);
-  editor.values.fare_dollars = 75; editor.values.seat_capacity = 1.5;
-  await editor.save(); assert.match(editor.error(), /seat capacity/); assert.equal(writes.length, 0);
+  editor.values.fare_dollars = 75;
+  await editor.save(); assert.equal(writes.length, 1); assert.equal('seat_capacity' in writes[0][1], false);
 });
 
 test('refresh loads one unified location catalog and separates the airport and city controls', async () => {
@@ -387,7 +387,7 @@ test('city filters and dashboard navigation work in both directions with endpoin
   const { app } = appFixture(); app.demo.set(true); app.view = 'Trips';
   app.airports.set([{ id: '1', type: 'airport', name: 'Terrace', active: true }]);
   app.cities.set([{ id: '9', type: 'city', name: 'Kitimat', active: true }]);
-  const common = { trip_date: '2030-01-01', departure_time: null, seat_capacity: 12, driver_id: null, vehicle_id: null, active: true, status: 'open', fare_cents: 6500 };
+  const common = { trip_date: '2030-01-01', departure_time: null, driver_id: null, vehicle_id: null, active: true, status: 'open', fare_cents: 6500 };
   const outbound = { ...common, id: '1', from_location_id: '1', to_location_id: '9' };
   const inbound = { ...common, id: '2', from_location_id: '9', to_location_id: '1' };
   app.trips.set([outbound, inbound, { ...common, id: '3', from_location_id: '1', to_location_id: '10' }]);
@@ -566,7 +566,7 @@ test('trip editor defaults to draft and clears local delay estimates without sen
   editor.resource.set('trips'); editor.allowed.set(true); editor.ngOnInit();
   assert.equal(editor.values.status, 'draft');
   assert.deepEqual(plain(editor.tripStatusChoices), ['draft','open']);
-  Object.assign(editor.values, { from_location_id:'1', to_location_id:'2', trip_date:'2030-01-01', departure_time:'07:00', seat_capacity:15, fare_dollars:50, estimated_departure_at:'2030-01-01T08:00' });
+  Object.assign(editor.values, { from_location_id:'1', to_location_id:'2', trip_date:'2030-01-01', departure_time:'07:00', fare_dollars:50, estimated_departure_at:'2030-01-01T08:00' });
   await editor.save();
   assert.equal(writes[0][1].active, undefined);
   assert.equal(writes[0][1].estimated_departure_at, '2030-01-01T08:00');

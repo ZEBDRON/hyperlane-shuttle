@@ -65,7 +65,7 @@ export class KioskController {
       throw new BadRequestException('Date must be a valid calendar date');
     }
     const items = await this.db.query(`SELECT t.id,t.from_location_id AS fromLocationId,t.to_location_id AS toLocationId,t.trip_date AS date,t.departure_time AS departureTime,t.estimated_departure_at AS estimatedDepartureAt,t.fare,
-      GREATEST(0,LEAST(t.seat_capacity,COALESCE(v.passenger_capacity,t.seat_capacity))-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b
+      GREATEST(0,v.passenger_capacity-COALESCE((SELECT SUM(b.passenger_total) FROM shuttle_bookings b
         WHERE b.trip_id=t.id AND b.status IN ('pending_payment','pending_confirmation','confirmed')),0)) AS remaining
       FROM shuttle_trips t LEFT JOIN shuttle_vehicles v ON v.id=t.vehicle_id
       JOIN shuttle_locations a ON a.type='airport' AND a.id=t.from_location_id AND a.active=1 JOIN shuttle_locations c ON c.type='city' AND c.id=t.to_location_id AND c.active=1
@@ -74,7 +74,7 @@ export class KioskController {
       AND COALESCE(t.estimated_departure_at,TIMESTAMP(t.trip_date,t.departure_time))>?
       ORDER BY t.departure_time,t.id LIMIT 200`, [date, localNow()]);
     return { items: items.map(({ fare, ...row }) => ({ ...row, id: String(row.id), fromLocationId: String(row.fromLocationId), toLocationId: String(row.toLocationId),
-      remaining: Number(row.remaining), fareCents: cents(fare) })) };
+      remaining: row.remaining == null ? null : Number(row.remaining), fareCents: cents(fare) })) };
   }
 
   @Post('quote')

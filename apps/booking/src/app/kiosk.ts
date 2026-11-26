@@ -8,7 +8,7 @@ import { HYPER_CORE_API_BASE, ShuttlePhoneInput, ToastService } from '@hyperlane
 
 interface DestinationChoice { fromLocationId: string; toLocationId: string; airport: string; city: string }
 interface Stop { id: string; locationId: string; pointType: 'airport' | 'city'; name: string }
-interface Trip { id: string; fromLocationId: string; toLocationId: string; departureTime: string; estimatedDepartureAt?: string | null; remaining: number }
+interface Trip { id: string; fromLocationId: string; toLocationId: string; departureTime: string; estimatedDepartureAt?: string | null; remaining: number | null }
 interface Checkout { bookingNumber: string; status: string; paymentStatus: string; checkoutUrl?: string }
 
 @Component({
@@ -28,7 +28,7 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
             <select name="trip" [(ngModel)]="tripId" (ngModelChange)="changeTrip()" required>
               <option value="">Choose a departure</option>
               @for (trip of trips(); track trip.id) {
-                <option [value]="trip.id" [disabled]="trip.remaining < 1">{{ trip.departureTime }}{{ trip.estimatedDepartureAt ? ' (estimated: ' + trip.estimatedDepartureAt.replace('T', ' ').slice(0, 16) + ')' : '' }} · {{ route(trip) }} · {{ trip.remaining }} seats</option>
+                <option [value]="trip.id" [disabled]="trip.remaining !== null && trip.remaining < 1">{{ trip.departureTime }}{{ trip.estimatedDepartureAt ? ' (estimated: ' + trip.estimatedDepartureAt.replace('T', ' ').slice(0, 16) + ')' : '' }} · {{ route(trip) }} · {{ trip.remaining === null ? 'Available' : trip.remaining + ' seats' }}</option>
               }
             </select>
           </label>

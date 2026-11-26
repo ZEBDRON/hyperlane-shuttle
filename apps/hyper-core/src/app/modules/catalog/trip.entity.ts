@@ -6,7 +6,6 @@ export const tripEntity = tableSchema('shuttle_trips', {
   to_location_id: { type: 'int' },
   trip_date: { type: 'date' },
   departure_time: { type: 'time', nullable: true },
-  seat_capacity: { type: 'int' },
   driver_id: { type: 'int', nullable: true },
   vehicle_id: { type: 'int', nullable: true },
   fare: { type: 'decimal', precision: 10, scale: 2 },

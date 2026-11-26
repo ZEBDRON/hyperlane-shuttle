@@ -40,7 +40,7 @@ HyperCore provides authentication, catalog, booking, payment, receipt and kiosk 
 
 ## Adding a trip
 
-In the admin app, open **Trips → Add trip**. Choose the From and To locations, service date and departure time, then enter capacity and fare. The destination selector offers locations of the opposite type. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. An open future trip accepts bookings before a driver or vehicle is assigned, using its own seat capacity. When a vehicle is assigned, it must be active and the trip capacity cannot exceed the vehicle capacity.
+In the admin app, open **Trips → Add trip**. Choose the From and To locations, service date and departure time, then enter the fare. The destination selector offers locations of the opposite type. Assign a driver and vehicle when available. There is no Routes screen or separate route setup. Airports, cities and standard pickup points are managed under **Locations**. An open future trip accepts bookings before a driver or vehicle is assigned, without a trip-level seat limit. When a vehicle is assigned, it must be active and its passenger capacity limits availability.
 
 Trip locations live directly on `shuttle_trips`. Only `from_location_id` and `to_location_id` define the trip endpoints; both reference `shuttle_locations.id`. Location types, city and direction are derived when queried. Trip endpoints cannot change after bookings are attached.
 
@@ -386,7 +386,7 @@ The simplification preserves standard stop IDs, names, defaults and booking refe
 
 ### Trip lifecycle
 
-Trips use `draft`, `open`, `departed`, `completed` and `cancelled`; the trip `active` flag is removed. New trips default to `draft` and are hidden from public and kiosk schedules until published as `open`. Booking also requires active locations, a future departure and enough available seats. A vehicle can be assigned later; until then the trip seat capacity determines availability. Assigned vehicles must be active and also limit available capacity. Fullness is calculated from capacity and seat-holding bookings, so a cancelled reservation releases seats without changing the trip status.
+Trips use `draft`, `open`, `departed`, `completed` and `cancelled`; the trip `active` flag is removed. New trips default to `draft` and are hidden from public and kiosk schedules until published as `open`. Booking also requires active locations, a future departure and enough available seats. A vehicle can be assigned later; until then availability has no capacity limit and the public schedule displays Available. Assigned vehicles must be active and their passenger capacity limits available seats. Fullness is calculated from capacity and seat-holding bookings, so a cancelled reservation releases seats without changing the trip status.
 
 Admin can publish a draft, mark an open trip departed, and mark a departed trip completed. Draft/open trips may be cancelled. Open trips may return to draft only if no bookings are attached. Terminal trips cannot be reopened. Endpoint changes remain blocked once bookings exist. Changing a trip status does not change passenger booking/payment statuses or automatically issue refunds or cancellation notices; handle affected reservations separately.
 
@@ -466,3 +466,9 @@ SOURCE apps/hyper-core/database/migrations/20261127-passenger-email.sql;
 Booking status updates, trip reminders and manual dispatch notifications include both the booker and passenger contacts. Each normalized contact receives one copy per configured channel per event; SMS uses phone numbers, email uses supplied addresses. Shared booker/passenger contacts are deduplicated. Individual deliveries are queued as independent outbox jobs, so one failed recipient does not block the others. Reminder flags indicate that all per-recipient deliveries have been queued; delivery completion/retries are tracked on the notification outbox rows.
 
 Run the notification worker and configure SMTP for email and Twilio account/token plus sender or messaging service for SMS. Automatic notices use only configured channels. Development/staging sandbox allowlists still apply to every recipient. No messages are sent by the test suite.
+
+### Trip capacity removal
+
+`shuttle_trips.seat_capacity` and its check constraint are removed from the baseline schema, API and admin editor. Apply [20261127-remove-trip-seat-capacity.sql](database/migrations/20261127-remove-trip-seat-capacity.sql) to existing databases with the API and worker stopped, and deploy matching Booking/Admin/API versions. The migration preserves trip IDs, assignments and booking links and supports reruns.
+
+There is no stored capacity on trips. Assigned vehicles provide the seat limit from `shuttle_vehicles.passenger_capacity`; reservations are deducted as before. Open future trips without a vehicle remain bookable and report `remaining_seats: null` (unknown capacity), shown as Available instead of a made-up count. Trip status, active location checks and departure-time checks remain enforced. Assigning a vehicle or reducing its capacity below reserved seats is rejected.

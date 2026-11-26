@@ -75,13 +75,19 @@ export class CatalogService {
       }
       case CatalogResource.Vehicles: {
         const { unit_number, plate_number, make_model, colour, passenger_capacity, description } = input as VehicleInput;
+        if (id) {
+          const [overbooked] = await tx.query(`SELECT t.id FROM shuttle_trips t JOIN shuttle_bookings b ON b.trip_id=t.id
+            WHERE t.vehicle_id=? AND b.status IN ('pending_payment','pending_confirmation','confirmed')
+            GROUP BY t.id HAVING SUM(b.passenger_total)>? LIMIT 1`, [id, passenger_capacity]);
+          if (overbooked) throw new ConflictException('Vehicle capacity is below reserved seats on an assigned trip');
+        }
         return {
           unit_number, plate_number: plate_number ?? null, make_model: make_model ?? null,
           colour: colour ?? null, passenger_capacity, description: description ?? null, active,
         };
       }
       case CatalogResource.Trips: {
-        const { from_location_id, to_location_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, status, seat_capacity, estimated_departure_at } = input as TripInput;
+        const { from_location_id, to_location_id, trip_date, departure_time, driver_id, vehicle_id, fare_cents, status, estimated_departure_at } = input as TripInput;
         const existing = id ? await this.repository.find(tx, resource, id) : undefined;
         if (existing) {
           assertTransition('trip', String(existing.status), status);
@@ -107,15 +113,10 @@ export class CatalogService {
         }
         const vehicle = vehicle_id ? await this.repository.find(tx, CatalogResource.Vehicles, vehicle_id, true) : undefined;
         if (vehicle_id && !vehicle) throw new BadRequestException('Unknown vehicle');
-        const capacity = seat_capacity ?? (existing ? Number(existing.seat_capacity) : Number(vehicle?.passenger_capacity));
-        if (!Number.isInteger(capacity) || capacity < 1) throw new BadRequestException('Seat capacity is required');
-        if (vehicle && capacity > Number(vehicle.passenger_capacity)) {
-          throw new BadRequestException('Seat capacity exceeds vehicle capacity');
-        }
-        if (id) {
+        if (id && vehicle) {
           const [seats] = await tx.query(`SELECT COALESCE(SUM(passenger_total),0) AS reserved
             FROM shuttle_bookings WHERE trip_id=? AND status IN ('pending_payment','pending_confirmation','confirmed')`, [id]);
-          if (Number(seats.reserved) > capacity) throw new ConflictException('Seat capacity is below reserved seats');
+          if (Number(seats.reserved) > Number(vehicle.passenger_capacity)) throw new ConflictException('Vehicle capacity is below reserved seats');
         }
         if (driver_id) {
           const [driver] = await tx.query("SELECT id FROM shuttle_drivers WHERE id=? FOR UPDATE", [driver_id]);
@@ -125,7 +126,6 @@ export class CatalogService {
         return {
           from_location_id, to_location_id,
           trip_date, departure_time: `${departure_time}:00`,
-          seat_capacity: capacity,
           driver_id: driver_id ?? null, vehicle_id: vehicle_id ?? null, fare,
           status, estimated_departure_at: estimate,
         };
