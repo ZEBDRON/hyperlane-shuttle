@@ -26,3 +26,9 @@ test('provider validation and process overrides remain enforced',()=>{
  assert.throws(()=>configure({SESSION_SECRET:'short'}),/SESSION_SECRET/);
  assert.throws(()=>configure({CORS_ORIGINS:'*'}));
 });
+
+test('configured SMS enables booking notifications and reminders independently of SMTP',()=>{
+ const config=configure({TWILIO_ACCOUNT_SID:'AC'+'a'.repeat(32),TWILIO_AUTH_TOKEN:'test-token',TWILIO_FROM_NUMBER:'+16045550123'});
+ assert.equal(config.notifications.enabled,true);assert.equal(config.notifications.smsEnabled,true);
+ assert.equal(config.notifications.emailEnabled,false);assert.equal(config.reminders.enabled,true);
+});

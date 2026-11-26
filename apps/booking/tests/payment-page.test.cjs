@@ -28,7 +28,7 @@ test('restoring a signed-in session prefills user details and the first passenge
  const {page,firstPassenger}=accountFixture();await page.ngOnInit();
  assert.equal(page.account(),signedInProfile);assert.equal(page.booker.controls.name.value,'Alex Morgan');
  assert.equal(page.booker.controls.email.value,'alex@example.invalid');assert.equal(page.booker.controls.phone.value,'+16045550123');
- assert.deepEqual(firstPassenger,{fullName:'Alex Morgan',phone:'+16045550123'});
+ assert.deepEqual(firstPassenger,{fullName:'Alex Morgan',phone:'+16045550123',email:'alex@example.invalid'});
  assert.equal(page.booker.controls.notes.value,'Please call on arrival');
 });
 test('signing in during booking fills untouched fields while keeping typed details and independent passengers',async()=>{
@@ -120,7 +120,7 @@ test('payment submission stops for missing quotes, unapplied promos and repeat c
 test('guests can submit a valid quote using the guest booking flow',async()=>{
  const page=fixture();page.account=()=>null;page.quote.set({totalCents:10500});
  page.safety={setValidators(){},updateValueAndValidity(){},markAsTouched(){},invalid:false,value:false};
- page.childrenTravelling={value:false};page.travellers={getRawValue:()=>[{fullName:'Guest Passenger',phone:'+16045550123'}]};
+ page.childrenTravelling={value:false};page.travellers={getRawValue:()=>[{fullName:'Guest Passenger',phone:'+16045550123',email:''}]};
  page.booker={getRawValue:()=>({name:'Guest Passenger',email:'guest@example.invalid',phone:'+16045550123',notes:''})};
  page.quoteInput=()=>({serviceMode:'shuttle',passengerCount:1});page.pending=signal(null);let created=false;page.create=async()=>{created=true;};
  await page.submit();assert.equal(created,true);assert.equal(page.pending().accountId,null);assert.equal(page.pending().input.paymentMethod,'card');assert.equal(page.pending().input.travellers[0].fullName,'Guest Passenger');assert.equal(page.pending().input.travellers[0].phone,'+16045550123');

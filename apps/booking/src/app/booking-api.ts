@@ -31,7 +31,7 @@ export interface Quote {
   passengerTotal: number;
   promoCode: string | null;
 }
-export interface Traveller { fullName: string; phone?: string }
+export interface Traveller { fullName: string; phone?: string; email?: string }
 export interface BookingDetail {
   id: string;
   bookingNumber: string;

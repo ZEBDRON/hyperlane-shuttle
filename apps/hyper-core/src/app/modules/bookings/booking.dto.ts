@@ -13,6 +13,7 @@ export class SavedPassengerInput {
 }
 
 export class TravellerInput {
+  @IsOptional() @IsEmail() @MaxLength(255) email?: string;
   @IsString() @Matches(nonBlank) @MaxLength(255) fullName: string;
   @IsOptional() @IsString() @MaxLength(50) phone?: string;
 }

@@ -68,6 +68,8 @@ export function configuration() {
   if (appEnv !== 'production' && env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) throw new Error('Live Stripe credentials prohibited outside production');
   const stripeEnabled = Boolean(env.STRIPE_SECRET_KEY?.trim());
   const emailConfigured = Boolean(env.SMTP_HOST?.trim() && env.MAIL_FROM_EMAIL?.trim());
+  const smsConfigured = Boolean(env.TWILIO_ACCOUNT_SID?.trim() && env.TWILIO_AUTH_TOKEN?.trim() &&
+    (env.TWILIO_MESSAGING_SERVICE_SID?.trim() || env.TWILIO_FROM_NUMBER?.trim()));
   const kioskEnabled = boolean('KIOSK_ENABLED');
   const kioskAccessKey = kioskEnabled ? required('KIOSK_ACCESS_KEY') : undefined;
   if (kioskAccessKey && kioskAccessKey.length < 32) throw new Error('KIOSK_ACCESS_KEY must contain at least 32 characters');
@@ -116,8 +118,8 @@ export function configuration() {
         sender: env.TWILIO_FROM_NUMBER, service: env.TWILIO_MESSAGING_SERVICE_SID,
       },
     },
-    reminders: { enabled: emailConfigured, short: reminderShort },
-    notifications: { enabled: emailConfigured, whatsapp, sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
+    reminders: { enabled: emailConfigured || smsConfigured, short: reminderShort },
+    notifications: { enabled: emailConfigured || smsConfigured, emailEnabled: emailConfigured, smsEnabled: smsConfigured, whatsapp, sandbox, emails: (env.NOTIFICATION_ALLOWED_EMAILS ?? '').split(',').filter(Boolean), phones: (env.NOTIFICATION_ALLOWED_PHONES ?? '').split(',').filter(Boolean) },
   };
 }
 export type Configuration = ReturnType<typeof configuration>;

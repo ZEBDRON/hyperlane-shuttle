@@ -22,7 +22,10 @@ async function worker() {
   const reminders = settings.getOrThrow<Configuration['reminders']>('reminders');
   const paymentEnabled = settings.get<boolean>('stripe.enabled') === true;
   const notificationsEnabled = settings.get<boolean>('notifications.enabled') === true;
-  const work = new BackgroundWork(db, provider, app.get(PaymentsService), reminders, paymentEnabled);
+  const channels: ('email' | 'sms')[] = [];
+  if (settings.get<boolean>('notifications.emailEnabled')) channels.push('email');
+  if (settings.get<boolean>('notifications.smsEnabled')) channels.push('sms');
+  const work = new BackgroundWork(db, provider, app.get(PaymentsService), reminders, paymentEnabled, channels);
   let nextSchedule = 0;
   let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { stopping = true; });

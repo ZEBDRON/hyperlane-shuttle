@@ -1,6 +1,6 @@
 # Hyperlane Shuttle Booking
 
-The `booking` Nx app is the mobile-first Angular frontend for Hyperlane’s scheduled airport shuttles. Customers choose a trip, stops and total passenger count, enter their contact details plus each additional passenger’s name and optional phone number (with country code), then review the fare and complete checkout. Hyper Core supplies the catalog, validates availability and pricing, and manages bookings and payments. Trip dates and times use Pacific time.
+The `booking` Nx app is the mobile-first Angular frontend for Hyperlane’s scheduled airport shuttles. Customers choose a trip, stops and total passenger count, enter their contact details plus each additional passenger’s name, required phone number (with country code), and optional email address, then review the fare and complete checkout. Hyper Core supplies the catalog, validates availability and pricing, and manages bookings and payments. Trip dates and times use Pacific time.
 
 | Route | Purpose |
 | --- | --- |
@@ -55,6 +55,6 @@ Checkout follows the legacy PHP booking page: editable trip/contact/passenger re
 
 Guest checkout uses `/api/v1/guest/bookings/quote`, `/guest/bookings` and the booking-specific `/guest/bookings/:id/checkout` endpoints. Calls retain credentials and CSRF protection. Stripe returns are reconciled using the same browser session; if that session expires, sign in separately to manage the booking. No account is automatically authenticated or marked verified during checkout.
 
-Passenger phone numbers are stored per booking in `shuttle_booking_passengers.phone`. Optional numbers are validated and normalized to international format. Blank numbers are stored as NULL. No age is captured.
+Additional passenger phone numbers are required and stored per booking in `shuttle_booking_passengers.phone`, normalized to international format. Email is optional and saved in `shuttle_booking_passengers.email`. Booking status updates and trip reminders reach the booker and passenger contacts through configured SMS/email channels. Shared contacts are deduplicated. No age is captured.
 
 In staging and production, Hyper Core rejects disposable, placeholder and non-mail-receiving email domains during registration and booking. The booking, registration and kiosk flows show specific email errors; temporary DNS verification failures ask the user to retry. Development still supports test addresses. These checks do not mark a mailbox verified or prove inbox ownership.

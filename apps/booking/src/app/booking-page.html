@@ -238,8 +238,11 @@
                       <label>Full Legal Name <input formControlName="fullName" [readOnly]="i === 0 && useBooker.value" required>
                         <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.fullName }" />
                       </label>
-                      <label>Phone number (optional) <shuttle-phone-input formControlName="phone" />
+                      <label>Phone number{{ i > 0 ? '' : ' (optional)' }} <shuttle-phone-input formControlName="phone" [required]="i > 0" />
                         <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.phone }" />
+                      </label>
+                      <label>Email address (optional) <input type="email" formControlName="email" autocomplete="email" maxlength="255">
+                        <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.email }" />
                       </label>
                     </div>
                   </fieldset>
@@ -268,7 +271,7 @@
                       <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Contact', value: booker.controls.name.value + ' · ' + booker.controls.email.value + ' · ' + booker.controls.phone.value, index: 1 }" />
                       <div class="booking-review-row">
                         <div><span>Passengers</span><ul class="checkout-passenger-list">@for (traveller of travellers.controls; track traveller) {
-                          <li>{{ traveller.controls.fullName.value }}@if (traveller.controls.phone.value) { · {{ traveller.controls.phone.value }} }</li>
+                          <li>{{ traveller.controls.fullName.value }}@if (traveller.controls.phone.value) { · {{ traveller.controls.phone.value }} }@if (traveller.controls.email.value) { · {{ traveller.controls.email.value }} }</li>
                         }</ul></div>
                         <button class="booking-review-edit" type="button" aria-label="Edit passengers" (click)="go(1)" [disabled]="busy()">Edit</button>
                       </div>

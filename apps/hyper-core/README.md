@@ -284,7 +284,7 @@ The migration rejects mismatched legacy role/type combinations instead of rewrit
 
 ## Saved passenger notes cleanup
 
-Apply [20261115-remove-saved-passenger-notes.sql](database/migrations/20261115-remove-saved-passenger-notes.sql) with matching API/booking app versions installed, writers stopped and a backup verified. The saved-passenger API accepts and returns only names and phone numbers alongside its IDs; notes are no longer accepted or displayed. The migration drops only `shuttle_saved_passengers.notes`, preserving saved-passenger IDs, owners, names, phones and creation timestamps. Existing booking-specific traveller notes remain stored for history; new passenger detail requests collect names and optional phone numbers. The SQL is safe to re-run; discarded saved notes require the backup to recover.
+Apply [20261115-remove-saved-passenger-notes.sql](database/migrations/20261115-remove-saved-passenger-notes.sql) with matching API/booking app versions installed, writers stopped and a backup verified. The saved-passenger API accepts and returns only names and phone numbers alongside its IDs; notes are no longer accepted or displayed. The migration drops only `shuttle_saved_passengers.notes`, preserving saved-passenger IDs, owners, names, phones and creation timestamps. Existing booking-specific traveller notes remain stored for history; new passenger detail requests collect names, required additional-passenger phone numbers and optional email addresses. The SQL is safe to re-run; discarded saved notes require the backup to recover.
 
 ## Simplified trip locations
 
@@ -402,7 +402,7 @@ The migration can be rerun. It maps `scheduled`, `full` and `delayed` to `open`,
 
 ### Single passenger count and passenger names
 
-Quote/create requests use `passengerCount` (integer 1–100, including the lead passenger), replacing `adults`, `children` and `infants`. Booking creation requires exactly that many `travellers`, each with `fullName` and an optional `phone`. Passenger age and notes are not accepted; booker contact details and booking instructions remain. The lead passenger uses the booker name by default. Child-safety notices are selected with a local children/infants declaration rather than numeric ages; the existing `childSafetyAgreed` acknowledgement is retained. Every traveller reserves one seat and pays the same passenger fare.
+Quote/create requests use `passengerCount` (integer 1–100, including the lead passenger), replacing `adults`, `children` and `infants`. Booking creation requires exactly that many `travellers`, each with `fullName`; additional passengers must have a valid `phone` and may supply an optional `email`. Passenger age and notes are not accepted; booker contact details and booking instructions remain. The lead passenger uses the booker name by default. Child-safety notices are selected with a local children/infants declaration rather than numeric ages; the existing `childSafetyAgreed` acknowledgement is retained. Every traveller reserves one seat and pays the same passenger fare.
 
 For existing databases, stop the API/worker and apply:
 
@@ -422,7 +422,7 @@ Booking quotes and writes are available by default; there is no migration/cutove
 
 A nonempty `STRIPE_SECRET_KEY` enables card checkout automatically. `STRIPE_WEBHOOK_SECRET` enables verification of Stripe webhook deliveries; missing or invalid signatures are always rejected. Without a webhook secret, use checkout return/API reconciliation and run the worker to reconcile payments in the background. The API never trusts a browser payment-success flag. Test environments still reject live Stripe credentials.
 
-Starting the worker explicitly enables configured background services: SMTP plus `MAIL_FROM_EMAIL` enables email notices and reminders; the Stripe key enables payment reconciliation. `WHATSAPP_ENABLED` and `KIOSK_ENABLED` control actual optional features. Database TLS, session cookies and notification sandbox settings remain operational/security settings. TypeORM synchronization stays disabled in code; apply existing-database changes with the provided SQL files.
+Starting the worker explicitly enables configured background services: SMTP plus `MAIL_FROM_EMAIL` enables email delivery; configured Twilio messaging enables SMS delivery; either enables booking notices and reminders; the Stripe key enables payment reconciliation. `WHATSAPP_ENABLED` and `KIOSK_ENABLED` control actual optional features. Database TLS, session cookies and notification sandbox settings remain operational/security settings. TypeORM synchronization stays disabled in code; apply existing-database changes with the provided SQL files.
 
 Public and kiosk bookings accept online card payments only. The manual-payment deployment flag and public checkout option have been removed. Valid zero-value bookings still use `free`; the backend verifies the quoted total before accepting that method. Historical manual/invoice records and authorized staff payment-recording workflows remain supported.
 
@@ -441,7 +441,7 @@ A new customer receives an unverified account with an unusable password; they ca
 
 Only bookings created through the guest endpoint are granted session-specific checkout access (up to the 20 most recent bookings). Session expiry requires normal account sign-in to recover access. Requests are limited per IP over a 15-minute window, and retries use a session-bound idempotency scope to prevent duplicate reservations. Card payments and zero-total promotions retain the same server pricing, seat locks and Stripe reconciliation checks as authenticated bookings. No new database tables or migrations are required beyond the current baseline schema.
 
-Passenger phone numbers use the existing nullable `shuttle_booking_passengers.phone` column. Booking and kiosk clients collect optional numbers with a country-code selector; Hyper Core validates nonempty numbers and saves international E.164 values. Omitted or blank numbers are saved as NULL. Name-only passenger edits retain existing numbers; sending an empty phone explicitly clears it. Booking details expose these numbers to authorized viewers. No database migration is needed.
+Passenger phone numbers use the existing nullable `shuttle_booking_passengers.phone` column for historical compatibility. New booking and kiosk requests require a phone for every additional passenger; supplied numbers are validated and stored as international E.164 values. Optional email addresses are subject to the same hosted email guardrails as the booker. Name-only passenger edits retain existing contacts; additional passenger phones cannot be explicitly cleared.
 
 ### Customer email guardrails
 
@@ -454,3 +454,15 @@ Hosted email domains must publish a non-null MX record. Configure normal DNS res
 Blocked operations do not create customer accounts or bookings or start Stripe checkout. Existing payment reconciliation, webhooks and paid booking history remain available. Existing accounts are not deleted and nothing is marked `email_verified` by these checks. Apply/deploy the rebuilt API and booking app together; no database migration or new credentials are required.
 
 These checks cannot prove that a particular inbox exists or that the customer owns it. Enforcing ownership requires email OTP or a confirmation link, which is separate from the existing phone-based sign-in flow.
+
+### Passenger contact notifications
+
+Apply [20261127-passenger-email.sql](database/migrations/20261127-passenger-email.sql) before deploying the updated API and worker. This adds nullable `shuttle_booking_passengers.email`, retains historical passengers, and is safe to rerun. The fresh schema already includes it.
+
+```sql
+SOURCE apps/hyper-core/database/migrations/20261127-passenger-email.sql;
+```
+
+Booking status updates, trip reminders and manual dispatch notifications include both the booker and passenger contacts. Each normalized contact receives one copy per configured channel per event; SMS uses phone numbers, email uses supplied addresses. Shared booker/passenger contacts are deduplicated. Individual deliveries are queued as independent outbox jobs, so one failed recipient does not block the others. Reminder flags indicate that all per-recipient deliveries have been queued; delivery completion/retries are tracked on the notification outbox rows.
+
+Run the notification worker and configure SMTP for email and Twilio account/token plus sender or messaging service for SMS. Automatic notices use only configured channels. Development/staging sandbox allowlists still apply to every recipient. No messages are sent by the test suite.

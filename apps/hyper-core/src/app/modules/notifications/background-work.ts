@@ -1,4 +1,7 @@
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
+import { createHash } from 'node:crypto';
+import { writeTransaction } from '../../shared/database/transaction-retry';
+import { bookingRecipients } from './booking-recipients';
 import { Configuration } from '../../shared/configuration/configuration';
 import { localNow } from '../bookings/booking-pricing';
 import { PaymentsService } from '../payments/payments.service';
@@ -15,7 +18,8 @@ const notSent = (minutes: number) => minutes === 1440
 export class BackgroundWork {
   constructor(private readonly db: DataSource, private readonly provider: NotificationProvider,
     private readonly payments: PaymentsService, private readonly reminders: Configuration['reminders'],
-    private readonly paymentEnabled: boolean) {}
+    private readonly paymentEnabled: boolean,
+    private readonly channels: readonly ('email' | 'sms')[] = ['email']) {}
 
   async schedule() {
     if (this.reminders.enabled) {
@@ -71,24 +75,39 @@ export class BackgroundWork {
   private async reminder(job: Reminder, key: string) {
     if (job.minutes !== 1440 && job.minutes !== this.reminders.short) return;
     const from = localNow(job.minutes === 1440 ? this.reminders.short : 0);
-    const [booking] = await this.db.query(`
-      SELECT b.booker_email,b.booking_number FROM shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id
-      WHERE b.id=? AND t.id=? AND ${departure}=? AND ${departure}>? AND ${departure}<=?
-        AND b.status='confirmed' AND t.status='open' AND ${notSent(job.minutes)}`,
-    [job.bookingId, job.tripId, job.departure, from, localNow(job.minutes)]);
-    if (!booking) return;
-    await this.provider.send({ channel: 'email', recipient: booking.booker_email, template: 'reminder',
-      parameters: { subject: `Hyperlane Shuttle reminder — ${booking.booking_number}`,
-        text: `Booking ${booking.booking_number} departs ${job.departure} Vancouver time. Please arrive 10 minutes before departure.` } }, key);
-    await this.db.query(`UPDATE shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id SET b.${reminderFlag(job.minutes)}=1
-      WHERE b.id=? AND t.id=? AND ${departure}=? AND b.status='confirmed'`, [job.bookingId, job.tripId, job.departure]);
+    return writeTransaction(this.db, async tx => {
+      const [booking] = await tx.query(`
+        SELECT b.booker_email,b.booker_phone,b.booking_number FROM shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id
+        WHERE b.id=? AND t.id=? AND ${departure}=? AND ${departure}>? AND ${departure}<=?
+          AND b.status='confirmed' AND t.status='open' AND ${notSent(job.minutes)}`,
+      [job.bookingId, job.tripId, job.departure, from, localNow(job.minutes)]);
+      if (!booking) return;
+      await this.fanOut(tx, job.bookingId, booking, 'reminder', {
+        subject: `Hyperlane Shuttle reminder — ${booking.booking_number}`,
+        text: `Booking ${booking.booking_number} departs ${job.departure} Vancouver time. Please arrive 10 minutes before departure.` }, key);
+      await tx.query(`UPDATE shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id SET b.${reminderFlag(job.minutes)}=1
+        WHERE b.id=? AND t.id=? AND ${departure}=? AND b.status='confirmed'`, [job.bookingId, job.tripId, job.departure]);
+    });
   }
 
   private async notice(job: Notice, key: string) {
-    const [booking] = await this.db.query('SELECT booker_email,booking_number FROM shuttle_bookings WHERE id=? AND status=?', [job.bookingId,job.status]);
-    if (!booking) return;
-    await this.provider.send({ channel: 'email', recipient: booking.booker_email, template: 'booking-status',
-      parameters: { subject: `Hyperlane Shuttle booking ${booking.booking_number}`,
-        text: `Your booking ${booking.booking_number} is ${job.status.replace(/_/g, ' ')}.` } }, key);
+    return writeTransaction(this.db, async tx => {
+      const [booking] = await tx.query('SELECT booker_email,booker_phone,booking_number FROM shuttle_bookings WHERE id=? AND status=?', [job.bookingId,job.status]);
+      if (!booking) return;
+      await this.fanOut(tx, job.bookingId, booking, 'booking-status', {
+        subject: `Hyperlane Shuttle booking ${booking.booking_number}`,
+        text: `Your booking ${booking.booking_number} is ${job.status.replace(/_/g, ' ')}.` }, key);
+    });
+  }
+
+  private async fanOut(tx: EntityManager, bookingId: string, booking: { booker_email: string; booker_phone: string }, template: string,
+    parameters: Notification['parameters'], key: string) {
+    const passengers = await tx.query('SELECT phone,email FROM shuttle_booking_passengers WHERE booking_id=? ORDER BY id', [bookingId]);
+    const recipients = bookingRecipients({ email: booking.booker_email, phone: booking.booker_phone }, passengers, this.channels);
+    for (const [contact, recipient] of recipients) {
+      const dedupe = key + ':notify:' + createHash('sha256').update(contact).digest('hex');
+      await tx.query(`INSERT INTO hyper_core_outbox(topic,dedupe_key,payload,available_at) VALUES('notification',?,?,UTC_TIMESTAMP(3))
+        ON DUPLICATE KEY UPDATE dedupe_key=VALUES(dedupe_key)`, [dedupe, JSON.stringify({ ...recipient, template, parameters })]);
+    }
   }
 }

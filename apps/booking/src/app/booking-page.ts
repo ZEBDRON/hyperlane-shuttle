@@ -246,10 +246,11 @@ export class BookingPage implements OnInit {
     });
   }
 
-  private travellerForm() {
+  private travellerForm(requiredPhone = false) {
     return this.fb.group({
       fullName: ['', text(255)],
-      phone: ['', bookerPhone],
+      phone: ['', requiredPhone ? [Validators.required, ...bookerPhone] : bookerPhone],
+      email: ['', [Validators.email, Validators.maxLength(255)]],
     });
   }
 
@@ -317,7 +318,7 @@ export class BookingPage implements OnInit {
         }
         while (this.travellers.length > this.total) this.travellers.removeAt(this.travellers.length - 1);
         while (this.travellers.length < this.total) {
-          this.travellers.push(this.travellerForm());
+          this.travellers.push(this.travellerForm(true));
         }
         this.syncTraveller();
         if (!(await this.refreshQuote())) return;
@@ -354,7 +355,7 @@ export class BookingPage implements OnInit {
 
   protected syncTraveller() {
     if (this.useBooker.value) {
-      this.travellers.at(0).patchValue({ fullName: this.booker.controls.name.value, phone: this.booker.controls.phone.value });
+      this.travellers.at(0).patchValue({ fullName: this.booker.controls.name.value, phone: this.booker.controls.phone.value, email: this.booker.controls.email.value });
     }
   }
 
@@ -451,6 +452,7 @@ export class BookingPage implements OnInit {
         ...this.quoteInput(this.appliedPromo), booker,
         travellers: this.travellers.getRawValue().map(value => ({ fullName: value.fullName.trim(),
           ...(value.phone.trim() ? { phone: parsePhone(value.phone.trim())?.number ?? value.phone.trim() } : {}),
+          ...(value.email.trim() ? { email: value.email.trim().toLowerCase() } : {}),
         })),
         childSafetyAgreed: this.safety.value, quotedTotalCents: quote.totalCents,
         paymentMethod: quote.totalCents === 0 ? 'free' : 'card',

@@ -892,11 +892,13 @@ test('booking creation normalizes passenger phones, allows omitted phones and re
   const base={serviceMode:'shuttle',tripId:'7',passengerCount:2,travellers:[{fullName:'Lead'},{fullName:'Companion'}],booker:{name:'Lead',email:'lead@example.invalid',phone:'+16045550123'},childSafetyAgreed:false,paymentMethod:'manual'};
   await assert.rejects(service.reserve(tx,'1','1',{...base,travellers:[{fullName:'Lead'}]},'public'),e=>e.getStatus()===400);
   await assert.rejects(service.reserve(tx,'1','1',{...base,travellers:[{fullName:'Lead'},{fullName:'Companion',phone:'not-a-number'}]},'public'),e=>e.getStatus()===400);
+  await assert.rejects(service.reserve(tx,'1','1',base,'public'),e=>e.getStatus()===400);
   assert.equal(writes.length,0);
   base.travellers[1].phone='(604) 555-0123';
+  base.travellers[1].email='COMPANION@EXAMPLE.INVALID';
   await service.reserve(tx,'1','1',base,'public');
   const passengers=writes.filter(row=>row.sql.includes('INSERT INTO shuttle_booking_passengers'));
-  assert.deepEqual(passengers.map(row=>row.args),[['42','Lead',null],['42','Companion','+16045550123']]);
+  assert.deepEqual(passengers.map(row=>row.args),[['42','Lead',null,null],['42','Companion','+16045550123','companion@example.invalid']]);
   assert(passengers.every(row=>!row.sql.includes('age')));
   const booking=writes.find(row=>row.sql.includes('INSERT INTO shuttle_bookings'));
   assert(!/passenger_(adult|child|infant)/.test(booking.sql));
@@ -905,7 +907,7 @@ test('booking creation normalizes passenger phones, allows omitted phones and re
 
 test('passenger edits preserve omitted phone numbers and normalize or clear explicit updates', async () => {
   const writes=[];
-  const tx={query:async(sql,args)=>{writes.push({sql,args});}};
+  const tx={query:async(sql,args)=>{if(sql.includes('ORDER BY id LIMIT 1'))return [{id:7}];writes.push({sql,args});}};
   const service=new BookingsService({}, {}, {});
   service.passengerMutation=async(actor,id,revision,driverAllowed,work)=>work(tx,{id:42});
   service.requireEditable=async()=>{};service.audit=async()=>{};
@@ -915,6 +917,7 @@ test('passenger edits preserve omitted phone numbers and normalize or clear expl
   assert.deepEqual(writes[1].args,['Updated name','+16045550123','7',42]);
   await service.editTraveller({id:'1'},'7',{revision:3,fullName:'Updated name',phone:''});
   assert.equal(writes[2].args[1],null);
+  await assert.rejects(service.editTraveller({id:'1'},'8',{revision:4,fullName:'Companion',phone:''}),e=>e.getStatus()===400);
   await assert.rejects(service.editTraveller({id:'1'},'7',{revision:4,fullName:'Updated name',phone:'bad-number'}),e=>e.getStatus()===400);
   assert.equal(writes.length,3);
 });
@@ -1058,4 +1061,17 @@ test('hosted checkout blocks old junk booking contacts while payment reconciliat
  assert.equal(reads,1);
  booking.payment_method='free';booking.status='pending_confirmation';booking.payment_status='paid';
  const result=await payments.checkout('1','public',false);assert.equal(result.paymentStatus,'paid');
+});
+
+test('optional passenger emails are validated by the hosted policy before any booking write',async()=>{
+ const service=new BookingsService({transaction(){assert.fail('Rejected passenger email reached persistence');}}, {get:key=>key==='appEnv'?'production':false}, {});
+ service.emailPolicy.lookup=async()=>[{exchange:'mx.valid-mail.ca',priority:10}];
+ const input={serviceMode:'shuttle',tripId:'1',passengerCount:2,paymentMethod:'card',booker:{name:'Alice',email:'alice@gmail.com',phone:'+16045550123'},
+  travellers:[{fullName:'Alice'},{fullName:'Companion',phone:'+16045550124',email:'companion@mailinator.com'}]};
+ await assert.rejects(service.createGuest('scope','guest-key-00000001',input),error=>error.getResponse().code==='EMAIL_DISPOSABLE_NOT_ALLOWED');
+ const {TravellerInput}=load('modules/bookings/booking.dto');
+ const validation=new ValidationPipe({transform:true,whitelist:true,forbidNonWhitelisted:true});
+ const passenger=await validation.transform({fullName:'Companion',phone:'+16045550124',email:'companion@gmail.com'},{type:'body',metatype:TravellerInput});
+ assert.equal(passenger.email,'companion@gmail.com');
+ await assert.rejects(validation.transform({fullName:'Companion',phone:'+16045550124',email:'not-an-email'},{type:'body',metatype:TravellerInput}),error=>error.getStatus()===400);
 });

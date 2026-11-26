@@ -53,8 +53,14 @@ export class BookingsService {
     this.emailPolicy = new CustomerEmailPolicy(config.get?.('appEnv'));
   }
 
-  private async checkedInput<T extends { booker: BookerInput }>(input: T): Promise<T> {
-    return { ...input, booker: { ...input.booker, email: await this.emailPolicy.validate(input.booker.email) } };
+  private async checkedInput<T extends { booker: BookerInput; travellers?: { fullName: string; phone?: string; email?: string }[] }>(input: T): Promise<T> {
+    const email = await this.emailPolicy.validate(input.booker.email);
+    const travellers: typeof input.travellers = input.travellers ? [] : undefined;
+    for (const [index, traveller] of (input.travellers ?? []).entries()) {
+      if (index > 0 && !passengerPhone(traveller.phone)) throw new BadRequestException('Phone number is required for every additional passenger');
+      travellers!.push({ ...traveller, ...(traveller.email ? { email: await this.emailPolicy.validate(traveller.email) } : {}) });
+    }
+    return { ...input, booker: { ...input.booker, email }, ...(travellers ? { travellers } : {}) };
   }
 
   quote(actor: AccountProfile, input: QuoteInput) {
@@ -148,7 +154,11 @@ export class BookingsService {
     await this.pricing.lockTrips(tx, input.tripId);
     const quote = await this.pricing.quote(tx, input, owner.account_type, true);
     if (input.travellers.length !== quote.passengerTotal) throw new BadRequestException('Traveller details must match the passenger count');
-    const travellers = input.travellers.map(traveller => ({ fullName: traveller.fullName.trim(), phone: passengerPhone(traveller.phone) }));
+    const travellers = input.travellers.map((traveller, index) => {
+      const phone = passengerPhone(traveller.phone);
+      if (index > 0 && !phone) throw new BadRequestException('Phone number is required for every additional passenger');
+      return { fullName: traveller.fullName.trim(), phone, email: traveller.email?.trim().toLowerCase() || null };
+    });
     if (input.paymentMethod === 'free' && quote.totalCents > 0) throw new BadRequestException('This booking requires payment');
     if (input.quotedTotalCents != null && input.quotedTotalCents !== quote.totalCents) {
       throw new ConflictException('Fare changed. Review the new quote');
@@ -171,8 +181,8 @@ export class BookingsService {
       money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
     const id = String(inserted.insertId);
     for (const traveller of travellers) {
-      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,checkin_status) VALUES (?,?,?,'pending')",
-        [id, traveller.fullName, traveller.phone]);
+      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,email,checkin_status) VALUES (?,?,?,?,'pending')",
+        [id, traveller.fullName, traveller.phone, traveller.email]);
     }
     const payment = await tx.query('INSERT INTO shuttle_payments (booking_id,method,amount,status,reference) VALUES (?,?,?,?,?)',
       [id, method, money(quote.totalCents), method === 'free' ? 'paid' : 'pending', bookingNumber]);
@@ -332,17 +342,23 @@ export class BookingsService {
   }
 
   editTraveller(actor: AccountProfile, passengerId: string, input: EditTravellerInput) {
-    return this.passengerMutation(actor, passengerId, input.revision, false, async (tx, booking) => {
+    return (input.email ? this.emailPolicy.validate(input.email) : Promise.resolve(undefined)).then(email => this.passengerMutation(actor, passengerId, input.revision, false, async (tx, booking) => {
       await this.requireEditable(tx, booking);
       if (input.phone === undefined) {
         await tx.query('UPDATE shuttle_booking_passengers SET full_name=? WHERE id=? AND booking_id=?',
           [input.fullName.trim(), passengerId, booking.id]);
       } else {
+        if (!passengerPhone(input.phone)) {
+          const [lead] = await tx.query('SELECT id FROM shuttle_booking_passengers WHERE booking_id=? ORDER BY id LIMIT 1', [booking.id]);
+          if (!lead || String(lead.id) !== passengerId) throw new BadRequestException('Phone number is required for every additional passenger');
+        }
         await tx.query('UPDATE shuttle_booking_passengers SET full_name=?,phone=? WHERE id=? AND booking_id=?',
           [input.fullName.trim(), passengerPhone(input.phone), passengerId, booking.id]);
       }
+      if (input.email !== undefined) await tx.query('UPDATE shuttle_booking_passengers SET email=? WHERE id=? AND booking_id=?',
+        [email ?? null, passengerId, booking.id]);
       await this.audit(tx, String(booking.id), actor.id, 'edit_traveller', { passengerId });
-    });
+    }));
   }
 
   attendance(actor: AccountProfile, passengerId: string, input: AttendanceInput) {

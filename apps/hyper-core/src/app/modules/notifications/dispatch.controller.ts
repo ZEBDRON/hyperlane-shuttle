@@ -8,7 +8,8 @@ import { Configuration } from '../../shared/configuration/configuration';
 import { enqueue, idempotent } from '../../shared/database/commands';
 import { PaginationDto } from '../../shared/http/pagination.dto';
 import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
-import { Notification, phoneAddress } from './delivery';
+import { Notification } from './delivery';
+import { bookingRecipients } from './booking-recipients';
 
 const id = /^[1-9]\d{0,9}$/;
 class DispatchMessageInput {
@@ -53,18 +54,24 @@ export class DispatchController {
     const actor = req.principal.id;
     return writeTransaction(this.db, tx => idempotent(tx, actor + ':dispatch', key ?? '',
       JSON.stringify([input.target,target,input.channel,input.subject,input.message]), async () => {
-        const bookings = await tx.query(`SELECT booker_email,booker_phone FROM shuttle_bookings
+        const bookings = await tx.query(`SELECT id,booker_email,booker_phone FROM shuttle_bookings
           WHERE ${condition} ORDER BY id LIMIT 1001`, [target]);
         if (bookings.length > 1000) throw new BadRequestException('Select a smaller dispatch group');
+        const passengers: { booking_id: number; email: string | null; phone: string | null }[] = bookings.length
+          ? await tx.query(`SELECT booking_id,email,phone FROM shuttle_booking_passengers WHERE booking_id IN (${bookings.map(() => '?').join(',')})`, bookings.map(booking => booking.id)) : [];
+        const byBooking = new Map<string, typeof passengers>();
+        for (const passenger of passengers) {
+          const id = String(passenger.booking_id);
+          if (!byBooking.has(id)) byBooking.set(id, []);
+          byBooking.get(id)!.push(passenger);
+        }
         const recipients = new Map<string, Notification>();
         let bookingCount = 0;
         for (const booking of bookings) {
           let targeted = false;
-          for (const channel of channels) {
-            const recipient = channel === 'email' ? booking.booker_email?.trim().toLowerCase() : phoneAddress(booking.booker_phone ?? '');
-            if (!recipient) continue;
+          for (const [contact, recipient] of bookingRecipients({ email: booking.booker_email, phone: booking.booker_phone }, byBooking.get(String(booking.id)) ?? [], channels)) {
             targeted = true;
-            recipients.set(channel + ':' + recipient, { channel, recipient, template: 'dispatch',
+            recipients.set(contact, { ...recipient, template: 'dispatch',
               parameters: { subject: input.subject, text: input.message } });
           }
           if (targeted) bookingCount++;
