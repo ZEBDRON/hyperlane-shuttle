@@ -18,11 +18,50 @@
 
   <main class="shuttle-main">
     @if (returnId()) {
-      <section class="success-panel booking-shell" tabindex="-1" data-current-panel>
+      <section class="success-panel booking-shell" [class.payment-success-panel]="paymentVerified()" tabindex="-1" data-current-panel>
         @if (result(); as booking) {
-          <h1>{{ booking.paymentStatus === 'paid' || booking.paymentMethod === 'free' ? 'Booking Request Submitted' :
+          @if (paymentVerified()) {
+            <div class="payment-success-intro" role="status">
+              <span class="payment-success-icon" aria-hidden="true"><i class="pi pi-check"></i></span>
+              <span class="payment-success-eyebrow">Secure payment complete</span>
+              <h1>Payment successful</h1>
+              <p>Thank you for choosing Hyperlane Shuttle.<br>Your card payment has been verified.</p>
+            </div>
+            <div class="payment-success-receipt">
+              <span class="payment-success-paid"><i class="pi pi-check-circle" aria-hidden="true"></i> Paid</span>
+              @if (booking.totalCents !== undefined) {
+                <span class="payment-success-amount-label">Amount paid</span>
+                <p class="payment-success-amount">{{ booking.totalCents / 100 | currency:'CAD':'symbol' }} <span>CAD</span></p>
+              }
+              <dl>
+                <div><dt>Booking reference</dt><dd>{{ booking.bookingNumber }}</dd></div>
+                <div><dt>Payment method</dt><dd><i class="pi pi-credit-card" aria-hidden="true"></i> Online card payment</dd></div>
+              </dl>
+            </div>
+            <div class="payment-success-next">
+              <i class="pi pi-info-circle" aria-hidden="true"></i>
+              <div>
+                @if (booking.status === 'pending_confirmation') {
+                  <h2>What happens next?</h2>
+                  <p>Your booking is with dispatch. Please wait for final confirmation by email or SMS before heading to your pickup point.</p>
+                } @else {
+                  <h2>Booking {{ statusLabel(booking.status) }}</h2>
+                  <p>View your dashboard for your booking details and the latest updates.</p>
+                }
+              </div>
+            </div>
+            <div class="actions payment-success-actions">
+              <a class="btn primary" routerLink="/account">View my bookings <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+              <a class="btn ghost" href="/">Book another shuttle</a>
+            </div>
+            <p class="payment-success-footnote"><i class="pi pi-lock" aria-hidden="true"></i> Payment securely processed by Stripe</p>
+          } @else {
+          <h1>{{ paymentVerified() ? 'Payment successful' : booking.paymentMethod === 'free' ? 'Booking Request Submitted' :
+            busy() ? (returned() === 'success' ? 'Verifying payment' : 'Preparing checkout') :
             booking.status === 'pending_payment' ? 'Payment Required' : 'Booking Status' }}</h1>
           <p>Booking reference <strong>{{ booking.bookingNumber }}</strong></p>
+          @if (paymentVerified()) { <p>Your card payment has been verified.</p> }
+          @if (booking.paymentMethod === 'free') { <p>No payment is required for this booking.</p> }
           @if (booking.status === 'pending_payment') {
             @if (returned() === 'cancel') {
               <p>You returned from checkout before paying. You can continue payment for this booking.</p>
@@ -34,19 +73,18 @@
               <button class="btn ghost" type="button" (click)="checkout(false)" [disabled]="busy()">Check payment status</button>
             </div>
           } @else if (booking.status === 'pending_confirmation') {
-            @if (booking.paymentStatus === 'paid') { <p>Payment verified.</p> }
             <p>Your request is with dispatch. Wait for final confirmation by email or SMS before going to your pickup point.</p>
           } @else {
-            @if (booking.paymentStatus === 'paid') { <p>Payment verified.</p> }
             <p>Booking status: {{ statusLabel(booking.status) }}.</p>
           }
           <div class="actions">
             <a class="btn ghost" routerLink="/account">View My Dashboard</a>
             <a class="btn ghost" href="/">Book Another Shuttle</a>
           </div>
+          }
         } @else {
-          <h1>Booking Confirmation</h1>
-          @if (!account() && !loading()) {
+          <h1>{{ returned() === 'success' ? 'Verifying payment' : 'Booking Status' }}</h1>
+          @if (!account() && !loading() && !busy()) {
             <p>Sign in to check this booking.</p>
             <shuttle-auth-page [checkoutSignIn]="true" (signedIn)="signedIn($event)" />
           } @else if (errors().length) {
@@ -132,10 +170,10 @@
                       <label>{{ side.label }} Point
                         <select formControlName="pointId" (change)="updateStop(side.key)" required>
                           <option value="">Select {{ side.label.toLowerCase() }} point</option>
+                          @if (canCustomize(side.key)) { <option class="custom-address-option" value="custom">＋ Add custom address (+$20 extra)</option> }
                           @for (point of points(side.key); track point.id) {
                             <option [value]="point.id">{{ point.name }}</option>
                           }
-                          @if (canCustomize(side.key)) { <option value="custom">Add custom address</option> }
                         </select>
                         <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.pointId }" />
                       </label>
@@ -151,7 +189,7 @@
                           <label>Postal Code (optional) <input formControlName="postalCode" autocomplete="postal-code" maxlength="7">
                             <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.postalCode }" />
                           </label>
-                          <p class="muted">British Columbia, Canada. Custom locations may incur a fee.</p>
+                          <p class="muted">British Columbia, Canada. A $20 custom location fee applies.</p>
                         </fieldset>
                       }
                     </div>
@@ -176,7 +214,7 @@
           }
           @case (1) {
             <form class="form-card step-card active" tabindex="-1" data-current-panel (ngSubmit)="next()" [formGroup]="booker">
-              <span class="step-badge">Step 2</span><h1>Passenger Details</h1>
+              <span class="step-badge">Step 2</span><h1>User Details</h1>
               <div class="grid two">
                 <label>Full Legal Name <input formControlName="name" autocomplete="name" (input)="syncTraveller()" required>
                   <ng-container *ngTemplateOutlet="fieldError; context: { control: booker.controls.name }" />
@@ -189,21 +227,20 @@
                 </label>
               </div>
               <label>Notes / Special Instructions <textarea formControlName="notes" rows="2" maxlength="4096"></textarea></label>
-              <label class="checkbox-line"><input type="checkbox" [formControl]="useBooker" (change)="syncTraveller()"> Use my information for Traveller 1</label>
+              <label class="checkbox-line"><input type="checkbox" [formControl]="useBooker" (change)="syncTraveller()"> Use my information for Passenger 1</label>
+              <label class="checkbox-line"><input type="checkbox" [formControl]="childrenTravelling" (change)="safety.setValue(false)"> Children or infants are travelling with us</label>
               <div class="traveller-fields">
                 @for (traveller of travellers.controls; track traveller; let i = $index) {
                   @if (i > 0 || !useBooker.value) {
                   <fieldset class="traveller-card" [formGroup]="traveller">
-                    <legend>Traveller {{ i + 1 }}</legend>
+                    <legend>Passenger {{ i + 1 }}</legend>
                     <div class="grid two">
                       <label>Full Legal Name <input formControlName="fullName" [readOnly]="i === 0 && useBooker.value" required>
                         <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.fullName }" />
                       </label>
-                      @if (i > 0) {
-                        <label>Age <input formControlName="age" type="number" min="0" max="120" step="1" inputmode="numeric" required>
-                          <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.age }" />
-                        </label>
-                      }
+                      <label>Phone number (optional) <shuttle-phone-input formControlName="phone" />
+                        <ng-container *ngTemplateOutlet="fieldError; context: { control: traveller.controls.phone }" />
+                      </label>
                     </div>
                   </fieldset>
                   }
@@ -230,10 +267,10 @@
                       <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Passengers', value: total + (total === 1 ? ' passenger' : ' passengers'), index: 0 }" />
                       <ng-container *ngTemplateOutlet="reviewRow; context: { label: 'Contact', value: booker.controls.name.value + ' · ' + booker.controls.email.value + ' · ' + booker.controls.phone.value, index: 1 }" />
                       <div class="booking-review-row">
-                        <div><span>Traveller details</span><ul class="checkout-passenger-list">@for (traveller of travellers.controls; track traveller) {
-                          <li>{{ traveller.controls.fullName.value }}@if (traveller.controls.age.value !== null) { · Age {{ traveller.controls.age.value }} }</li>
+                        <div><span>Passengers</span><ul class="checkout-passenger-list">@for (traveller of travellers.controls; track traveller) {
+                          <li>{{ traveller.controls.fullName.value }}@if (traveller.controls.phone.value) { · {{ traveller.controls.phone.value }} }</li>
                         }</ul></div>
-                        <button class="booking-review-edit" type="button" aria-label="Edit traveller details" (click)="go(1)" [disabled]="busy()">Edit</button>
+                        <button class="booking-review-edit" type="button" aria-label="Edit passengers" (click)="go(1)" [disabled]="busy()">Edit</button>
                       </div>
                     </div>
                   </div>
@@ -304,9 +341,11 @@
 </div>
 
 <ng-template #fieldError let-control="control" let-format="format">
-  @if (errorFor(control); as error) {
-    <small class="field-error" role="alert">{{ error === 'Check the format of this field.' && format ? format : error }}</small>
-  }
+  <span class="field-error-slot">
+    @if (errorFor(control); as error) {
+      <small class="field-error" role="alert">{{ error === 'Check the format of this field.' && format ? format : error }}</small>
+    }
+  </span>
 </ng-template>
 
 
@@ -318,5 +357,5 @@
 </ng-template>
 
 @if (safetyNotice()) {
-  <app-passenger-safety-dialog [ages]="passengerAges" (confirmed)="confirmPassengerSafety()" (cancelled)="safetyNotice.set(false)" />
+  <app-passenger-safety-dialog (confirmed)="confirmPassengerSafety()" (cancelled)="safetyNotice.set(false)" />
 }

@@ -30,7 +30,7 @@ export interface Quote {
   passengerTotal: number;
   promoCode: string | null;
 }
-export interface Traveller { fullName: string; age?: number | null }
+export interface Traveller { fullName: string; phone?: string }
 export interface BookingDetail {
   id: string;
   bookingNumber: string;
@@ -62,6 +62,7 @@ export interface CreateBooking extends QuoteInput {
 }
 export interface BookingResult {
   id: string;
+  totalCents?: number;
   bookingNumber: string;
   status: string;
   paymentMethod: PaymentMethod;

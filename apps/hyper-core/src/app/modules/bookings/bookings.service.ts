@@ -17,6 +17,12 @@ import {
 import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
 
 const dispatchRoles = ['super_admin','airport_admin','dispatcher'];
+function passengerPhone(value?: string): string | null {
+  if (!value?.trim()) return null;
+  const phone = parsePhoneNumberFromString(value.trim(), { defaultCountry: 'CA', extract: false });
+  if (!phone?.isValid()) throw new BadRequestException('Enter a valid passenger phone number with country code');
+  return String(phone.number);
+}
 interface Booking {
   id: number; user_id: number; account_type: string; trip_id: number | null;
   passenger_total: number; status: BookingStatus; payment_status: string; payment_method: string;
@@ -134,8 +140,7 @@ export class BookingsService {
     await this.pricing.lockTrips(tx, input.tripId);
     const quote = await this.pricing.quote(tx, input, owner.account_type, true);
     if (input.travellers.length !== quote.passengerTotal) throw new BadRequestException('Traveller details must match the passenger count');
-    if (input.travellers.slice(1).some(traveller => !Number.isInteger(traveller.age) || traveller.age < 0 || traveller.age > 120)) throw new BadRequestException('Enter an age between 0 and 120 for every additional passenger');
-    if (input.travellers.some(traveller => traveller.age != null && traveller.age < 12) && !input.childSafetyAgreed) throw new BadRequestException('Child safety acknowledgement is required');
+    const travellers = input.travellers.map(traveller => ({ fullName: traveller.fullName.trim(), phone: passengerPhone(traveller.phone) }));
     if (input.paymentMethod === 'free' && quote.totalCents > 0) throw new BadRequestException('This booking requires payment');
     if (input.quotedTotalCents != null && input.quotedTotalCents !== quote.totalCents) {
       throw new ConflictException('Fare changed. Review the new quote');
@@ -157,9 +162,9 @@ export class BookingsService {
       ...bookerColumns(input.booker), Number(input.childSafetyAgreed), status, method, method === 'free' ? 'paid' : method === 'card' ? 'unpaid' : 'manual',
       money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
     const id = String(inserted.insertId);
-    for (const traveller of input.travellers) {
-      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,age,checkin_status) VALUES (?,?,?,'pending')",
-        [id, traveller.fullName.trim(), traveller.age ?? null]);
+    for (const traveller of travellers) {
+      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,checkin_status) VALUES (?,?,?,'pending')",
+        [id, traveller.fullName, traveller.phone]);
     }
     const payment = await tx.query('INSERT INTO shuttle_payments (booking_id,method,amount,status,reference) VALUES (?,?,?,?,?)',
       [id, method, money(quote.totalCents), method === 'free' ? 'paid' : 'pending', bookingNumber]);
@@ -321,8 +326,13 @@ export class BookingsService {
   editTraveller(actor: AccountProfile, passengerId: string, input: EditTravellerInput) {
     return this.passengerMutation(actor, passengerId, input.revision, false, async (tx, booking) => {
       await this.requireEditable(tx, booking);
-      await tx.query('UPDATE shuttle_booking_passengers SET full_name=?,age=? WHERE id=? AND booking_id=?',
-        [input.fullName.trim(), input.age ?? null, passengerId, booking.id]);
+      if (input.phone === undefined) {
+        await tx.query('UPDATE shuttle_booking_passengers SET full_name=? WHERE id=? AND booking_id=?',
+          [input.fullName.trim(), passengerId, booking.id]);
+      } else {
+        await tx.query('UPDATE shuttle_booking_passengers SET full_name=?,phone=? WHERE id=? AND booking_id=?',
+          [input.fullName.trim(), passengerPhone(input.phone), passengerId, booking.id]);
+      }
       await this.audit(tx, String(booking.id), actor.id, 'edit_traveller', { passengerId });
     });
   }

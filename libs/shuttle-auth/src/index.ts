@@ -63,7 +63,7 @@ export class ShuttleAuthClient {
   }
 
   checkout(id: string, start: boolean) {
-    return this.write<{ checkoutUrl?: string; paymentStatus: string }>(
+    return this.write<{ checkoutUrl?: string; paymentStatus: string; paymentMethod: string }>(
       '/bookings/' + encodeURIComponent(id) + '/checkout' + (start ? '' : '/reconcile'), {}, 'POST',
     );
   }
@@ -305,7 +305,7 @@ export class ShuttleAuthPage implements OnInit {
       if (result.checkoutUrl) window.location.assign(result.checkoutUrl);
       else {
         this.bookings.set((await this.client.bookings()).items);
-        if (result.paymentStatus === 'paid') this.toast.success('Payment verified.');
+        if (result.paymentStatus === 'paid') this.toast.warning('This booking has already been paid.');
         else this.toast.warning('No open checkout is available.');
       }
     } catch {
@@ -334,7 +334,8 @@ export class ShuttleAuthPage implements OnInit {
       this.handledReturn = true;
       try {
         const payment = await this.client.checkout(booking, false);
-        if (payment.paymentStatus === 'paid') this.toast.success('Payment verified.');
+        if (returned === 'success' && payment.paymentMethod === 'card' && payment.paymentStatus === 'paid') this.toast.success('Payment successful.');
+        else if (payment.paymentStatus === 'paid') this.toast.warning('This booking has already been paid.');
         else this.toast.warning('Payment has not been verified. You can resume an open checkout.');
       } catch {
         this.toast.error('Payment could not be verified yet. Check your booking or contact dispatch.');

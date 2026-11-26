@@ -294,6 +294,21 @@ test('pricing validates pickup and dropoff against the trip endpoints directly',
   assert(seen[1].sql.includes('location_id=?')); assert.deepEqual(seen[1].args, ['5', 1]);
 });
 
+test('custom stops charge the advertised $20 in either city and direction', async () => {
+  const pricing = new BookingPricing();
+  for (const city of ['Kitimat', 'Prince Rupert']) {
+    const tx = { query: async () => [{ id: 2, name: city }] };
+    for (const side of ['from', 'to']) {
+      const trip = side === 'from'
+        ? { from_type: 'city', from_location_id: 2, to_type: 'airport', to_location_id: 1 }
+        : { from_type: 'airport', from_location_id: 1, to_type: 'city', to_location_id: 2 };
+      assert.equal(await pricing.stop(tx, trip, side, { address: { city } }), 2000);
+      assert.equal(await pricing.stop(tx, trip, side, { pointId: '4' }), 0);
+      await assert.rejects(pricing.stop(tx, trip, side === 'from' ? 'to' : 'from', { address: { city } }), e => e.getStatus() === 400);
+    }
+  }
+});
+
 test('location writes accept only the name and reject removed metadata', async () => {
   const { service, writes } = tripFixture();
   await service.save(CatalogResource.Airports, { name: 'Terrace Airport', active: true });
@@ -579,17 +594,33 @@ test('kiosk catalogs preserve multiple airport trip pairs and expose typed stop 
   }
 });
 
-test('saved passenger contacts are unchanged while booking travellers accept only name and age', async () => {
+test('saved passenger contacts are unchanged while booking travellers accept names and optional phone numbers', async () => {
   const { SavedPassengerInput, TravellerInput } = load('modules/bookings/booking.dto');
   const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
   const person = { fullName: 'Alex Morgan', phone: '+16045550123' };
   await validation.transform(person, { type: 'body', metatype: SavedPassengerInput });
   await assert.rejects(validation.transform({ ...person, notes: 'Old saved note' }, { type: 'body', metatype: SavedPassengerInput }), e => e.getStatus() === 400);
-  const traveller = await validation.transform({ fullName: person.fullName, age: 8 }, { type: 'body', metatype: TravellerInput });
+  const traveller = await validation.transform({ fullName: person.fullName }, { type: 'body', metatype: TravellerInput });
   assert.equal(traveller.fullName, person.fullName);
-  assert.equal(traveller.age, 8);
-  await assert.rejects(validation.transform(person, { type: 'body', metatype: TravellerInput }), e => e.getStatus() === 400);
+  await assert.rejects(validation.transform({ fullName: person.fullName, age: 8 }, { type: 'body', metatype: TravellerInput }), e => e.getStatus() === 400);
+  assert.equal((await validation.transform(person, { type: 'body', metatype: TravellerInput })).phone, person.phone);
   await assert.rejects(validation.transform({ fullName: person.fullName, notes: 'Removed' }, { type: 'body', metatype: TravellerInput }), e => e.getStatus() === 400);
+});
+
+test('complete checkout payload accepts phone numbers for the lead and additional passengers', async () => {
+  const { CreateBookingInput } = load('modules/bookings/booking.dto');
+  const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+  const payload = {
+    serviceMode:'shuttle', tripId:'1', passengerCount:2,
+    pickup:{pointId:'1'}, dropoff:{pointId:'2'},
+    booker:{name:'Lead Passenger',email:'lead@example.invalid',phone:'+16045550123'},
+    travellers:[{fullName:'Lead Passenger',phone:'+16045550123'},{fullName:'Additional Passenger',phone:'+919562661412'}],
+    childSafetyAgreed:false,paymentMethod:'card',quotedTotalCents:10500,
+  };
+  const result=await validation.transform(payload,{type:'body',metatype:CreateBookingInput});
+  assert.deepEqual(result.travellers.map(passenger=>passenger.phone),['+16045550123','+919562661412']);
+  await assert.rejects(validation.transform({...payload,travellers:[{...payload.travellers[0],age:30},payload.travellers[1]]},
+    {type:'body',metatype:CreateBookingInput}),e=>e.getStatus()===400);
 });
 
 test('trip creation rejects identical, unknown and same-type location pairs', async () => {
@@ -848,7 +879,7 @@ test('booking quotes validate a single passenger count and price every seat cons
   assert.equal(checked,3);assert.equal(result.passengerTotal,3);assert.equal(result.subtotalCents,15000);assert.equal(result.totalCents,15750);
 });
 
-test('additional passenger names and ages persist and mismatches cannot create bookings', async () => {
+test('booking creation normalizes passenger phones, allows omitted phones and rejects invalid phones', async () => {
   const writes=[];
   const tx={query:async(sql,args)=>{
     if(sql.includes('SELECT account_type,is_active'))return [{account_type:'individual',is_active:1}];
@@ -857,20 +888,34 @@ test('additional passenger names and ages persist and mismatches cannot create b
   const quote={passengerTotal:2,totalCents:10500,subtotalCents:10000,discountCents:0,customFeeCents:0,promoCode:null};
   const pricing={lockTrips:async()=>{},quote:async()=>quote,snapshot:async()=>null};
   const service=new BookingsService({}, {get:()=>false},pricing);
-  const base={serviceMode:'shuttle',tripId:'7',passengerCount:2,travellers:[{fullName:'Lead'},{fullName:'Child',age:8}],booker:{name:'Lead',email:'lead@example.invalid',phone:'+16045550123'},childSafetyAgreed:true,paymentMethod:'manual'};
-  for(const travellers of [[{fullName:'Lead'}],[{fullName:'Lead'},{fullName:'Other'}],[{fullName:'Lead'},{fullName:'Other',age:-1}],[{fullName:'Lead'},{fullName:'Other',age:121}],[{fullName:'Lead'},{fullName:'Other',age:3.5}]]){
-    await assert.rejects(service.reserve(tx,'1','1',{...base,travellers},'public'),e=>e.getStatus()===400);
-  }
-  await assert.rejects(service.reserve(tx,'1','1',{...base,childSafetyAgreed:false},'public'),e=>e.getStatus()===400);
+  const base={serviceMode:'shuttle',tripId:'7',passengerCount:2,travellers:[{fullName:'Lead'},{fullName:'Companion'}],booker:{name:'Lead',email:'lead@example.invalid',phone:'+16045550123'},childSafetyAgreed:false,paymentMethod:'manual'};
+  await assert.rejects(service.reserve(tx,'1','1',{...base,travellers:[{fullName:'Lead'}]},'public'),e=>e.getStatus()===400);
+  await assert.rejects(service.reserve(tx,'1','1',{...base,travellers:[{fullName:'Lead'},{fullName:'Companion',phone:'not-a-number'}]},'public'),e=>e.getStatus()===400);
   assert.equal(writes.length,0);
+  base.travellers[1].phone='(604) 555-0123';
   await service.reserve(tx,'1','1',base,'public');
   const passengers=writes.filter(row=>row.sql.includes('INSERT INTO shuttle_booking_passengers'));
-  assert.deepEqual(passengers.map(row=>row.args),[['42','Lead',null],['42','Child',8]]);
+  assert.deepEqual(passengers.map(row=>row.args),[['42','Lead',null],['42','Companion','+16045550123']]);
+  assert(passengers.every(row=>!row.sql.includes('age')));
   const booking=writes.find(row=>row.sql.includes('INSERT INTO shuttle_bookings'));
   assert(!/passenger_(adult|child|infant)/.test(booking.sql));
   assert.equal(booking.args.length,(booking.sql.match(/\?/g)||[]).length);
-  // Infants aged zero also require acknowledgement.
-  await assert.rejects(service.reserve(tx,'1','1',{...base,travellers:[{fullName:'Lead'},{fullName:'Infant',age:0}],childSafetyAgreed:false},'public'),e=>e.getStatus()===400);
+});
+
+test('passenger edits preserve omitted phone numbers and normalize or clear explicit updates', async () => {
+  const writes=[];
+  const tx={query:async(sql,args)=>{writes.push({sql,args});}};
+  const service=new BookingsService({}, {}, {});
+  service.passengerMutation=async(actor,id,revision,driverAllowed,work)=>work(tx,{id:42});
+  service.requireEditable=async()=>{};service.audit=async()=>{};
+  await service.editTraveller({id:'1'},'7',{revision:1,fullName:'Updated name'});
+  assert(!writes[0].sql.includes('phone='));assert.deepEqual(writes[0].args,['Updated name','7',42]);
+  await service.editTraveller({id:'1'},'7',{revision:2,fullName:'Updated name',phone:'(604) 555-0123'});
+  assert.deepEqual(writes[1].args,['Updated name','+16045550123','7',42]);
+  await service.editTraveller({id:'1'},'7',{revision:3,fullName:'Updated name',phone:''});
+  assert.equal(writes[2].args[1],null);
+  await assert.rejects(service.editTraveller({id:'1'},'7',{revision:4,fullName:'Updated name',phone:'bad-number'}),e=>e.getStatus()===400);
+  assert.equal(writes.length,3);
 });
 
 test('customer and kiosk requests cannot select manual or invoice payment', async () => {

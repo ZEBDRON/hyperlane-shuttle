@@ -109,7 +109,7 @@ export class BookingPricing {
     if (city !== cityKey(choice.address.city) || !['kitimat','prince rupert'].includes(city)) {
       throw new BadRequestException('Custom address must match the selected BC city');
     }
-    return city === 'kitimat' ? 1000 : 2000;
+    return 2000;
   }
 
   async snapshot(tx: EntityManager, ownerId: string, recipient: string, address?: AddressInput): Promise<string | null> {

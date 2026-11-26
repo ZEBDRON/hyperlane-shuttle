@@ -1,27 +1,16 @@
 import { DOCUMENT } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, inject, input, output } from '@angular/core';
-
-export function passengerAgeGroups(ages: readonly (number | null)[]) {
-  return {
-    infants: ages.filter(age => Number.isInteger(age) && age! >= 0 && age! < 2).length,
-    children: ages.filter(age => Number.isInteger(age) && age! >= 2 && age! < 12).length,
-  };
-}
+import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, inject, output } from '@angular/core';
 
 @Component({
   selector: 'app-passenger-safety-dialog',
   template: `
     <dialog #dialog aria-labelledby="passenger-safety-title" aria-describedby="passenger-safety-intro" (cancel)="cancel($event)">
       <div class="notice-heading"><span class="notice-icon" aria-hidden="true"><i class="pi pi-info-circle"></i></span><h2 id="passenger-safety-title" tabindex="-1" autofocus>Before you continue</h2></div>
-      <p id="passenger-safety-intro">Your passenger ages include {{ groups.infants && groups.children ? 'infants and children' : groups.infants ? 'an infant' : 'a child' }}. Please review the seat requirements.</p>
-      @if (groups.infants) {
-        <section aria-labelledby="infant-seat-title"><h3 id="infant-seat-title">Infants under 2 years</h3><p>Book a seat for every infant and bring an approved rear-facing infant car seat. You are responsible for correctly installing it.</p></section>
-      }
-      @if (groups.children) {
-        <section aria-labelledby="child-seat-title"><h3 id="child-seat-title">Children aged 2–11</h3><p>Bring the appropriate child car seat or booster seat for each child. You are responsible for correctly installing it.</p></section>
-      }
+      <p id="passenger-safety-intro">You indicated that children or infants are travelling. Please review the seat requirements.</p>
+        <section aria-labelledby="infant-seat-title"><h3 id="infant-seat-title">Infant car seats</h3><p>Book a seat for every infant and bring an approved rear-facing infant car seat. You are responsible for correctly installing it.</p></section>
+        <section aria-labelledby="child-seat-title"><h3 id="child-seat-title">Child car seats and boosters</h3><p>Bring the appropriate child car seat or booster seat for each child. You are responsible for correctly installing it.</p></section>
       <label class="notice-agreement"><input type="checkbox" [checked]="acknowledged" (change)="acknowledged = $any($event.target).checked"> <span>I will provide and correctly install the required car seat or booster seat.</span></label>
-      <div class="notice-actions"><button type="button" class="notice-back" (click)="cancel()">Back to passenger details</button><button type="button" class="notice-continue" [disabled]="!acknowledged" (click)="confirmed.emit()">Continue</button></div>
+      <div class="notice-actions"><button type="button" class="notice-back" (click)="cancel()">Back to user details</button><button type="button" class="notice-continue" [disabled]="!acknowledged" (click)="confirmed.emit()">Continue</button></div>
     </dialog>
   `,
   styles: [`
@@ -30,13 +19,11 @@ export function passengerAgeGroups(ages: readonly (number | null)[]) {
 })
 export class PassengerSafetyDialog implements AfterViewInit, OnDestroy {
   @ViewChild('dialog') private dialog?: ElementRef<HTMLDialogElement>;
-  readonly ages = input.required<readonly (number | null)[]>();
   readonly confirmed = output<void>();
   readonly cancelled = output<void>();
   private readonly document = inject(DOCUMENT);
   private previousOverflow = '';
   acknowledged = false;
-  get groups() { return passengerAgeGroups(this.ages()); }
   ngAfterViewInit() {
     this.previousOverflow = this.document.body.style.overflow;
     this.document.body.style.overflow = 'hidden';

@@ -1,6 +1,6 @@
 # Hyperlane Shuttle Booking
 
-The `booking` Nx app is the mobile-first Angular frontend for Hyperlane’s scheduled airport shuttles. Customers choose a trip, stops and total passenger count, enter their contact details plus each additional passenger’s name and age, then review the fare and complete checkout. Hyper Core supplies the catalog, validates availability and pricing, and manages bookings and payments. Trip dates and times use Pacific time.
+The `booking` Nx app is the mobile-first Angular frontend for Hyperlane’s scheduled airport shuttles. Customers choose a trip, stops and total passenger count, enter their contact details plus each additional passenger’s name and optional phone number (with country code), then review the fare and complete checkout. Hyper Core supplies the catalog, validates availability and pricing, and manages bookings and payments. Trip dates and times use Pacific time.
 
 | Route | Purpose |
 | --- | --- |
@@ -49,8 +49,10 @@ npx nx build booking
 
 The build writes static assets to `dist/apps/booking/browser`. Serve that directory with a fallback to `index.html` for Angular routes. Set the HyperCore API URL in the matching [Angular environment file](../../README.md#angular-environments) before building. Add the booking site origin to `CORS_ORIGINS` and set `BOOKING_APP_URL` to the deployed booking page for Stripe returns.
 
-Passengers under 2 trigger an infant car-seat modal before checkout; ages 2–11 trigger the child-seat/booster modal. Mixed groups see both notices together. The customer must acknowledge responsibility before continuing. Changing passenger details and proceeding again asks for fresh acknowledgement. The same notice is used by kiosk bookings; Hyper Core independently checks the acknowledgement when creating a booking.
+Age is not collected, stored or displayed. Customers travelling with children or infants select the corresponding checkbox to review the infant car-seat and child-seat/booster notice before checkout. They must acknowledge responsibility before continuing. The same notice is used by kiosk bookings. The declaration is used only to show the notice; the existing safety acknowledgement is saved with the booking.
 
 Checkout follows the legacy PHP booking page: editable trip/contact/passenger review, refund policy, promo/medical-support code, online card payment, and a server-quoted fare breakdown with GST and discounts. Guests can complete checkout without signing in. Paid customer bookings use Stripe card checkout only. Zero-value bookings submit requests for dispatch confirmation without charging a card. Editing details preserves the form; an unapplied promo, missing quote or unavailable payment option blocks submission. Retries reuse the existing booking request key.
 
 Guest checkout uses `/api/v1/guest/bookings/quote`, `/guest/bookings` and the booking-specific `/guest/bookings/:id/checkout` endpoints. Calls retain credentials and CSRF protection. Stripe returns are reconciled using the same browser session; if that session expires, sign in separately to manage the booking. No account is automatically authenticated or marked verified during checkout.
+
+Passenger phone numbers are stored per booking in `shuttle_booking_passengers.phone`. Optional numbers are validated and normalized to international format. Blank numbers are stored as NULL. No age is captured.

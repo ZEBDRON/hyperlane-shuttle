@@ -46,7 +46,7 @@ export class BookingPage implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly clock = localNow();
   protected readonly today = this.clock.slice(0, 10);
-  protected readonly steps = ['Trip', 'Passenger Details', 'Checkout'];
+  protected readonly steps = ['Trip', 'User Details', 'Checkout'];
   protected readonly sides = [
     { key: 'pickup', label: 'Pickup' }, { key: 'dropoff', label: 'Drop-off' },
   ] as const;
@@ -69,6 +69,7 @@ export class BookingPage implements OnInit {
   protected readonly useBooker = this.fb.control(true);
   protected readonly promo = this.fb.control('', promoCode);
   protected readonly safety = this.fb.control(false);
+  protected readonly childrenTravelling = this.fb.control(false);
   protected readonly safetyNotice = signal(false);
   protected readonly checkoutForm = this.fb.group({ promo: this.promo, safety: this.safety });
   protected readonly step = signal(0);
@@ -87,6 +88,7 @@ export class BookingPage implements OnInit {
   protected readonly pending = signal<{ input: CreateBooking; key: string; accountId: string | null } | null>(null);
   protected readonly returnId = signal('');
   protected readonly returned = signal('');
+  protected readonly paymentVerified = signal(false);
   protected readonly locations = signal<Location[]>([]);
   private readonly stops = signal<Stop[]>([]);
   private scheduleVersion = 0;
@@ -115,7 +117,7 @@ export class BookingPage implements OnInit {
     if (!this.returnId()) void this.loadCatalog();
     try {
       const account = await this.auth.me();
-      if (eligible(account)) this.account.set(account);
+      if (eligible(account)) this.applyAccount(account);
     } catch {
       // Guests can quote, book and pay without signing in.
     }
@@ -146,8 +148,7 @@ export class BookingPage implements OnInit {
   protected get total() {
     return this.passengers.controls.passengerCount.value;
   }
-  protected get passengerAges() { return this.travellers.controls.map(traveller => traveller.controls.age.value); }
-  protected get needsSafety() { return this.travellers.controls.some(traveller => traveller.controls.age.value !== null && traveller.controls.age.value < 12); }
+  protected get needsSafety() { return this.childrenTravelling.value; }
   protected get selectedLocations() {
     const { from, to } = this.trip.getRawValue();
     const [fromType, fromId] = from.split(':');
@@ -247,7 +248,8 @@ export class BookingPage implements OnInit {
 
   private travellerForm() {
     return this.fb.group({
-      fullName: ['', text(255)], age: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(120), Validators.pattern(/^\d+$/)]),
+      fullName: ['', text(255)],
+      phone: ['', bookerPhone],
     });
   }
 
@@ -315,10 +317,7 @@ export class BookingPage implements OnInit {
         }
         while (this.travellers.length > this.total) this.travellers.removeAt(this.travellers.length - 1);
         while (this.travellers.length < this.total) {
-          const traveller = this.travellerForm();
-          traveller.controls.age.addValidators(Validators.required);
-          traveller.controls.age.updateValueAndValidity();
-          this.travellers.push(traveller);
+          this.travellers.push(this.travellerForm());
         }
         this.syncTraveller();
         if (!(await this.refreshQuote())) return;
@@ -355,12 +354,23 @@ export class BookingPage implements OnInit {
 
   protected syncTraveller() {
     if (this.useBooker.value) {
-      this.travellers.at(0).patchValue({ fullName: this.booker.controls.name.value });
+      this.travellers.at(0).patchValue({ fullName: this.booker.controls.name.value, phone: this.booker.controls.phone.value });
     }
   }
 
-  protected async signedIn(account: AccountProfile) {
+  private applyAccount(account: AccountProfile) {
     this.account.set(account);
+    const details = { name: account.fullName, email: account.email, phone: account.phone ?? account.altPhone ?? '' };
+    for (const key of ['name', 'email', 'phone'] as const) {
+      const control = this.booker.controls[key];
+      // Session restoration can finish after the user has started entering details.
+      if (!control.dirty) control.setValue(details[key]);
+    }
+    this.syncTraveller();
+  }
+
+  protected async signedIn(account: AccountProfile) {
+    this.applyAccount(account);
     if (this.returnId()) await this.checkout(false);
     else if (this.pending()) await this.create();
     else await this.refreshQuote();
@@ -439,7 +449,9 @@ export class BookingPage implements OnInit {
       accountId: account?.id ?? null,
       input: {
         ...this.quoteInput(this.appliedPromo), booker,
-        travellers: this.travellers.getRawValue().map(value => ({ fullName: value.fullName.trim(), age: value.age })),
+        travellers: this.travellers.getRawValue().map(value => ({ fullName: value.fullName.trim(),
+          ...(value.phone.trim() ? { phone: parsePhone(value.phone.trim())?.number ?? value.phone.trim() } : {}),
+        })),
         childSafetyAgreed: this.safety.value, quotedTotalCents: quote.totalCents,
         paymentMethod: quote.totalCents === 0 ? 'free' : 'card',
       },
@@ -475,7 +487,9 @@ export class BookingPage implements OnInit {
     if (!result) return;
     this.pending.set(null);
     this.result.set(result);
-    this.toast.success('Your booking request was saved. Reference ' + result.bookingNumber + '.');
+    this.paymentVerified.set(false);
+    this.returned.set('');
+    if (result.paymentMethod === 'free') this.toast.success('Your booking request was submitted. No payment is required.');
     this.returnId.set(result.id);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { booking: result.id }, replaceUrl: true });
     this.focusPanel();
@@ -486,9 +500,13 @@ export class BookingPage implements OnInit {
     if (this.busy()) return;
     this.busy.set(true);
     this.errors.set([]);
+    this.paymentVerified.set(false);
     try {
       const result = await this.api.checkout(this.returnId(), start, !this.account());
       this.result.set(result);
+      // A return URL is only a hint. Success requires the reconciled server status.
+      this.paymentVerified.set(!start && this.returned() === 'success' &&
+        result.paymentMethod === 'card' && result.paymentStatus === 'paid');
       if (start && result.checkoutUrl) window.location.assign(result.checkoutUrl);
       else {
         if (start && result.status === 'pending_payment') this.errors.set(['No open checkout is available. Contact dispatch with your booking reference.']);

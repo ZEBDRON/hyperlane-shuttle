@@ -334,7 +334,6 @@ CREATE TABLE `shuttle_booking_passengers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `booking_id` int(11) NOT NULL,
   `full_name` varchar(255) NOT NULL,
-  `age` int(11) DEFAULT NULL,
   `phone` varchar(50) DEFAULT NULL,
   `notes` text DEFAULT NULL,
   `checkin_status` enum('pending','checked_in','no_show','cancelled') NOT NULL DEFAULT 'pending',

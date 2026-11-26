@@ -40,8 +40,8 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
           <label>Drop-off
             <select name="dropoff" [(ngModel)]="dropoffId" required>
               <option value="">Choose a stop</option>
+              <option value="custom">＋ Add custom address (+$20 extra)</option>
               @for (stop of dropoffStops(); track stop.id) { <option [value]="stop.id">{{ stop.name }}</option> }
-              <option value="custom">Custom address</option>
             </select>
           </label>
           @if (dropoffId === 'custom') {
@@ -57,11 +57,12 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
           @for (passenger of additionalPassengers; track passenger; let i = $index) {
             <fieldset><legend>Passenger {{ i + 2 }}</legend>
               <label>Name <input [name]="'passengerName' + i" [(ngModel)]="passenger.fullName" required maxlength="255"></label>
-              <label>Age <input [name]="'passengerAge' + i" type="number" [(ngModel)]="passenger.age" (ngModelChange)="safety = false" min="0" max="120" step="1" required></label>
+              <label>Phone number (optional) <shuttle-phone-input [name]="'passengerPhone' + i" [(ngModel)]="passenger.phone" /></label>
             </fieldset>
           }
           <label>Booker name <input name="booker" [(ngModel)]="name" required maxlength="255"></label>
           <label>Email <input name="email" type="email" [(ngModel)]="email" required maxlength="255"></label>
+          <label><input name="childrenTravelling" type="checkbox" [(ngModel)]="childrenTravelling" (ngModelChange)="safety = false"> Children or infants are travelling with us</label>
           <label>Phone <shuttle-phone-input name="phone" [(ngModel)]="phone" (changed)="total.set(null)" required /></label>
           <label><input name="terms" type="checkbox" [(ngModel)]="terms" required> I accept the booking and refund terms.</label>
           @if (total() !== null) { <p>Quoted total CAD {{ amount() }}</p> }
@@ -72,7 +73,7 @@ interface Checkout { bookingNumber: string; status: string; paymentStatus: strin
         <button type="button" (click)="initialize()" [disabled]="busy()">Start booking</button>
       }
     </main>
-    @if (safetyNotice()) { <app-passenger-safety-dialog [ages]="passengerAges" (confirmed)="confirmPassengerSafety()" (cancelled)="safetyNotice.set(false)" /> }
+    @if (safetyNotice()) { <app-passenger-safety-dialog (confirmed)="confirmPassengerSafety()" (cancelled)="safetyNotice.set(false)" /> }
   `,
   styles: [`main { max-width: 34rem; margin: 2rem auto; padding: 1rem; } form, label { display: grid; gap: .4rem; margin: .65rem 0; } button { margin-right: .5rem; } .passenger-counter{display:flex;align-items:center;gap:.5rem}.passenger-counter input{width:5rem;text-align:center}.passenger-counter button{min-width:44px;min-height:44px}`],
 })
@@ -98,7 +99,8 @@ export class KioskPage implements OnInit, OnDestroy {
   street = '';
   postal = '';
   passengerCount = 1;
-  additionalPassengers: { fullName: string; age: number | null }[] = [];
+  additionalPassengers: { fullName: string; phone: string }[] = [];
+  childrenTravelling = false;
   name = '';
   email = '';
   phone = '';
@@ -155,13 +157,12 @@ export class KioskPage implements OnInit, OnDestroy {
   dropoffStops() { return this.stops.filter(stop => stop.pointType === 'city' && stop.locationId === this.selectedDestination()?.toLocationId); }
   amount() { return ((this.total() ?? 0) / 100).toFixed(2); }
 
-  get passengerAges() { return this.additionalPassengers.map(passenger => passenger.age); }
-  get needsSafety() { return this.additionalPassengers.some(passenger => passenger.age !== null && passenger.age < 12); }
+  get needsSafety() { return this.childrenTravelling; }
 
   adjustPassengers(change: number) {
     this.passengerCount = Math.max(1, Math.min(100, this.passengerCount + change));
     while (this.additionalPassengers.length > this.passengerCount - 1) this.additionalPassengers.pop();
-    while (this.additionalPassengers.length < this.passengerCount - 1) this.additionalPassengers.push({ fullName: '', age: null });
+    while (this.additionalPassengers.length < this.passengerCount - 1) this.additionalPassengers.push({ fullName: '', phone: '' });
     this.total.set(null);
     this.safety = false;
   }
@@ -169,7 +170,7 @@ export class KioskPage implements OnInit, OnDestroy {
   async confirmPassengerSafety() { this.safety = true; this.safetyNotice.set(false); await this.submit(); }
 
   async submit() {
-    if (this.additionalPassengers.some(passenger => !passenger.fullName.trim() || !Number.isInteger(passenger.age) || passenger.age! < 0 || passenger.age! > 120)) { this.toast.error('Enter the name and age (0–120) of every additional passenger.'); return; }
+    if (this.additionalPassengers.some(passenger => !passenger.fullName.trim())) { this.toast.error('Enter the name of every additional passenger.'); return; }
     if (this.needsSafety && !this.safety) { this.safetyNotice.set(true); return; }
     await this.run(async epoch => {
       const selection = {
@@ -188,7 +189,7 @@ export class KioskPage implements OnInit, OnDestroy {
       const checkout = await this.post<Checkout>('checkout', {
         ...selection, termsAgreed: this.terms, childSafetyAgreed: this.safety, paymentMethod: 'card',
         quotedTotalCents: this.total(), booker: { name: this.name, email: this.email, phone: this.phone },
-        travellers: [{ fullName: this.name }, ...this.additionalPassengers.map(passenger => ({ fullName: passenger.fullName.trim(), age: passenger.age }))],
+        travellers: [{ fullName: this.name, phone: this.phone }, ...this.additionalPassengers.map(passenger => ({ fullName: passenger.fullName.trim(), phone: passenger.phone.trim() }))],
       }, this.requestKey);
       if (epoch !== this.epoch) return;
       this.street = this.postal = this.name = this.email = this.phone = '';
@@ -238,6 +239,7 @@ export class KioskPage implements OnInit, OnDestroy {
     this.tripId = this.pickupId = this.dropoffId = this.street = this.postal = this.name = this.email = this.phone = '';
     this.passengerCount = 1;
     this.additionalPassengers = [];
+    this.childrenTravelling = false;
     this.safety = this.terms = false;
     this.safetyNotice.set(false);
     this.requestKey = this.csrfToken = '';

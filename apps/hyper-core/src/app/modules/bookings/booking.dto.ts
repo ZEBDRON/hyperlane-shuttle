@@ -14,7 +14,7 @@ export class SavedPassengerInput {
 
 export class TravellerInput {
   @IsString() @Matches(nonBlank) @MaxLength(255) fullName: string;
-  @IsOptional() @IsInt() @Min(0) @Max(120) age?: number | null;
+  @IsOptional() @IsString() @MaxLength(50) phone?: string;
 }
 
 export class AddressInput {

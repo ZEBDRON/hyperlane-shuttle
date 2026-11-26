@@ -34,12 +34,14 @@ export class AccountPage implements OnInit {
   readonly activeTab = signal<'bookings' | 'profile' | 'help' | 'passengers'>('bookings');
   readonly profile = signal<AccountProfile | null>(null);
   readonly bookings = signal<Bookings>([]);
+  readonly bookingFilter = signal('all');
+  readonly bookingsLoadError = signal(false);
   readonly bookingGroups = computed(() => {
     const bookings = this.bookings();
     return [
       { key: 'upcoming', label: 'Upcoming', title: 'Upcoming bookings', empty: 'No upcoming confirmed bookings.',
         items: bookings.filter(booking => !['pending_payment', 'pending_confirmation', 'completed', 'cancelled', 'rejected', 'no_show'].includes(booking.status)) },
-      { key: 'pending', label: 'Pending', title: 'Pending bookings', empty: 'No pending booking requests.',
+      { key: 'pending', label: 'Pending', title: 'Awaiting payment or confirmation', empty: 'No pending booking requests.',
         items: bookings.filter(booking => ['pending_payment', 'pending_confirmation'].includes(booking.status)) },
       { key: 'completed', label: 'Completed', title: 'Completed bookings / receipts', empty: 'Completed trips and receipts will appear here.',
         items: bookings.filter(booking => booking.status === 'completed') },
@@ -47,6 +49,15 @@ export class AccountPage implements OnInit {
         items: bookings.filter(booking => ['cancelled', 'rejected', 'no_show'].includes(booking.status)) },
     ];
   });
+  readonly visibleBookingGroups = computed(() => this.bookingGroups().filter(group =>
+    this.bookingFilter() === 'all' ? group.items.length > 0 : group.key === this.bookingFilter()));
+
+  filterBookings(key: string) {
+    if (this.busy()) return;
+    this.bookingFilter.set(key);
+    this.editingBookingId.set(null);
+    this.cancellingBookingId.set(null);
+  }
   readonly editingBookingId = signal<string | null>(null);
   readonly cancellingBookingId = signal<string | null>(null);
   readonly loading = signal(true);
@@ -208,6 +219,7 @@ export class AccountPage implements OnInit {
   }
 
   async loadBookings() {
+    this.bookingsLoadError.set(false);
     try {
       const bookings: Bookings = [];
       let page = 1;
@@ -219,6 +231,7 @@ export class AccountPage implements OnInit {
       }
       this.bookings.set(bookings);
     } catch (error) {
+      this.bookingsLoadError.set(true);
       if (error instanceof HttpErrorResponse && error.status === 401) {
         await this.router.navigate(['/login'], { replaceUrl: true, queryParams: this.route.snapshot.queryParams });
       } else {
@@ -263,7 +276,7 @@ export class AccountPage implements OnInit {
       const result = await this.auth.checkout(id, true);
       if (result.checkoutUrl) window.location.assign(result.checkoutUrl);
       else {
-        if (result.paymentStatus === 'paid') this.toast.success('Payment verified.');
+        if (result.paymentStatus === 'paid') this.toast.warning('This booking has already been paid.');
         else this.toast.warning('No open checkout is available. Contact dispatch for help.');
         await this.loadBookings();
       }
@@ -306,7 +319,8 @@ export class AccountPage implements OnInit {
     if (booking && /^[1-9]\d{0,9}$/.test(booking) && (returned === 'success' || returned === 'cancel')) {
       try {
         const result = await this.auth.checkout(booking, false);
-        if (result.paymentStatus === 'paid') this.toast.success('Payment verified.');
+        if (returned === 'success' && result.paymentMethod === 'card' && result.paymentStatus === 'paid') this.toast.success('Payment successful.');
+        else if (result.paymentStatus === 'paid') this.toast.warning('This booking has already been paid.');
         else this.toast.warning('Payment has not been verified. You can resume an open checkout.');
       } catch {
         this.toast.error('Payment could not be verified yet. Check your booking or contact dispatch.');

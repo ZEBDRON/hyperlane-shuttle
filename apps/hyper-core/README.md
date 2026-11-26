@@ -284,7 +284,7 @@ The migration rejects mismatched legacy role/type combinations instead of rewrit
 
 ## Saved passenger notes cleanup
 
-Apply [20261115-remove-saved-passenger-notes.sql](database/migrations/20261115-remove-saved-passenger-notes.sql) with matching API/booking app versions installed, writers stopped and a backup verified. The saved-passenger API accepts and returns only names and phone numbers alongside its IDs; notes are no longer accepted or displayed. The migration drops only `shuttle_saved_passengers.notes`, preserving saved-passenger IDs, owners, names, phones and creation timestamps. Existing booking-specific traveller notes remain stored for history; new passenger detail requests collect names and ages only. The SQL is safe to re-run; discarded saved notes require the backup to recover.
+Apply [20261115-remove-saved-passenger-notes.sql](database/migrations/20261115-remove-saved-passenger-notes.sql) with matching API/booking app versions installed, writers stopped and a backup verified. The saved-passenger API accepts and returns only names and phone numbers alongside its IDs; notes are no longer accepted or displayed. The migration drops only `shuttle_saved_passengers.notes`, preserving saved-passenger IDs, owners, names, phones and creation timestamps. Existing booking-specific traveller notes remain stored for history; new passenger detail requests collect names and optional phone numbers. The SQL is safe to re-run; discarded saved notes require the backup to recover.
 
 ## Simplified trip locations
 
@@ -400,9 +400,9 @@ SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migra
 
 The migration can be rerun. It maps `scheduled`, `full` and `delayed` to `open`, and inactive pre-departure trips to `draft`. Existing `departed`, `completed` and `cancelled` statuses are retained even when inactive. IDs, assignments, and booking/payment references remain unchanged. No delay estimate is invented for legacy delayed trips; review them and enter the new departure time in Admin. Fresh databases already use the new structure in `schema.sql`. Earlier trip INSERT examples containing `active`, `scheduled`, `full` or `delayed` must be updated.
 
-### Single passenger count and ages
+### Single passenger count and passenger names
 
-Quote/create requests use `passengerCount` (integer 1–100, including the lead passenger), replacing `adults`, `children` and `infants`. Booking creation requires exactly that many `travellers`, each with `fullName`; every additional traveller also requires an integer `age` from 0–120. The lead passenger uses the booker name by default and does not require age. Passenger phone and notes are no longer accepted; booker contact details and booking instructions remain. If any supplied age is below 12, `childSafetyAgreed` must be true. Every traveller reserves one seat and pays the same passenger fare.
+Quote/create requests use `passengerCount` (integer 1–100, including the lead passenger), replacing `adults`, `children` and `infants`. Booking creation requires exactly that many `travellers`, each with `fullName` and an optional `phone`. Passenger age and notes are not accepted; booker contact details and booking instructions remain. The lead passenger uses the booker name by default. Child-safety notices are selected with a local children/infants declaration rather than numeric ages; the existing `childSafetyAgreed` acknowledgement is retained. Every traveller reserves one seat and pays the same passenger fare.
 
 For existing databases, stop the API/worker and apply:
 
@@ -410,7 +410,11 @@ For existing databases, stop the API/worker and apply:
 SOURCE /Users/sebinalbert/repos/hyperlane-shuttle/apps/hyper-core/database/migrations/20261122-single-passenger-count.sql;
 ```
 
-This adds nullable `shuttle_booking_passengers.age` for historical records and removes the three split-count columns from `shuttle_bookings`. Existing `passenger_total`, passenger IDs, booking links and historical phone/notes are retained. Old ages are not inferred. The script can be rerun; deploy the updated Booking/Kiosk app and API together. New databases use the revised baseline schema.
+This historical migration removes the three split-count columns from `shuttle_bookings`. Existing `passenger_total`, passenger IDs, booking links and historical phone/notes are retained. It also introduced an age column that is now retired. After this migration, apply [20261126-remove-passenger-age.sql](database/migrations/20261126-remove-passenger-age.sql) to permanently remove previously captured ages. Stop the API and worker, apply the migration, and deploy the matching Booking/Kiosk, Admin and API versions together. The removal is safe to rerun; fresh databases use the baseline schema without age.
+
+```sql
+SOURCE apps/hyper-core/database/migrations/20261126-remove-passenger-age.sql;
+```
 
 ### Normal runtime configuration
 
@@ -436,3 +440,5 @@ The public Booking app does not require sign-in at checkout. CSRF-protected and 
 A new customer receives an unverified account with an unusable password; they can sign in later using OTP. Existing active customer accounts are reused only when normalized email/phone contacts match. Guest checkout never changes an existing profile, sets verification flags, authenticates an account, or grants access to its earlier bookings. Conflicting or staff/business contacts require separate sign-in or corrected personal details. Guest promotions use the individual account type. Booking snapshots retain the contact details entered for that trip.
 
 Only bookings created through the guest endpoint are granted session-specific checkout access (up to the 20 most recent bookings). Session expiry requires normal account sign-in to recover access. Requests are limited per IP over a 15-minute window, and retries use a session-bound idempotency scope to prevent duplicate reservations. Card payments and zero-total promotions retain the same server pricing, seat locks and Stripe reconciliation checks as authenticated bookings. No new database tables or migrations are required beyond the current baseline schema.
+
+Passenger phone numbers use the existing nullable `shuttle_booking_passengers.phone` column. Booking and kiosk clients collect optional numbers with a country-code selector; Hyper Core validates nonempty numbers and saves international E.164 values. Omitted or blank numbers are saved as NULL. Name-only passenger edits retain existing numbers; sending an empty phone explicitly clears it. Booking details expose these numbers to authorized viewers. No database migration is needed.

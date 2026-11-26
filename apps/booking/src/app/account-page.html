@@ -46,10 +46,11 @@
     } @else {
       <section class="auth-card" [class.account-dashboard]="profile()" [class.dashboard-overview]="profile() && activeTab() === 'bookings'" aria-labelledby="account-title">
         @if (profile(); as account) {
-          <div class="dashboard-welcome"><p class="dashboard-eyebrow">My account</p><h1 id="account-title">Welcome, {{ account.fullName }}</h1></div>
-          @if (passengerAccount) {
-            <p>Manage your shuttle bookings, profile, and payments.</p>
-          }
+          <div class="dashboard-welcome" [class.dashboard-welcome-bookings]="activeTab() === 'bookings'">
+            <div><p class="dashboard-eyebrow">Your Hyperlane account</p><h1 id="account-title">Welcome, {{ account.fullName }}</h1>
+              <p>Your trips, all in one place.</p>
+            </div>
+          </div>
         } @else {
           <h1 id="account-title">{{ registering() && !pending() ? 'Create an account' : 'Sign in' }}</h1>
           <p>{{ registering() && !pending() ? 'Enter your details below to start setting up your Hyperlane Shuttle account.' : 'Use your phone number to receive a one-time login code.' }}</p>
@@ -77,32 +78,46 @@
             <app-help-content />
           } @else if (passengerAccount) {
             <div class="bookings-heading">
-              <h2>Your bookings</h2>
-              <button class="btn ghost" type="button" [disabled]="busy()" (click)="retryBookings()">Refresh</button>
+              <div><h2>Your bookings</h2><p>Check your trip status, manage passengers, or pick up where you left off.</p></div>
             </div>
             <section class="dashboard-stats-panel" aria-label="Booking summary">
               @for (group of bookingGroups(); track group.key) {
-                <div><strong>{{ group.items.length }}</strong><span>{{ group.label }}</span></div>
+                <button type="button" class="dashboard-stat" [disabled]="busy()" [attr.aria-pressed]="bookingFilter() === group.key" (click)="filterBookings(group.key)">
+                  <i class="pi" [class.pi-calendar]="group.key === 'upcoming'" [class.pi-clock]="group.key === 'pending'" [class.pi-check-circle]="group.key === 'completed'" [class.pi-ban]="group.key === 'cancelled'" aria-hidden="true"></i>
+                  <strong>{{ group.items.length }}</strong><span>{{ group.label }}</span>
+                </button>
               }
             </section>
+            <div class="booking-filter-bar"><span>{{ bookingFilter() === 'all' ? 'All bookings' : 'Showing ' + bookingFilter() + ' bookings' }}</span>
+              @if (bookingFilter() !== 'all') { <button class="btn ghost" type="button" [disabled]="busy()" (click)="filterBookings('all')">Show all bookings</button> }
+            </div>
+            @if (bookingsLoadError()) {
+              <div class="dashboard-empty-state"><i class="pi pi-cloud" aria-hidden="true"></i><h3>Bookings could not be loaded</h3><p>Please try again to see your latest trip details.</p>
+                <button class="btn ghost" type="button" [disabled]="busy()" (click)="retryBookings()">{{ busy() ? 'Loading…' : 'Try again' }}</button>
+              </div>
+            }
             <div class="dashboard-booking-grid">
-              @for (group of bookingGroups(); track group.key) {
+              @for (group of visibleBookingGroups(); track group.key) {
                 <section class="dashboard-booking-panel" [attr.aria-labelledby]="'heading-' + group.key">
-                  <h2 [id]="'heading-' + group.key">{{ group.title }}</h2>
+                  <h2 [id]="'heading-' + group.key">{{ group.title }} <span class="booking-group-count">{{ group.items.length }}</span></h2>
                   @for (booking of group.items; track booking.id) {
                     <article class="booking-card-small">
                       <div class="booking-card-header">
-                        <h3>{{ booking.bookingNumber }}</h3>
+                        <div><span class="booking-reference-label">Booking reference</span><h3>{{ booking.bookingNumber }}</h3></div>
                         <span class="status-pill" [attr.data-status]="booking.status">{{ statusLabel(booking.status) }}</span>
                       </div>
                       @if (booking.tripDate) {
                         <p class="booking-departure"><i class="pi pi-calendar" aria-hidden="true"></i>
                           <strong>{{ booking.tripDate | date:'MMM d, y':'UTC' }}</strong>
-                          @if (booking.departureTime) { <span>at {{ booking.departureTime.slice(0, 5) }}</span> }
+                          @if (booking.departureTime) { <span>{{ (booking.tripDate + 'T' + booking.departureTime) | date:'h:mm a':'UTC' }}</span> }
                         </p>
                       }
-                      @if (booking.passengerTotal !== undefined) { <p>Passengers <strong>{{ booking.passengerTotal }}</strong></p> }
-                      @if (booking.paymentStatus) { <p>Payment <span class="booking-status">{{ statusLabel(booking.paymentStatus) }}</span></p> }
+                      <div class="booking-card-meta">
+                        @if (booking.passengerTotal !== undefined) { <span><i class="pi pi-users" aria-hidden="true"></i> {{ booking.passengerTotal }} {{ booking.passengerTotal === 1 ? 'passenger' : 'passengers' }}</span> }
+                        @if (booking.paymentStatus) { <span><i class="pi pi-credit-card" aria-hidden="true"></i> Payment: {{ statusLabel(booking.paymentStatus) }}</span> }
+                      </div>
+                      @if (booking.status === 'pending_payment') { <p class="booking-next-action"><i class="pi pi-info-circle" aria-hidden="true"></i> Complete payment to send your request to dispatch.</p> }
+                      @if (booking.status === 'pending_confirmation') { <p class="booking-next-action">Dispatch is reviewing your request. Wait for final confirmation before travelling.</p> }
                       <div class="booking-actions">
                         @if (booking.serviceMode === 'shuttle' && ['pending_payment', 'pending_confirmation', 'confirmed'].includes(booking.status)) {
                           <button class="btn ghost" type="button" [disabled]="busy()"
@@ -124,7 +139,7 @@
                           <button class="btn primary" type="button" [disabled]="busy()" (click)="pay(booking.id)">Continue payment</button>
                         }
                         @if (booking.paymentStatus === 'paid') {
-                          <a class="btn ghost" [href]="receiptUrl(booking.id)">PDF receipt</a>
+                          <a class="btn ghost" [href]="receiptUrl(booking.id)"><i class="pi pi-download" aria-hidden="true"></i> PDF receipt</a>
                         }
                       </div>
                       @if (editingBookingId() === booking.id) {
@@ -137,12 +152,14 @@
                       }
                     </article>
                   } @empty {
-                    <p class="dashboard-empty">{{ group.empty }}</p>
+                    <div class="dashboard-empty-state"><i class="pi pi-calendar" aria-hidden="true"></i><h3>Nothing here yet</h3><p>{{ group.empty }}</p></div>
                   }
                 </section>
               }
             </div>
-            <a class="btn primary wide" routerLink="/shuttle/book">Book Airport Shuttle</a>
+            @if (!bookings().length && !bookingsLoadError()) {
+              <div class="dashboard-empty-state dashboard-first-trip"><i class="pi pi-calendar-plus" aria-hidden="true"></i><h3>Your next journey starts here</h3><p>Once you book a shuttle, you can track and manage your trips here.</p><a class="btn primary" routerLink="/shuttle/book">Find a shuttle <i class="pi pi-arrow-right" aria-hidden="true"></i></a></div>
+            }
           }
         } @else if (pending()) {
           <p class="contact-hint">Enter the code for your phone ending in {{ phoneHint }}.</p>

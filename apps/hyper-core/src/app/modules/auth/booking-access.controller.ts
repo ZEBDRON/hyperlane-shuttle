@@ -73,7 +73,7 @@ export class BookingAccess {
         WHERE (b.id=? OR b.booking_number=?) AND ${condition} ORDER BY b.id=? DESC LIMIT 1`,
       [/^[1-9]\d{0,9}$/.test(id) ? id : null,id,...params,/^[1-9]\d{0,9}$/.test(id) ? id : null]);
       if (!booking) throw new NotFoundException('Booking not found');
-      const passengers = await tx.query(`SELECT id,full_name AS fullName,age,checkin_status AS checkInStatus
+      const passengers = await tx.query(`SELECT id,full_name AS fullName,phone,checkin_status AS checkInStatus
         FROM shuttle_booking_passengers WHERE booking_id=? ORDER BY id`, [booking.id]);
       for (const key of ['id','pickupPointId','dropoffPointId']) {
         if (booking[key] != null) booking[key] = String(booking[key]);
