@@ -1,6 +1,8 @@
 import { Controller, Get, NotFoundException, Param, Req, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import PDFDocument from 'pdfkit';
+import { join } from 'node:path';
+import { drawReceipt } from './receipt-layout';
 import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 import { BookingAccess } from '../auth/booking-access.controller';
 import { cents } from '../bookings/booking-pricing';
@@ -25,14 +27,12 @@ export class ReceiptsController {
 
   @Get('receipt.pdf')
   async pdf(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Res() response: Response) {
-    const { title, lines } = await this.receipt(req, id);
-    const doc = new PDFDocument({ size: 'LETTER', margin: 54, info: { Title: title } });
+    const receipt = await this.receipt(req, id);
+    const doc = new PDFDocument({ size: 'LETTER', margin: 0, info: { Title: receipt.title } });
+    drawReceipt(doc, receipt, join(__dirname, 'assets/receipt-logo.png'));
     response.attachment('shuttle-receipt.pdf').type('application/pdf');
     doc.on('error', error => response.destroy(error));
     doc.pipe(response);
-    doc.fontSize(20).text(title).moveDown();
-    doc.fontSize(12).text('Hyperlane Shuttle').moveDown();
-    for (const [label, value] of lines) doc.text(`${label}: ${value}`).moveDown(0.35);
     doc.end();
   }
 
@@ -52,6 +52,15 @@ export class ReceiptsController {
       ['Passengers', String(booking.passengerTotal)], ['Subtotal', cad(subtotal)],
       ['Discount', cad(discount)], ['GST', cad(tax)], ['Total paid', cad(total)],
     ];
-    return { title: 'Shuttle payment receipt', lines };
+    return {
+      title: 'Shuttle payment receipt', lines,
+      bookingNumber: String(booking.bookingNumber), passengerName: booking.bookerName,
+      phone: booking.bookerPhone, email: booking.bookerEmail,
+      from: booking.fromName, to: booking.toName,
+      pickup: booking.pickupAddress || booking.pickupName,
+      dropoff: booking.dropoffAddress || booking.dropoffName,
+      date: booking.tripDate, time: booking.departureTime,
+      subtotal, customFee: cents(booking.customLocationFee ?? 0), discount, tax, total,
+    };
   }
 }

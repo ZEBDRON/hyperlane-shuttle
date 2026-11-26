@@ -59,12 +59,13 @@ export class BookingAccess {
       const [booking] = await tx.query(`SELECT ${fields},
         ${hasRevision ? 'b.hyper_core_revision' : '0'} AS revision,
         b.passenger_total AS passengerCount,
+        trip_from.name AS fromName,trip_to.name AS toName,
         b.pickup_point_id AS pickupPointId,b.dropoff_point_id AS dropoffPointId,
         CAST(pa.id AS CHAR) AS pickupAddressId,CAST(da.id AS CHAR) AS dropoffAddressId,
         COALESCE(pa.address_line1,pp.name) AS pickupName,COALESCE(da.address_line1,dp.name) AS dropoffName,
         IF(pa.id IS NULL,NULL,CONCAT_WS(', ',pa.address_line1,pa.city,pa.province,NULLIF(pa.postal_code,''))) AS pickupAddress,
         IF(da.id IS NULL,NULL,CONCAT_WS(', ',da.address_line1,da.city,da.province,NULLIF(da.postal_code,''))) AS dropoffAddress
-        ${user.role === 'driver' ? '' : ',b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,b.customer_notes AS notes,b.total_amount AS totalAmount,b.subtotal_amount AS subtotalAmount,b.discount_amount AS discountAmount,b.promo_code AS promoCode,b.payment_status AS paymentStatus'}
+        ${user.role === 'driver' ? '' : ',b.booker_name AS bookerName,b.booker_email AS bookerEmail,b.booker_phone AS bookerPhone,b.customer_notes AS notes,b.total_amount AS totalAmount,b.subtotal_amount AS subtotalAmount,b.custom_location_fee AS customLocationFee,b.discount_amount AS discountAmount,b.promo_code AS promoCode,b.payment_status AS paymentStatus'}
         ${from}
         LEFT JOIN shuttle_pickup_points pp ON pp.id=b.pickup_point_id
         LEFT JOIN shuttle_pickup_points dp ON dp.id=b.dropoff_point_id
