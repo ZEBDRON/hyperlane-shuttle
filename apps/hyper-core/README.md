@@ -196,6 +196,12 @@ For deployment, set the API's HTTPS URL in each app's [Angular environment file]
 
 For a file-based staging deployment, copy [`.env.staging.example`](.env.staging.example) to `.env.staging` and fill in the staging database credentials and session secret. Host environment variables can override the selected file. A configured Stripe secret key enables card checkout; configure the endpoint webhook secret to receive verified payment events.
 
+The staging admin origin is `https://admin-staging.hyperlane.ca`. Set `ADMIN_APP_URL` to this origin and include it in `CORS_ORIGINS`, preserving the booking and driver origins. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for the Web OAuth client whose registered redirect URI is `https://admin-staging.hyperlane.ca/auth/callback`.
+
+The staging template assumes one trusted HTTPS reverse proxy (`TRUST_PROXY_HOPS=1`). Match that value to the actual API proxy chain and keep the Node port private so clients cannot spoof forwarded headers. The proxy must forward the original HTTPS protocol; otherwise Express will not issue secure session cookies and sign-in will fail. Keep `SESSION_COOKIE_SECURE=true` and `SESSION_COOKIE_SAME_SITE=lax` for these HTTPS hosts on `hyperlane.ca`; cookies remain scoped to the API host.
+
+Build with `node apps/hyper-core/scripts/run.cjs build staging`, then start the compiled API with `npm run hyper-core:staging` in the backend hosting environment. Restart it after changing environment settings. Deploying the Angular admin files alone does not restart or configure Hyper Core. The backend host must support a persistent Node process and access to the staging MariaDB database.
+
 ## Passenger booking cancellation
 
 `POST /api/v1/bookings/:id/cancel` cancels a booking owned by the signed-in customer, hotel, or corporate account. Send the session cookie and `X-CSRF-Token` header, with the latest booking revision from `GET /api/v1/bookings/:id`.
@@ -351,7 +357,7 @@ Use a Google OAuth client of type **Web application**. In Google Cloud, configur
 | Environment | Authorized JavaScript origin | Authorized redirect URI |
 | --- | --- | --- |
 | Local | `http://localhost:4201` | `http://localhost:4201/auth/callback` |
-| Staging | `https://admin.staging.hyperlane.ca` | `https://admin.staging.hyperlane.ca/auth/callback` |
+| Staging | `https://admin-staging.hyperlane.ca` | `https://admin-staging.hyperlane.ca/auth/callback` |
 
 For production, substitute the actual admin origin. `ADMIN_APP_URL` must match an entry in `CORS_ORIGINS`; hosted deployments require HTTPS. Configure the OAuth consent screen and, while the Google project is in testing, add the administrators as test users. Restart Hyper Core after changing credentials. The admin host must serve `index.html` for `/auth/callback`; the deployment script supplies the SPA rewrite rules.
 
