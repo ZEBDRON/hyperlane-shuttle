@@ -16,12 +16,6 @@ export class AdminAuthClient {
     return firstValueFrom(this.http.get<AccountProfile>(this.base + '/admin/auth/me', this.options));
   }
 
-  async authenticate(path: 'login', body: { email: string; password: string }) {
-    const session = await this.write<AuthSession>('/admin/auth/' + path, body, 'POST');
-    this.csrfToken = session.csrfToken;
-    return session.profile;
-  }
-
   googleOptions() {
     return firstValueFrom(this.http.get<{ enabled: boolean }>(this.base + '/admin/auth/google', this.options));
   }

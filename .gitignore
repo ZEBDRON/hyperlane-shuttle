@@ -62,4 +62,15 @@ sldc/phase-0/__pycache__/
 # HyperCore runtime logs
 /logs/
 
-/scripts/
+/scripts/*
+!/scripts/deploy-hyper-core.sh
+!/scripts/staging/
+/scripts/staging/*
+!/scripts/staging/deploy-hyper-core.sh
+!/scripts/prod/
+/scripts/prod/*
+!/scripts/prod/deploy-hyper-core.sh
+!/scripts/systemd/
+/scripts/systemd/*
+!/scripts/systemd/hyper-core-api@.service
+!/scripts/systemd/hyper-core-worker@.service

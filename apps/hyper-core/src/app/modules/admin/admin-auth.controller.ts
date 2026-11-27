@@ -4,7 +4,6 @@ import { randomBytes } from 'node:crypto';
 import { Request, Response } from 'express';
 import { Configuration } from '../../shared/configuration/configuration';
 import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
-import { LoginInput } from '../auth/auth.dto';
 import { AuthService } from '../auth/auth.service';
 import { AdminGoogleAuth, GoogleCallbackInput } from './admin-google-auth';
 import { ADMIN_ROLES } from './admin.roles';
@@ -17,13 +16,6 @@ export class AdminAuthController {
   csrf(@Req() request: Request) {
     request.session.csrfToken ??= randomBytes(32).toString('hex');
     return { csrfToken: request.session.csrfToken };
-  }
-
-  @Post('login')
-  @HttpCode(200)
-  login(@Req() request: Request, @Body() input: LoginInput) {
-    // Check the role before rotating or authenticating the session.
-    return this.auth.login(request, input, ADMIN_ROLES);
   }
 
   @Get('google')

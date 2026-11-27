@@ -2,35 +2,31 @@
   <div class="session-loader"><img class="brand-logo" src="hyperlane-logo.png" alt="Hyperlane Solutions" width="72" height="72"><p>Opening your workspace…</p><i class="pi pi-spin pi-spinner"></i></div>
 } @else if (!profile()) {
   <main class="auth-layout">
-    <section class="auth-card" aria-labelledby="login-title">
+    <div class="login-shell">
+    <section class="auth-card" aria-labelledby="login-title" aria-describedby="login-description" [attr.aria-busy]="busy()">
       <div class="brand login-brand">
         <img class="brand-logo" src="hyperlane-logo.png" alt="" width="64" height="64">
         <span>Hyperlane<small>Solutions</small></span>
       </div>
-      <h1 id="login-title">Admin sign in</h1>
+      <div class="login-heading">
+        <span class="login-eyebrow">ADMIN WORKSPACE</span>
+        <h1 id="login-title">Welcome back.</h1>
+        <p id="login-description">Your shuttle operations, all in one place.<br>Sign in to get started.</p>
+      </div>
       @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
-      <form #login="ngForm" (ngSubmit)="login.valid && signIn()" [attr.aria-busy]="busy()">
-        <label for="email">Email address</label>
-        <div class="input-icon">
-          <i class="pi pi-envelope" aria-hidden="true"></i>
-          <input id="email" name="email" type="email" email required [(ngModel)]="email" autocomplete="username" placeholder="Enter your admin email" [disabled]="busy()" autocapitalize="none" spellcheck="false">
-        </div>
-        <label for="password">Password</label>
-        <div class="input-icon">
-          <i class="pi pi-lock" aria-hidden="true"></i>
-          <input id="password" name="password" [type]="showPassword ? 'text' : 'password'" required [(ngModel)]="password" autocomplete="current-password" placeholder="Enter your password" [disabled]="busy()">
-          <button type="button" class="icon-button" (click)="showPassword = !showPassword" [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'" [attr.aria-pressed]="showPassword"><i class="pi" [class.pi-eye]="!showPassword" [class.pi-eye-slash]="showPassword" aria-hidden="true"></i></button>
-        </div>
-        <button class="button primary sign-in" type="submit" [disabled]="busy() || !login.valid">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
-      </form>
       @if (googleEnabled()) {
-        <div class="login-divider"><span>or</span></div>
         <button type="button" class="google-sign-in" (click)="signInWithGoogle()" [disabled]="busy()">
           <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6C44.4 38.03 46.98 31.89 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-          <span>Sign in with Google</span>
+          <span aria-live="polite">{{ busy() ? 'Connecting to Google…' : 'Sign in with Google' }}</span>
+          @if (busy()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> }
         </button>
+      } @else {
+        <p class="message error" role="alert">Google sign-in is unavailable. Please refresh and try again.</p>
       }
+      <div class="login-access"><i class="pi pi-shield" aria-hidden="true"></i><p>For authorized administrators.<br>Use your approved Google account.</p></div>
     </section>
+    <footer class="login-footer"><span>Hyperlane Solutions</span><span class="login-footer-dot" aria-hidden="true">·</span><span>Shuttle operations</span></footer>
+    </div>
   </main>
 } @else {
   <div class="app-shell">

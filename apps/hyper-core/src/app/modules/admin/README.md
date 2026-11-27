@@ -4,12 +4,12 @@ Admin HTTP entry points live in `modules/admin` under `/api/v1/admin`. Booking/c
 
 ## Authentication
 
-The admin password login follows the legacy `admin-login.php`: trim/lowercase email, verify a PHP-compatible bcrypt password, require an active account, regenerate the session ID, and issue a new CSRF token. Unlike the PHP redirect flow, non-admin credentials are rejected before a session is authenticated. Errors do not distinguish unknown email, invalid password, inactive account or a disallowed role. Existing password/IP rate limits apply.
+Admin sign-in uses Google only. Verified Google identities must match an existing active admin account. Staging and production accept only `@hyperlane.ca` Google Workspace accounts and `sebinalb@gmail.com`. Development also accepts other verified Gmail and Workspace accounts. Password login cannot authenticate admins through either the admin or shared auth namespace.
 
 Allowed roles: `super_admin`, `airport_admin`, `dispatcher`, `read_only`. Read-only users can view data but cannot mutate it. Account activation is restricted to super admins. Session validation reloads the account on each request, so account deactivation and password-version changes still revoke access.
 
 1. `GET /api/v1/admin/auth/csrf` with credentials; keep the session cookie and returned `csrfToken`.
-2. `POST /api/v1/admin/auth/login` with `{ "email": "…", "password": "…" }`, the cookie, `X-CSRF-Token`, and an allowed `Origin`.
+2. `POST /api/v1/admin/auth/google/start` with the cookie, `X-CSRF-Token`, and an allowed `Origin`. Redirect to the returned Google URL, then submit the returned code/state to `POST /api/v1/admin/auth/google/callback`.
 3. Use the **new** CSRF token returned by login for subsequent writes.
 4. `GET /api/v1/admin/auth/me` restores a session; `POST /api/v1/admin/auth/logout` destroys it and clears the cookie.
 
@@ -22,7 +22,9 @@ All endpoints below require an admin session except CSRF bootstrap and login. Al
 | Method | Path relative to `/api/v1/admin` | Access / behavior |
 | --- | --- | --- |
 | GET | `/auth/csrf` | Session-bound CSRF bootstrap |
-| POST | `/auth/login` | Admin email/password login |
+| GET | `/auth/google` | Google sign-in availability |
+| POST | `/auth/google/start` | Begin session-bound Google sign-in |
+| POST | `/auth/google/callback` | Verify code/state and authenticate an allowed active admin |
 | GET | `/auth/me` | Current admin profile |
 | POST | `/auth/logout` | End admin account session |
 | GET | `/dashboard` | Summary, status distribution, next 5 trips, next 6 bookings, missing assignments |
@@ -78,4 +80,4 @@ Airports and cities are types in `shuttle_locations`. Their catalog endpoints ar
 
 Trip forms and payloads use only `from_location_id` and `to_location_id`. The backend joins unified locations for endpoint types, city and direction; those values remain in read responses but are not stored on trips. Creating a trip requires an airport/city pair, and location types are immutable.
 
-Admin Google sign-in is described in the [Hyper Core setup guide](../../../../README.md#admin-google-sign-in). It uses existing active admin accounts and permissions, with password sign-in retained. Enable it through backend OAuth configuration; no admin registration or schema migration is added.
+Admin Google sign-in is described in the [Hyper Core setup guide](../../../../README.md#admin-google-sign-in). It uses existing active admin accounts and permissions, with Google as the sole sign-in method. Enable it through backend OAuth configuration; no admin registration or schema migration is added.

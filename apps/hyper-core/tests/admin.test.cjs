@@ -70,7 +70,7 @@ const request = () => {
   const req = { ip: '127.0.0.1', session: { regenerate(done) { calls.regenerated++; done(); }, save(done) { calls.saved++; done(); }, destroy(done) { calls.destroyed++; done(); } } };
   return { req, calls };
 };
-function authFixture(user = account, attempts = 1) {
+function authFixture(user = account, attempts = 1, appEnv = 'development') {
   const queries = [];
   const db = { manager: {}, transaction: async fn => fn(db), query: async (sql, args) => {
     queries.push({ sql, args });
@@ -78,7 +78,7 @@ function authFixture(user = account, attempts = 1) {
     if (sql.includes('WHERE u.email=')) return user ? [user] : [];
     return [];
   } };
-  return { service: new AuthService(db, config, {}), queries };
+  return { service: new AuthService(db, { ...config, get: key => key === 'appEnv' ? appEnv : config.get(key) }, {}), queries };
 }
 const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
 const validate = (value, metatype) => validation.transform(value, { type: 'query', metatype });
@@ -87,11 +87,11 @@ function allowed(controller, method, role) {
     switchToHttp: () => ({ getRequest: () => ({ principal: { role } }) }) });
 }
 
-test('PHP-compatible active admin login normalizes email, rotates session and returns no password hash', async () => {
-  const { service, queries } = authFixture();
+test('PHP-compatible customer login normalizes email, rotates session and returns no password hash', async () => {
+  const { service, queries } = authFixture({ ...account, role: 'customer' });
   const { req, calls } = request();
-  const result = await service.login(req, { email: ' ADMIN@EXAMPLE.COM ', password }, ADMIN_ROLES);
-  assert.equal(result.profile.role, 'super_admin');
+  const result = await service.login(req, { email: ' ADMIN@EXAMPLE.COM ', password });
+  assert.equal(result.profile.role, 'customer');
   assert.equal(result.profile.id, '12');
   assert.equal(result.profile.password_hash, undefined);
   assert.equal(result.csrfToken.length, 64);
@@ -100,16 +100,14 @@ test('PHP-compatible active admin login normalizes email, rotates session and re
   assert(queries.some(q => q.sql.includes('WHERE u.email=') && q.args[0] === 'admin@example.com'));
 });
 
-test('all admin roles can sign in; customer and driver credentials cannot create admin sessions', async () => {
+test('password login rejects every admin role even through the shared auth endpoint', async () => {
   for (const role of ADMIN_ROLES) {
-    const { req } = request();
-    assert.equal((await authFixture({ ...account, role }).service.login(req, { email: account.email, password }, ADMIN_ROLES)).profile.role, role);
-  }
-  for (const role of ['customer', 'hotel', 'corporate', 'driver']) {
-    const { req, calls } = request();
-    await assert.rejects(authFixture({ ...account, role }).service.login(req, { email: account.email, password }, ADMIN_ROLES), e => e.getStatus() === 401);
-    assert.equal(calls.regenerated, 0);
-    assert.equal(req.session.userId, undefined);
+    for (const roles of [undefined, ADMIN_ROLES]) {
+      const { req, calls } = request();
+      await assert.rejects(authFixture({ ...account, role }).service.login(req, { email: account.email, password }, roles), e => e.getStatus() === 401);
+      assert.equal(calls.regenerated, 0);
+      assert.equal(req.session.userId, undefined);
+    }
   }
 });
 
@@ -220,7 +218,8 @@ test('AdminModule resolves Nest dependencies and registers each admin route once
     await app.init();
     const express = app.getHttpAdapter().getInstance();
     const routes = (express.router?.stack ?? express._router.stack).filter(layer => layer.route).map(layer => ({ path: layer.route.path, methods: Object.keys(layer.route.methods) }));
-    for (const [method, route] of [['get', '/admin/auth/csrf'], ['post', '/admin/auth/login'], ['get', '/admin/auth/me'], ['post', '/admin/auth/logout'], ['get', '/admin/bookings'], ['get', '/admin/bookings/:id'], ['patch', '/admin/bookings/:id/status'], ['get', '/admin/dashboard'], ['get', '/admin/catalog/:resource'], ['post', '/admin/catalog/:resource'], ['put', '/admin/catalog/:resource/:id'], ['put', '/admin/accounts/:id/active'], ['get', '/admin/drivers'], ['post', '/auth/login'], ['get', '/bookings'], ['get', '/catalog/:resource']]) {
+    assert(!routes.some(r => r.path === '/api/v1/admin/auth/login'));
+    for (const [method, route] of [['get', '/admin/auth/csrf'], ['get', '/admin/auth/me'], ['post', '/admin/auth/logout'], ['get', '/admin/bookings'], ['get', '/admin/bookings/:id'], ['patch', '/admin/bookings/:id/status'], ['get', '/admin/dashboard'], ['get', '/admin/catalog/:resource'], ['post', '/admin/catalog/:resource'], ['put', '/admin/catalog/:resource/:id'], ['put', '/admin/accounts/:id/active'], ['get', '/admin/drivers'], ['post', '/auth/login'], ['get', '/bookings'], ['get', '/catalog/:resource']]) {
       assert.equal(routes.filter(r => r.path === '/api/v1' + route && r.methods.includes(method)).length, 1, `${method} ${route}`);
     }
   } finally { await app.close(); }
@@ -770,6 +769,44 @@ test('Google endpoints disable cleanly without credentials and callback DTO reje
   await assert.rejects(service.start(request().req), error => error.getStatus() === 503);
   await assert.rejects(validation.transform({ code: '', state: 'state' }, { type: 'body', metatype: GoogleCallbackInput }));
   await assert.rejects(validation.transform({ code: 'code', state: 'state', access_token: 'forged' }, { type: 'body', metatype: GoogleCallbackInput }));
+});
+
+test('hosted Google admin login accepts only hyperlane.ca and the exact Gmail exception', async () => {
+  for (const environment of ['staging', 'production']) {
+    for (const email of ['admin@hyperlane.ca', 'SEBINALB@gmail.com', 'ADMIN@HYPERLANE.CA']) {
+      const { req, calls } = request();
+      await authFixture({ ...account, email: email.toLowerCase() }, 1, environment).service.loginGoogleAdmin(req, email);
+      assert.equal(calls.regenerated, 1);
+    }
+    for (const email of ['admin@gmail.com', 'sebinalb+admin@gmail.com', 'sebinalb@googlemail.com', 'admin@sub.hyperlane.ca', 'admin@hyperlane.ca.evil.com', 'admin@evilhyperlane.ca', 'admin@other.ca']) {
+      const { req, calls } = request();
+      const { service, queries } = authFixture({ ...account, email }, 1, environment);
+      await assert.rejects(service.loginGoogleAdmin(req, email), e => e.getResponse().code === 'GOOGLE_ADMIN_EMAIL_NOT_ALLOWED');
+      assert.equal(calls.regenerated, 0);
+      assert.equal(queries.length, 0);
+    }
+    for (const user of [null, { ...account, is_active: 0 }]) {
+      await assert.rejects(authFixture(user, 1, environment).service.loginGoogleAdmin(request().req, 'sebinalb@gmail.com'), e => e.getStatus() === 401);
+    }
+  }
+  await authFixture().service.loginGoogleAdmin(request().req, 'admin@gmail.com');
+});
+
+test('hosted OAuth callback requires the hyperlane.ca Workspace claim before authenticating', async t => {
+  const original = global.fetch; t.after(() => { global.fetch = original; });
+  let identity, authenticated = 0;
+  global.fetch = async url => ({ ok: true, json: async () => url.endsWith('/token') ? { access_token: 'token', token_type: 'Bearer' } : identity });
+  for (const environment of ['staging', 'production']) {
+    const service = new AdminGoogleAuth({ get: key => key === 'appEnv' ? environment : { clientId: 'client', clientSecret: 'secret', redirectUri: 'https://admin-staging.hyperlane.ca/auth/callback' } },
+      { limitAdminGoogle: async () => {}, loginGoogleAdmin: async () => { authenticated++; } });
+    for (const hd of [undefined, 'other.ca', 'hyperlane.ca']) {
+      identity = { sub: 'subject', email: 'admin@hyperlane.ca', email_verified: true, hd };
+      const { req } = request(); req.session.adminGoogle = { state: 'state', verifier: 'pkce', expires: Date.now() + 60000 };
+      if (hd === 'hyperlane.ca') await service.finish(req, { code: 'code', state: 'state' });
+      else await assert.rejects(service.finish(req, { code: 'code', state: 'state' }), e => e.getStatus() === 401);
+    }
+  }
+  assert.equal(authenticated, 2);
 });
 
 test('Google admin login distinguishes unprovisioned and inactive accounts without creating one', async () => {

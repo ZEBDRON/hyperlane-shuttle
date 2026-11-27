@@ -2,6 +2,10 @@
 
 Run `npx nx serve admin` from the repository root and open `http://localhost:4201`.
 
+## Admin sign-in
+
+Admin access uses Google only. Staging and production accept `@hyperlane.ca` Google Workspace accounts each must already be registered as an active administrator. Development also accepts other verified Gmail or Google Workspace administrator accounts. Configure OAuth credentials and the callback URL on Hyper Core as described in its README.
+
 ## Google Maps location search
 
 The location name field supports Google Places Autocomplete (New). Select an airport or city, type at least two characters, and choose a suggestion. The primary place name is used intact (for example, `Prince Rupert`), without the address/province suffix. Search matches the selected location type worldwide, with Canadian region formatting. There is no country restriction. The name remains editable; manual entry works if Maps is unavailable. Existing location names are not looked up automatically.

@@ -34,6 +34,7 @@ test('admin client uses isolated URLs, shared CSRF bootstrap and credentialed re
     request: (method, url, options) => { writes.push({ method, url, options }); return of({ ok: true }); },
   };
   const client = createClient(http);
+  assert.equal(client.authenticate, undefined);
   await Promise.all([client.write('/admin/bookings/1/status', {}, 'PATCH'), client.write('/admin/catalog/trips/1', {}, 'PUT')]);
   assert.equal(reads.length, 1);
   assert.equal(reads[0].url, 'http://localhost:3000/api/v1/admin/auth/csrf');
@@ -44,14 +45,14 @@ test('admin client uses isolated URLs, shared CSRF bootstrap and credentialed re
   await assert.rejects(client.write('/bookings/1/status', {}, 'PATCH'), /Admin API path required/);
 });
 
-test('login rotates CSRF token and logout invalidates the cached token', async () => {
+test('Google login rotates CSRF token and logout invalidates the cached token', async () => {
   let reads = 0;
   const calls = [];
   const client = createClient({
     get: () => { reads++; return of({ csrfToken: 'bootstrap' }); },
-    request: (method, url, options) => { calls.push({ url, options }); return of(url.endsWith('/login') ? { profile: { role: 'super_admin' }, csrfToken: 'rotated' } : {}); },
+    request: (method, url, options) => { calls.push({ url, options }); return of(url.endsWith('/google/callback') ? { profile: { role: 'super_admin' }, csrfToken: 'rotated' } : {}); },
   });
-  assert.equal((await client.authenticate('login', { email: 'admin@example.com', password: 'test' })).role, 'super_admin');
+  assert.equal((await client.finishGoogle('code', 'state')).role, 'super_admin');
   await client.logout();
   assert.equal(calls[1].url, 'http://localhost:3000/api/v1/admin/auth/logout');
   assert.equal(calls[1].options.headers['X-CSRF-Token'], 'rotated');

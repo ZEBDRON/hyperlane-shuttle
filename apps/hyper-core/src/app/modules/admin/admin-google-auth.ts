@@ -78,12 +78,15 @@ export class AdminGoogleAuth {
     } catch {
       throw new UnauthorizedException('Google sign-in could not be verified. Please try again.');
     }
-    // Google is authoritative for Gmail and verified Workspace addresses. A Google
-    // account registered with an unrelated third-party email needs password login.
+    // Google must be authoritative for the verified Gmail or Workspace address.
     if (!identity || typeof identity.sub !== 'string' || !identity.sub || identity.email_verified !== true ||
       typeof identity.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity.email) ||
       (!identity.email.toLowerCase().endsWith('@gmail.com') && !(typeof identity.hd === 'string' && identity.hd))) {
-      throw new UnauthorizedException('Use a verified Gmail or Google Workspace admin account, or sign in with your password.');
+      throw new UnauthorizedException('Use a verified Gmail or Google Workspace admin account.');
+    }
+    if (['staging', 'production'].includes(this.config.get<string>('appEnv') ?? '') &&
+        identity.email.toLowerCase().endsWith('@hyperlane.ca') && identity.hd?.toLowerCase() !== 'hyperlane.ca') {
+      throw new UnauthorizedException('Use your hyperlane.ca Google Workspace account.');
     }
     return this.auth.loginGoogleAdmin(request, identity.email);
   }

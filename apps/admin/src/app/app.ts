@@ -46,9 +46,6 @@ export class App implements OnInit, OnDestroy {
     private sessionVersion = 0;
     private filterTimer?: ReturnType<typeof setTimeout>;
     view: View = 'Dashboard';
-    email = '';
-    password = '';
-    showPassword = false;
     search = '';
     status = '';
     cityFilter = '';
@@ -114,7 +111,7 @@ export class App implements OnInit, OnDestroy {
             if (target.origin !== 'https://accounts.google.com' || target.pathname !== '/o/oauth2/v2/auth') throw new Error('Invalid sign-in destination');
             window.location.assign(target.toString());
         } catch {
-            this.error.set('Unable to start Google sign-in. Please try again or sign in with your password.');
+            this.error.set('Unable to start Google sign-in. Please try again.');
             this.busy.set(false);
         }
     }
@@ -144,22 +141,6 @@ export class App implements OnInit, OnDestroy {
         return `${Number(hour) % 12 || 12}:${min} ${Number(hour) >= 12 ? 'PM' : 'AM'}`;
     }
     day(value: string | null) { return (value || '').slice(0, 10); }
-    async signIn() {
-        if (this.busy())
-            return;
-        this.busy.set(true);
-        this.error.set('');
-        try {
-            await this.accept(await this.auth.authenticate('login', { email: this.email.trim(), password: this.password }));
-            this.password = '';
-        }
-        catch (e) {
-            this.error.set(e instanceof HttpErrorResponse && e.status === 401 ? 'Email or password is incorrect. Please try again.' : 'Sign-in failed. Check your connection and try again.');
-        }
-        finally {
-            this.busy.set(false);
-        }
-    }
     private async accept(account: AccountProfile) {
         if (!['super_admin', 'airport_admin', 'dispatcher', 'read_only'].includes(account.role)) {
             await this.auth.logout();
@@ -190,7 +171,7 @@ export class App implements OnInit, OnDestroy {
         this.view = 'Dashboard';
         this.loading.set(false);
         this.search = this.status = this.cityFilter = this.date = this.assignmentFilter = '';
-        this.accountId = this.accountName = this.password = this.email = '';
+        this.accountId = this.accountName = '';
         this.page = 1;
     }
     async signOut() {

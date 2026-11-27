@@ -51,7 +51,7 @@ export class AuthService {
   private readonly otp: Configuration['otp'];
   private readonly emailPolicy: CustomerEmailPolicy;
 
-  constructor(private readonly db: DataSource, config: ConfigService, private readonly delivery: OtpDelivery) {
+  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly delivery: OtpDelivery) {
     this.secret = config.getOrThrow<Configuration['session']>('session').secret;
     this.otp = config.getOrThrow<Configuration['otp']>('otp');
     this.emailPolicy = new CustomerEmailPolicy(config.get?.('appEnv'));
@@ -86,7 +86,7 @@ export class AuthService {
     await this.limit('password-ip', request.ip ?? '', 60);
     await this.limit('password-account', email, 10);
     const [user] = await this.db.query(`${sessionAccount} WHERE u.email=? LIMIT 1`, [email]) as Account[];
-    if (!await this.verifyPassword(input.password, user?.password_hash) || !user?.is_active || (allowedRoles && !allowedRoles.includes(user.role))) {
+    if (!await this.verifyPassword(input.password, user?.password_hash) || !user?.is_active || accountKind(user.role) === 'admin' || (allowedRoles && !allowedRoles.includes(user.role))) {
       throw new UnauthorizedException('Invalid email or password');
     }
     // Keep compatible PHP hashes during coexistence.
@@ -99,6 +99,10 @@ export class AuthService {
 
   async loginGoogleAdmin(request: Request, email: string) {
     const normalized = email.trim().toLowerCase();
+    if (['staging', 'production'].includes(this.config.get?.<string>('appEnv') ?? '') &&
+        normalized !== 'sebinalb@gmail.com' && !/^[^\s@]+@hyperlane\.ca$/.test(normalized)) {
+      throw new UnauthorizedException({ code: 'GOOGLE_ADMIN_EMAIL_NOT_ALLOWED', message: 'Use a hyperlane.ca Google account or sebinalb@gmail.com.' });
+    }
     await this.limit('admin-google-account', normalized, 10);
     const [user] = await this.db.query(`SELECT ${accountProjection('admin')}, HEX(a.revision) AS revision
       FROM shuttle_admins u LEFT JOIN hyper_core_auth_accounts a ON a.user_id=u.id WHERE u.email=? LIMIT 1`, [normalized]) as Account[];
@@ -303,7 +307,7 @@ export class AuthService {
 
   private otpAllowed(user: Account, channel: OtpChannel) {
     if (accountKind(user.role) === 'admin') return false;
-    // Drivers may use OTP on previously verified contacts. Admins use passwords only.
+    // Drivers may use OTP on previously verified contacts. Admins use Google only.
     return ['customer', 'hotel', 'corporate'].includes(user.role) ||
       (channel === 'email' ? user.email_verified === 1 : user.phone_verified === 1);
   }

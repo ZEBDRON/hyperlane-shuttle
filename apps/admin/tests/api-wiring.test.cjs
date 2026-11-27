@@ -293,7 +293,7 @@ test('Google sign-in validates the navigation target and recovers when unavailab
 });
 
 test('Google callback displays the actual account or session error instead of a generic failure', async () => {
-  for (const message of ['No admin account is registered for this Google email.', 'Your admin account is inactive.', 'Google sign-in expired. Please try again.']) {
+  for (const message of ['No admin account is registered for this Google email.', 'Your admin account is inactive.', 'Google sign-in expired. Please try again.', 'Use a hyperlane.ca Google account or sebinalb@gmail.com.']) {
     const browser = { location: { pathname: '/auth/callback', search: '?code=code&state=state' }, history: { replaceState() {} } };
     const error = new HttpErrorResponse(); error.status = 401; error.error = { message };
     const auth = { finishGoogle: async () => { throw error; }, googleOptions: async () => ({ enabled: true }) };
