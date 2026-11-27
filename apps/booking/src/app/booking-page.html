@@ -177,12 +177,22 @@
                         </select>
                         <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.pointId }" />
                       </label>
+                      @if (canCustomize(side.key)) {
+                        <button class="btn ghost custom-address-button" type="button"
+                          [attr.aria-expanded]="trip.controls[side.key].controls.pointId.value === 'custom'"
+                          (click)="addCustomAddress(side.key)">
+                          <i class="pi pi-map-marker" aria-hidden="true"></i> Add custom address (+$20)
+                        </button>
+                      }
                       @if (trip.controls[side.key].controls.pointId.value === 'custom') {
                         <fieldset class="custom-address">
                           <legend>{{ side.label }} custom location</legend>
-                          <label>Address Line 1 <input formControlName="addressLine1" autocomplete="address-line1" maxlength="255" required>
+                          <div class="custom-address-search">
+                            <app-address-search [inputId]="side.key + '-address-line-1'" [city]="stopCity(side.key)"
+                              [control]="trip.controls[side.key].controls.addressLine1"
+                              (selected)="useSuggestedAddress(side.key, $event)" (selecting)="selectingAddress.set($event)" />
                             <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.addressLine1 }" />
-                          </label>
+                          </div>
                           <label>City <input formControlName="city" autocomplete="address-level2" maxlength="100" required>
                             <ng-container *ngTemplateOutlet="fieldError; context: { control: trip.controls[side.key].controls.city }" />
                           </label>
@@ -209,7 +219,7 @@
                 <small id="passenger-count-hint">Include yourself. Every passenger needs a seat.</small>
                 <ng-container *ngTemplateOutlet="fieldError; context: { control: passengers.controls.passengerCount }" />
               </div>
-              <div class="step-actions single"><button class="btn primary" type="submit" [disabled]="loadingTrips()">Next →</button></div>
+              <div class="step-actions single"><button class="btn primary" type="submit" [disabled]="loadingTrips() || selectingAddress()">Next →</button></div>
             </form>
           }
           @case (1) {

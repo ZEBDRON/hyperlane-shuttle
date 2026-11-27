@@ -32,6 +32,10 @@ Run the following commands from the repository root.
 
 4. Open [http://localhost:4200](http://localhost:4200). The browser calls HyperCore directly at `http://localhost:3000/api/v1`. Keep `http://localhost:4200` in HyperCore’s `CORS_ORIGINS` for credentialed requests.
 
+### Google Places address search
+
+Set `googleMapsApiKey` in the Booking app's matching file under `apps/booking/src/environments` before building. Use a browser key with billing, Maps JavaScript API, and Places API (New) enabled. Allow the booking site's origin in the key's website restrictions, or `http://localhost:4200/*` for local development. Manual address entry is available when no key is configured or Google Places is unavailable.
+
 ### Test checkout
 
 Guests can browse, get a quote, apply a promo and pay without signing in. A customer account is created when needed using the booking email and phone. Bookings are available by default. Configure payment settings in `apps/hyper-core/.env.development` and restart the API after changes.

@@ -7,6 +7,7 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { PassengerSafetyDialog } from './passenger-safety-dialog';
 import { MobileNavigation } from './mobile-navigation';
+import { AddressSearch } from './address-search';
 import { ShuttleAuthClient, ShuttleAuthPage, ShuttlePhoneInput, ToastService } from '@hyperlane-shuttle/shuttle-auth';
 import {
   BookingApi, BookingOptions, BookingResult, CreateBooking, Departure, Place, Quote, QuoteInput,
@@ -33,7 +34,7 @@ type Side = 'pickup' | 'dropoff';
 
 @Component({
   selector: 'app-booking-page',
-  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage, ShuttlePhoneInput, MobileNavigation, PassengerSafetyDialog],
+  imports: [ReactiveFormsModule, CurrencyPipe, NgTemplateOutlet, RouterLink, ShuttleAuthPage, ShuttlePhoneInput, MobileNavigation, PassengerSafetyDialog, AddressSearch],
   templateUrl: './booking-page.html',
 })
 export class BookingPage implements OnInit {
@@ -80,6 +81,7 @@ export class BookingPage implements OnInit {
   protected readonly loading = signal(true);
   protected readonly loadingTrips = signal(false);
   protected readonly busy = signal(false);
+  protected readonly selectingAddress = signal(false);
   protected readonly quote = signal<Quote | null>(null);
   protected readonly options = signal<BookingOptions | null>(null);
   protected readonly account = signal<AccountProfile | null>(null);
@@ -256,12 +258,31 @@ export class BookingPage implements OnInit {
 
   protected updateStop(side: Side) {
     const { pointId, addressLine1, city, postalCode } = this.trip.controls[side].controls;
-    const selectedCity = this.location(this.trip.controls[side === 'pickup' ? 'from' : 'to'].value)?.name;
+    const selectedCity = this.stopCity(side);
     city.setValidators([...text(100), control => cityKey(control.value) === cityKey(selectedCity ?? '') ? null : { cityMismatch: true }]);
     for (const control of [addressLine1, city, postalCode]) {
       if (pointId.value === 'custom') control.enable();
       else control.disable();
     }
+    this.clearQuote();
+  }
+
+  protected stopCity(side: Side) {
+    return this.location(this.trip.controls[side === 'pickup' ? 'from' : 'to'].value)?.name ?? '';
+  }
+
+  protected addCustomAddress(side: Side) {
+    if (!this.canCustomize(side)) return;
+    this.trip.controls[side].controls.pointId.setValue('custom');
+    this.updateStop(side);
+    requestAnimationFrame(() => this.host.nativeElement
+      .querySelector<HTMLInputElement>('#' + side + '-address-line-1')?.focus());
+  }
+
+  protected useSuggestedAddress(side: Side, address: { addressLine1: string; postalCode: string }) {
+    const stop = this.trip.controls[side];
+    if (stop.controls.pointId.value !== 'custom') return;
+    stop.patchValue({ ...address, city: this.stopCity(side) });
     this.clearQuote();
   }
 
@@ -305,6 +326,7 @@ export class BookingPage implements OnInit {
     this.errors.set([]);
     switch (this.step()) {
       case 0:
+        if (this.selectingAddress()) return;
         this.trip.controls.date.updateValueAndValidity();
         this.trip.markAllAsTouched();
         if (!this.selectedLocations || this.trip.invalid || !this.departure) {
