@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { Request, Response } from 'express';
 import { Configuration } from '../../shared/configuration/configuration';
-import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { AuthService } from '../auth/auth.service';
 import { AdminGoogleAuth, GoogleCallbackInput } from './admin-google-auth';
 import { ADMIN_ROLES } from './admin.roles';

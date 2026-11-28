@@ -7,7 +7,7 @@ import { DataSource } from 'typeorm';
 import { Configuration } from '../../shared/configuration/configuration';
 import { enqueue, idempotent } from '../../shared/database/commands';
 import { PaginationDto } from '../../shared/http/pagination.dto';
-import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { Notification } from './delivery';
 import { bookingRecipients } from './booking-recipients';
 

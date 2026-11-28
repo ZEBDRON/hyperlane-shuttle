@@ -2,7 +2,7 @@ import {
   Body, Controller, Headers, HttpCode, Param, Post, RawBodyRequest, Req, UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
-import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { PaymentsService } from './payments.service';
 import { Stripe } from './stripe';
 import { CancelBookingInput } from '../bookings/booking.dto';

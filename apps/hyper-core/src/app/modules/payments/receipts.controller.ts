@@ -3,7 +3,7 @@ import { Response } from 'express';
 import PDFDocument from 'pdfkit';
 import { join } from 'node:path';
 import { drawReceipt } from './receipt-layout';
-import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 import { BookingAccess } from '../auth/booking-access.controller';
 import { cents } from '../bookings/booking-pricing';
 

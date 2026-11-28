@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Put, Req, Res, UseGuards } from 
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import { Configuration } from '../../shared/configuration/configuration';
-import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 import { CustomerRegisterInput, LoginInput, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { AuthService } from './auth.service';
 

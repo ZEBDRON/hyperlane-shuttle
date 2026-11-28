@@ -1,5 +1,5 @@
 import { Body, Controller, Param, Put, Req, UseGuards } from '@nestjs/common';
-import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { ActiveAccountInput } from '../auth/auth.dto';
 import { AuthService } from '../auth/auth.service';
 

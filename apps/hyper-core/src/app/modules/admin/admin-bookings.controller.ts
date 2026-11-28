@@ -1,5 +1,5 @@
 import { Body, Controller, Get, NotFoundException, Param, Patch, Query, Req, UseGuards } from '@nestjs/common';
-import { AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { BookingAccess } from '../auth/booking-access.controller';
 import { StatusInput } from '../bookings/booking.dto';
 import { BookingsService } from '../bookings/bookings.service';

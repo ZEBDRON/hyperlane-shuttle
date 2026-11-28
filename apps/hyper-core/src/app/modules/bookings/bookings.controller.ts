@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PaginationDto } from '../../shared/http/pagination.dto';
-import { AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
+import { type AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 import {
   AttendanceInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
   QuoteInput, RescheduleInput, StatusInput, SavedPassengerInput, bookingId,
