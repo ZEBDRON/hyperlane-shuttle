@@ -258,7 +258,7 @@ DEPLOY_SSH_SERVER=deploy@vps.example.com DEPLOY_SSH_PORT=22 ./scripts/staging/de
 | `DEPLOY_SSH_SERVER` | Legacy Hostinger SSH `user@host` set in the local script, using key-based authentication |
 | `DEPLOY_SSH_PORT` | Legacy Hostinger SSH port set in the local script |
 | `DEPLOY_REMOTE_DIR` | `/opt/hyper-core/staging` or `/opt/hyper-core/production`. Match any override in both systemd units. |
-| `DEPLOY_HEALTH_URL` | `https://api.staging.hyperlane.ca/api/v1/health/ready` or `https://api.hyperlane.ca/api/v1/health/ready` |
+| `DEPLOY_HEALTH_URL` | `https://api-staging.hyperlane.ca/api/v1/health/ready` or `https://api.hyperlane.ca/api/v1/health/ready` |
 | `--dry-run` | Prints the target, service names and readiness URL without connecting or building |
 
 ### One-time VPS setup

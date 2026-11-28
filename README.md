@@ -31,7 +31,7 @@ Booking, admin, and driver each have build-time configuration in `apps/<app>/src
 | Nx configuration | File | HyperCore API base URL |
 | --- | --- | --- |
 | `development` | `environment.ts` | `http://localhost:3000/api/v1` |
-| `staging` | `environment.staging.ts` | `https://api.staging.hyperlane.ca/api/v1` |
+| `staging` | `environment.staging.ts` | `https://api-staging.hyperlane.ca/api/v1` |
 | `production` | `environment.production.ts` | `https://api.hyperlane.ca/api/v1` (proposed deployment URL) |
 
 Staging uses [staging.hyperlane.ca](https://staging.hyperlane.ca) for booking, [admin.staging.hyperlane.ca](https://admin.staging.hyperlane.ca) for admin, and [driver.staging.hyperlane.ca](https://driver.staging.hyperlane.ca) for driver. The [HyperCore staging template](apps/hyper-core/.env.staging.example) sets the API origin, the frontend CORS allowlist, and the Stripe return URLs. Confirm the proposed production URL before deploying production.

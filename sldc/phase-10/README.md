@@ -39,8 +39,8 @@ For a fresh staging database, initialize an empty MariaDB database once with [da
 From a workstation, check both health endpoints over public HTTPS.
 
 ```sh
-curl -fsS https://api.staging.hyperlane.ca/api/v1/health/live
-curl -fsS https://api.staging.hyperlane.ca/api/v1/health/ready
+curl -fsS https://api-staging.hyperlane.ca/api/v1/health/live
+curl -fsS https://api-staging.hyperlane.ca/api/v1/health/ready
 ```
 
 Readiness checks database connectivity. Verify schema setup and a session round-trip separately. During staging review, enable `DOCS_ENABLED=true` and use the protected `/api/v1/docs-json` endpoint to inspect the generated OpenAPI contract. Keep its bearer token private.
