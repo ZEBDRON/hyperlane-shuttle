@@ -154,6 +154,9 @@ export class AdminApi {
     updateTripStatus(id: string, status: TripStatus) {
         return this.auth.write<{ id: string; status: TripStatus }>('/admin/catalog/trips/' + encodeURIComponent(id) + '/status', { status }, 'PATCH');
     }
+    importTrips(trips: Record<string, unknown>[]) {
+        return this.auth.write<{ imported: number; ids: string[] }>('/admin/catalog/trips/import', { trips }, 'POST');
+    }
     private async all<T>(path: string, query: Query = {}): Promise<T[]> {
         const rows: T[] = [];
         for (let page = 1; page <= 1000; page++) {

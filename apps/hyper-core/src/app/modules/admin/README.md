@@ -35,6 +35,7 @@ All endpoints below require an admin session except CSRF bootstrap and login. Al
 | POST | `/catalog/:resource` | Writers only; existing resource-specific validated creation payload |
 | PUT | `/catalog/:resource/:id` | Writers only; existing resource-specific validated update payload |
 | PATCH | `/catalog/trips/:id/status` | Writers only; `{ status }`; updates only trip status and enforces lifecycle transitions and the booked-trip draft restriction |
+| POST | `/catalog/trips/import` | Writers only; `{ trips: TripInput[] }`, 1–500 new trips; validates active resources, rejects duplicate departures, and creates the entire batch in one transaction |
 | GET | `/drivers` | Paginated driver IDs, names, phone numbers, and active status; no credentials |
 | PUT | `/accounts/:id/active` | Super admin only; `{ active: boolean }`; cannot change self |
 

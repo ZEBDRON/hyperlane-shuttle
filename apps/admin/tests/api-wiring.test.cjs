@@ -49,6 +49,8 @@ function load(filename, api, auth, http, browser = {}) {
       if (name === './admin-auth') return { AdminAuthClient: AuthClient };
       if (name === './admin-api') return { AdminApi: Api };
       if (name === './catalog-editor') return { CatalogEditor: class {} };
+      if (name === './trip-import') return { TripImport: class {} };
+      if (name === './trip-import-excel') return browser.excel;
       if (name === 'rxjs') return { firstValueFrom };
       throw new Error(name);
     },
@@ -56,6 +58,31 @@ function load(filename, api, auth, http, browser = {}) {
   return exports;
 }
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('Excel import validates and previews before writing, prevents repeat submission and preserves failed previews', async () => {
+  const rows = [{ from_location_id: '2', to_location_id: '1', trip_date: '2030-01-15', departure_time: '07:30', fare_cents: 6500, status: 'draft' }];
+  let writes = 0;
+  const error = new HttpErrorResponse(); error.status = 400; error.error = { message: 'Trip 1: A trip already exists. No trips were imported.' };
+  const { TripImport } = load('trip-import.ts', { importTrips: async () => { writes++; throw error; } }, {}, {}, { excel: { readTripWorkbook: async () => ({ trips: rows, errors: [] }) } });
+  const importer = new TripImport(); importer.allowed.set(true);
+  await importer.selectFile({ target: { value: 'file', files: [{ name: 'Trips.xlsx', size: 100, arrayBuffer: async () => new ArrayBuffer(0) }] } });
+  assert.equal(writes, 0); assert.equal(importer.rows().length, 1);
+  await importer.importTrips();
+  assert.equal(writes, 1); assert.match(importer.message(), /already exists/); assert.equal(importer.rows().length, 1);
+  importer.errors.set(['Invalid row']); await importer.importTrips(); assert.equal(writes, 1);
+  importer.errors.set([]); importer.allowed.set(false); await importer.importTrips(); assert.equal(writes, 1);
+  importer.allowed.set(true);
+  await importer.selectFile({ target: { value: '', files: [{ name: 'bad.xls', size: 10 }] } });
+  assert.match(importer.message(), /Choose an .xlsx/); assert.equal(importer.rows().length, 0);
+});
+
+test('Excel import is available to writers only and refreshes page one after success', async () => {
+  const { app, calls } = appFixture();
+  app.profile.set({ ...profile, role: 'read_only' }); app.openTripImport(); assert.equal(app.tripImportOpen(), false);
+  app.profile.set(profile); app.openTripImport(); assert.equal(app.tripImportOpen(), true);
+  app.view = 'Trips'; app.page = 3; await app.tripsImported(2);
+  assert.equal(app.tripImportOpen(), false); assert.equal(calls[0][1].page, 1); assert.match(app.notice(), /2 trips imported/);
+});
 
 test('trip table requests one server page of 15 with every active filter', async () => {
   const { app, calls } = appFixture({ trips: async query => { calls.push(['trips', query]); return { items: [{ id: '31' }], total: 46 }; } });

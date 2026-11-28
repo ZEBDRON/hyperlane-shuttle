@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Param, ParseEnumPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
-import { CatalogQuery, TripStatusInput } from '../catalog/catalog.dto';
+import { CatalogQuery, TripImportInput, TripStatusInput } from '../catalog/catalog.dto';
 import { CatalogRepository, CatalogResource } from '../catalog/catalog.repository';
 import { CatalogService } from '../catalog/catalog.service';
 import { ADMIN_ROLES, ADMIN_WRITE_ROLES } from './admin.roles';
@@ -20,6 +20,11 @@ export class AdminCatalogController {
   @Post(':resource')
   create(@Param('resource', new ParseEnumPipe(CatalogResource)) resource: CatalogResource, @Body() body: unknown) {
     return this.service.save(resource, body);
+  }
+
+  @Post('trips/import')
+  importTrips(@Body() input: TripImportInput) {
+    return this.service.importTrips(input.trips);
   }
 
   @Put(':resource/:id')

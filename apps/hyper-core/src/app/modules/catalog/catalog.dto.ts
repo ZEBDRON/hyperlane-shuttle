@@ -1,6 +1,6 @@
-import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaginationDto } from '../../shared/http/pagination.dto';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 const locationTypes = ['airport', 'city'] as const;
 export type LocationType = typeof locationTypes[number];
@@ -55,6 +55,11 @@ export class TripInput {
 
 export class TripStatusInput {
   @IsIn(tripStatuses) status: typeof tripStatuses[number];
+}
+
+export class TripImportInput {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => TripInput)
+  trips: TripInput[];
 }
 
 export class CatalogQuery extends PaginationDto {

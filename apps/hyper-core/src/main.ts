@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import session from 'express-session';
@@ -15,7 +16,8 @@ import { JsonErrors } from './app/shared/http/errors';
 const logger = FileLogger.fromEnvironment('api');
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { rawBody: true, logger, abortOnError: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true, logger, abortOnError: false });
+  app.useBodyParser('json', { limit: '256kb' });
   const config = app.get(ConfigService);
   const settings = { appEnv: config.get('appEnv'), release: config.get('release') };
   const cookie = config.getOrThrow<Configuration['session']>('session');

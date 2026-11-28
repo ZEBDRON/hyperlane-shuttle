@@ -52,3 +52,11 @@ Trips and Bookings load one server page at a time, with 15 rows per page by defa
 The Status dropdown in each trip row saves immediately and offers only allowed transitions. Trips with bookings cannot return to draft. Completed and cancelled trips display a status badge. Failed saves preserve the previous status. Driver and Vehicle show their assigned names; use **Edit trip** to change assignments or other details.
 
 The Trips table shows the total number of booking records for each trip, including cancelled and rejected bookings. Click the count to open Bookings with the exact trip, service date, and city selected. Search and booking status start clear so the results match the count. Pagination and exports retain the trip filter; **View all bookings** or **Reset** clears it. Counts come from the backend, including bookings beyond the current page. Deploy both the admin app and Hyper Core together; no database migration is required.
+
+## Import trips from Excel
+
+Choose **Import Excel** on Trips, then **Download template** for a workbook with current location names and optional driver/vehicle IDs. Fill the **Trips** sheet and upload the `.xlsx` file. The **Examples** sheet is reference only and is never imported. A generic template is also available at `templates/Hyperlane_Trips_Template.xlsx`.
+
+Required columns: `from_location`, `to_location`, `trip_date` (`YYYY-MM-DD`), `departure_time` (`HH:mm`, 24-hour local service time), and `fare_cad` (CAD per passenger, up to two decimal places). Optional columns: `status` (`draft` by default, or `open`), `driver_id`, and `vehicle_id`. Use the names of an active city and airport for the endpoints. Location matching ignores capitalization and extra spaces; unknown or ambiguous names are rejected. Blank assignments stay unassigned. Do not add formulas or rename columns.
+
+Upload at most 500 trips / 2 MB. Review the preview and fix reported rows before selecting **Import trips**. The backend revalidates each trip, rejects matching route/date/time departures (including duplicates in the workbook), and commits the batch in one transaction. Failure rolls back every row. Import is restricted to admin writers and uses existing session/CSRF protection. After an uncertain network response, refresh Trips before retrying. Deploy both Admin and Hyper Core; no database migration is needed.

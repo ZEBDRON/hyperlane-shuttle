@@ -6,9 +6,10 @@ import { AdminAuthClient } from './admin-auth';
 import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { AdminApi, Booking, CatalogItem, CatalogResource, Dashboard, Driver, Journey, Location, LocationItem, PickupPoint, Query, Trip, Vehicle } from './admin-api';
 import { CatalogEditor } from './catalog-editor';
+import { TripImport } from './trip-import';
 type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
 @Component({
-    imports: [FormsModule, DatePipe, CatalogEditor], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
+    imports: [FormsModule, DatePipe, CatalogEditor, TripImport], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
 })
 export class App implements OnInit, OnDestroy {
     private auth = inject(AdminAuthClient);
@@ -36,6 +37,7 @@ export class App implements OnInit, OnDestroy {
     readonly resultTotal = signal(0);
     readonly tripResultTotal = signal(0);
     readonly editorOpen = signal(false);
+    readonly tripImportOpen = signal(false);
     readonly editItem = signal<CatalogItem | null>(null);
     readonly pickupLocation = signal<Location | null>(null);
     readonly exporting = signal(false);
@@ -160,6 +162,7 @@ export class App implements OnInit, OnDestroy {
         clearTimeout(this.filterTimer);
         this.closeDetail();
         this.editorOpen.set(false);
+        this.tripImportOpen.set(false);
         this.profile.set(null);
         this.demo.set(false);
         this.bookings.set([]);
@@ -525,6 +528,14 @@ export class App implements OnInit, OnDestroy {
         this.editorResource.set(resource);
         this.editItem.set(item);
         this.editorOpen.set(true);
+    }
+    openTripImport() { if (this.canWrite && !this.loading()) this.tripImportOpen.set(true); }
+    get importLocations() { return [...this.cities(), ...this.airports()]; }
+    async tripsImported(count: number) {
+        this.tripImportOpen.set(false);
+        this.page = 1;
+        await this.loadView();
+        this.notice.set(`${count} trips imported successfully.`);
     }
     openPickupPoint(location: LocationItem) {
         if (!this.canWrite || this.isPickupPoint(location)) return;

@@ -24,6 +24,27 @@ export class CatalogService {
 
   constructor(private readonly db: Database, private readonly repository: CatalogRepository) {}
 
+  async importTrips(trips: TripInput[]) {
+    return this.db.transaction(async tx => {
+      const ids: string[] = [];
+      for (const [index, trip] of trips.entries()) {
+        try {
+          const values = await this.toColumns(tx, CatalogResource.Trips, trip, undefined, true);
+          const [duplicate] = await tx.query(`SELECT id FROM shuttle_trips WHERE from_location_id=? AND to_location_id=?
+            AND trip_date=? AND departure_time=? LIMIT 1 FOR UPDATE`, [values.from_location_id, values.to_location_id, values.trip_date, values.departure_time]);
+          if (duplicate) throw new ConflictException('A trip already exists for this route, date and departure time');
+          ids.push(await this.repository.write(tx, CatalogResource.Trips, values));
+        } catch (error) {
+          if (error instanceof BadRequestException || error instanceof ConflictException) {
+            throw new BadRequestException(`Trip ${index + 1}: ${error.message}. No trips were imported.`);
+          }
+          throw error;
+        }
+      }
+      return { imported: ids.length, ids };
+    });
+  }
+
   async setTripStatus(id: string, input: TripStatusInput) {
     return this.db.transaction(async tx => {
       const trip = await this.repository.find(tx, CatalogResource.Trips, id, true);
@@ -61,7 +82,7 @@ export class CatalogService {
   }
 
   private async toColumns(
-    tx: EntityManager, resource: CatalogResource, input: LocationInput | AirportInput | CityInput | StopInput | VehicleInput | TripInput, id?: string,
+    tx: EntityManager, resource: CatalogResource, input: LocationInput | AirportInput | CityInput | StopInput | VehicleInput | TripInput, id?: string, requireActive = false,
   ) {
     const active = 'active' in input && input.active ? 1 : 0;
     switch (resource) {
@@ -118,6 +139,7 @@ export class CatalogService {
         for (const locationId of [from_location_id, to_location_id].sort((a, b) => Number(a) - Number(b))) {
           const location = await this.repository.find(tx, CatalogResource.Locations, locationId, true);
           if (!location) throw new BadRequestException('Unknown trip location');
+          if (requireActive && Number(location.active) !== 1) throw new BadRequestException('Choose active trip locations');
           locations.set(locationId, String(location.type));
         }
         const fromType = locations.get(from_location_id);
@@ -127,14 +149,16 @@ export class CatalogService {
         }
         const vehicle = vehicle_id ? await this.repository.find(tx, CatalogResource.Vehicles, vehicle_id, true) : undefined;
         if (vehicle_id && !vehicle) throw new BadRequestException('Unknown vehicle');
+        if (requireActive && vehicle && Number(vehicle.active) !== 1) throw new BadRequestException('Choose an active vehicle');
         if (id && vehicle) {
           const [seats] = await tx.query(`SELECT COALESCE(SUM(passenger_total),0) AS reserved
             FROM shuttle_bookings WHERE trip_id=? AND status IN ('pending_payment','pending_confirmation','confirmed')`, [id]);
           if (Number(seats.reserved) > Number(vehicle.passenger_capacity)) throw new ConflictException('Vehicle capacity is below reserved seats');
         }
         if (driver_id) {
-          const [driver] = await tx.query("SELECT id FROM shuttle_drivers WHERE id=? FOR UPDATE", [driver_id]);
+          const [driver] = await tx.query("SELECT id,is_active FROM shuttle_drivers WHERE id=? FOR UPDATE", [driver_id]);
           if (!driver) throw new BadRequestException('Unknown driver');
+          if (requireActive && Number(driver.is_active) !== 1) throw new BadRequestException('Choose an active driver');
         }
         const fare = `${Math.floor(fare_cents / 100)}.${String(fare_cents % 100).padStart(2, '0')}`;
         return {

@@ -49,6 +49,7 @@ const { CatalogRepository, CatalogResource } = load('modules/catalog/catalog.rep
 const { PublicCatalogController } = load('modules/catalog/catalog.controller');
 const { CatalogQuery } = load('modules/catalog/catalog.dto');
 const { TripStatusInput } = load('modules/catalog/catalog.dto');
+const { TripImportInput } = load('modules/catalog/catalog.dto');
 const { BookingPricing, localNow } = load('modules/bookings/booking-pricing');
 const { KioskController } = load('modules/payments/kiosk.controller');
 Module._resolveFilename = oldResolve;
@@ -83,6 +84,38 @@ function authFixture(user = account, attempts = 1, appEnv = 'development') {
 }
 const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
 const validate = (value, metatype) => validation.transform(value, { type: 'query', metatype });
+
+test('trip import validates nested rows and limits batches to 500; only admin writers can import', async () => {
+  const row = { from_location_id: '2', to_location_id: '1', trip_date: '2030-01-15', departure_time: '07:30', fare_cents: 6500 };
+  const input = await validation.transform({ trips: [row] }, { type: 'body', metatype: TripImportInput });
+  assert.equal(input.trips[0].status, 'draft');
+  for (const trips of [[], Array.from({ length: 501 }, () => row), [{ ...row, fare_cents: -1 }], [{ ...row, airport_id: '1' }]]) {
+    await assert.rejects(validation.transform({ trips }, { type: 'body', metatype: TripImportInput }), e => e.getStatus() === 400);
+  }
+  assert.equal(allowed(AdminCatalogController, 'importTrips', 'dispatcher'), true);
+  assert.equal(allowed(AdminCatalogController, 'importTrips', 'read_only'), false);
+});
+
+test('trip import commits the whole batch or rolls back existing and within-file duplicates and invalid rows', async () => {
+  let committed = [], working = [], active = 1;
+  const tx = { query: async (_, args) => working.filter(row => row.from_location_id === args[0] && row.to_location_id === args[1] && row.trip_date === args[2] && row.departure_time === args[3]) };
+  const db = { transaction: async work => { working = [...committed]; const result = await work(tx); committed = working; return result; } };
+  const repository = {
+    find: async (_, resource, id) => resource === 'locations' ? { id, type: id === '1' ? 'airport' : 'city', active } : undefined,
+    write: async (_, resource, values) => { working.push({ ...values }); return String(working.length); },
+  };
+  const service = new CatalogService(db, repository);
+  const row = { from_location_id: '2', to_location_id: '1', trip_date: '2030-01-15', departure_time: '07:30', fare_cents: 6525, status: 'draft' };
+  assert.deepEqual(await service.importTrips([row, { ...row, departure_time: '12:00' }]), { imported: 2, ids: ['1', '2'] });
+  assert.equal(committed[0].fare, '65.25');
+  await assert.rejects(service.importTrips([{ ...row, departure_time: '15:00' }, row]), /Trip 2: A trip already exists/);
+  assert.equal(committed.length, 2);
+  await assert.rejects(service.importTrips([{ ...row, departure_time: '16:00' }, { ...row, departure_time: '16:00' }]), /Trip 2/);
+  assert.equal(committed.length, 2);
+  active = 0;
+  await assert.rejects(service.importTrips([{ ...row, departure_time: '17:00' }]), /active trip locations/);
+  assert.equal(committed.length, 2);
+});
 
 test('trip and booking pagination default to 15 and trip filters are validated and bound before pagination', async () => {
   assert.equal((await validate({}, AdminBookingsQuery)).pageSize, 15);
