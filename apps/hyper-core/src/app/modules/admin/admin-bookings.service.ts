@@ -26,6 +26,7 @@ export function bookingFilter(query: AdminBookingsQuery) {
   if (query.date) { conditions.push(`${tripDate}=?`); params.push(query.date); }
   if (query.status) { conditions.push('b.status=?'); params.push(query.status); }
   if (query.cityId) { conditions.push(`${cityId}=?`); params.push(query.cityId); }
+  if (query.tripId) { conditions.push('b.trip_id=?'); params.push(query.tripId); }
   if (query.q) {
     // LOCATE treats %, _ and quotes as literal text. All values remain bound parameters.
     conditions.push("LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',b.booking_number,b.booker_name,b.booker_email,trip_from.name,trip_to.name)))>0");

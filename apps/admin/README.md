@@ -44,3 +44,11 @@ The field distinguishes these failures without showing the key. For additional d
 ## Pickup points
 
 Pickup points belong to either a city or an airport. Use **Pickup point** on a location row to open the editor with that location selected, or use **Add pickup point** in the directory header. City appears before Airport in type selectors and cities appear first in combined trip-location dropdowns. New forms default to City, except when opened from the Airports tab or a specific airport. Editing an existing record preserves its location type and owner.
+
+## Trip bookings
+
+Trips and Bookings load one server page at a time, with 15 rows per page by default. Search and filters apply before pagination; changing them returns to page 1. Both tables display server totals and previous/next controls. Booking exports still include all matching pages.
+
+The Status dropdown in each trip row saves immediately and offers only allowed transitions. Trips with bookings cannot return to draft. Completed and cancelled trips display a status badge. Failed saves preserve the previous status. Driver and Vehicle show their assigned names; use **Edit trip** to change assignments or other details.
+
+The Trips table shows the total number of booking records for each trip, including cancelled and rejected bookings. Click the count to open Bookings with the exact trip, service date, and city selected. Search and booking status start clear so the results match the count. Pagination and exports retain the trip filter; **View all bookings** or **Reset** clears it. Counts come from the backend, including bookings beyond the current page. Deploy both the admin app and Hyper Core together; no database migration is required.

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { EntityManager } from 'typeorm';
 import { assertTransition } from '../../shared/database/transitions';
 import { Database } from '../../shared/database/database.module';
-import { AirportInput, CityInput, LocationInput, LocationType, StopInput, TripInput, VehicleInput } from './catalog.dto';
+import { AirportInput, CityInput, LocationInput, LocationType, StopInput, TripStatusInput, TripInput, VehicleInput } from './catalog.dto';
 import { CatalogRepository, CatalogResource } from './catalog.repository';
 
 const inputs = {
@@ -23,6 +23,20 @@ export class CatalogService {
   private readonly validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
 
   constructor(private readonly db: Database, private readonly repository: CatalogRepository) {}
+
+  async setTripStatus(id: string, input: TripStatusInput) {
+    return this.db.transaction(async tx => {
+      const trip = await this.repository.find(tx, CatalogResource.Trips, id, true);
+      if (!trip) throw new NotFoundException('Trip not found');
+      assertTransition('trip', String(trip.status), input.status);
+      if (input.status === 'draft' && trip.status !== 'draft') {
+        const [booking] = await tx.query('SELECT id FROM shuttle_bookings WHERE trip_id=? LIMIT 1 FOR UPDATE', [id]);
+        if (booking) throw new ConflictException('Published trips cannot return to draft while bookings are attached');
+      }
+      await this.repository.write(tx, CatalogResource.Trips, { status: input.status }, id);
+      return { id, status: input.status };
+    });
+  }
 
   async save(resource: CatalogResource, body: unknown, id?: string) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('Expected a catalog item object');

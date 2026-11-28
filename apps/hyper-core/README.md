@@ -200,7 +200,7 @@ The staging admin origin is `https://admin-staging.hyperlane.ca`. Set `ADMIN_APP
 
 The staging template assumes one trusted HTTPS reverse proxy (`TRUST_PROXY_HOPS=1`). Match that value to the actual API proxy chain and keep the Node port private so clients cannot spoof forwarded headers. The proxy must forward the original HTTPS protocol; otherwise Express will not issue secure session cookies and sign-in will fail. Keep `SESSION_COOKIE_SECURE=true` and `SESSION_COOKIE_SAME_SITE=lax` for these HTTPS hosts on `hyperlane.ca`; cookies remain scoped to the API host.
 
-Build with `node apps/hyper-core/scripts/run.cjs build staging`, then start the compiled API with `npm run hyper-core:staging` in the backend hosting environment. Restart it after changing environment settings. Deploying the Angular admin files alone does not restart or configure Hyper Core. The backend host must support a persistent Node process and access to the staging MariaDB database.
+Use the [VPS staging deployment](#deploy-hyper-core-to-a-hostinger-vps) to publish and restart the staging API and worker. The Angular admin deployment runs separately.
 
 ## Passenger booking cancellation
 
@@ -243,6 +243,42 @@ Staging and production use `NODE_ENV=production`. Use separate credentials, HTTP
 
 Use the [Phase 10 runbook](../../sldc/phase-10/README.md) for the standalone release, Hostinger configuration, staging acceptance, cutover and rollback. Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification.
 
+## Deploy Hyper Core to a Hostinger VPS
+
+Run from the Nx repository root after installing the workspace dependencies with `npm ci`. The local entry points under `scripts/` build Hyper Core and send its compiled release over SSH and rsync. They default to the legacy Hostinger SSH target. Set both SSH overrides if the Hyper Core VPS uses a different host or port, and check the target with `--dry-run`.
+
+```sh
+./scripts/staging/deploy-hyper-core.sh --dry-run
+./scripts/prod/deploy-hyper-core.sh --dry-run
+DEPLOY_SSH_SERVER=deploy@vps.example.com DEPLOY_SSH_PORT=22 ./scripts/staging/deploy-hyper-core.sh
+```
+
+| Option | Default |
+| --- | --- |
+| `DEPLOY_SSH_SERVER` | Legacy Hostinger SSH `user@host` set in the local script, using key-based authentication |
+| `DEPLOY_SSH_PORT` | Legacy Hostinger SSH port set in the local script |
+| `DEPLOY_REMOTE_DIR` | `/opt/hyper-core/staging` or `/opt/hyper-core/production`. Match any override in both systemd units. |
+| `DEPLOY_HEALTH_URL` | `https://api.staging.hyperlane.ca/api/v1/health/ready` or `https://api.hyperlane.ca/api/v1/health/ready` |
+| `--dry-run` | Prints the target, service names and readiness URL without connecting or building |
+
+### One-time VPS setup
+
+1. Install Node.js with npm, rsync, curl and flock on the VPS. Use the same Node.js major version as the build machine. The unit templates expect Node at `/usr/bin/node`. Create a non-root SSH deployment user and a dedicated `hyper-core` runtime user and group.
+2. For each environment on that VPS, give the deployment user write access to `/opt/hyper-core/<environment>` and its `releases` directory. The runtime user needs read and traverse access to releases and write access to `/opt/hyper-core/<environment>/logs`. Place `.env.staging` or `.env.production` in that environment's `config` directory. Grant only the required accounts read access to the file. Use the [staging template](.env.staging.example) or [base example](.env.example) to configure the database, session, frontend origins and provider credentials. Use separate databases and credentials for staging and production.
+3. Copy the two systemd templates from your local `scripts/systemd/` directory to the VPS. From the directory containing the copied files, install and enable the services for the environment hosted there.
+
+   ```sh
+   environment=staging # Use production on the production host.
+   sudo install -m 0644 hyper-core-api@.service hyper-core-worker@.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable "hyper-core-api@$environment.service" "hyper-core-worker@$environment.service"
+   ```
+
+4. With `visudo`, grant the SSH deployment user passwordless permission for the exact `/usr/bin/systemctl restart` and `/usr/bin/systemctl stop` commands for that environment's API and worker units. The deployment starts both services on the first release.
+5. Point the API subdomain at the VPS and configure an HTTPS reverse proxy to the API's private `PORT` (default `3000`). If staging and production share a VPS, use distinct ports and route each API hostname to its own port. Forward the original HTTPS scheme and set `TRUST_PROXY_HOPS` to match the proxy chain.
+
+Each deploy installs the release's locked production dependencies on the VPS, switches the `current` symlink, restarts both services and checks HTTPS readiness and systemd service state. If activation fails, the script restores the previous release when one exists. Apply any required existing-database migrations as a separate step before activating incompatible code. The release rollback switches application files and does not revert database changes.
+
 ## Runtime logs
 
 The NestJS API and worker append one JSON entry per line to `logs/hyper-core.log` when launched from the workspace root. They also write the entries to the terminal. The default log directory is ignored by Git, and new log files are created with owner-only permissions.
@@ -265,7 +301,7 @@ The full-account cutover, ID registry, migration commands, validation and rollba
 
 ## Minimal admin account columns
 
-Apply [20261115-minimal-admin-columns.sql](database/migrations/20261115-minimal-admin-columns.sql) after the staff split and with the matching backend changes installed. Stop writers and back up the database before this cleanup. It retains `id`, `account_kind`, `role`, `full_name`, `email`, `password_hash`, `is_active`, `created_at` and `updated_at` in `shuttle_admins`. Admin accounts use password sign-in; customer/driver contact and OTP functionality remains unchanged. The shared profile response supplies null contact fields and a constant admin account type without storing those fields.
+Apply [20261115-minimal-admin-columns.sql](database/migrations/20261115-minimal-admin-columns.sql) after the staff split and with the matching backend changes installed. Stop writers and back up the database before this cleanup. It retains `id`, `account_kind`, `role`, `full_name`, `email`, `password_hash`, `is_active`, `created_at` and `updated_at` in `shuttle_admins`. Admin accounts use Google sign-in; customer/driver contact and OTP functionality remains unchanged. The shared profile response supplies null contact fields and a constant admin account type without storing those fields.
 
 ## Minimal driver and customer account columns
 
@@ -342,7 +378,7 @@ Both indexes are included in the fresh schema and ORM metadata. The migration pr
 
 ## Admin Google sign-in
 
-The admin login page supports Google alongside email/password. Google authentication grants access only when the verified Gmail or Google Workspace email matches an existing active row in `shuttle_admins`. Its role and permissions come from the database. It does not create accounts, promote customers/drivers, or bypass inactive-account checks. No schema changes are required.
+The admin login page uses Google exclusively. The admin password-login endpoint is removed, and the shared password-login endpoint rejects all admin roles. Google authentication grants access only when the verified Gmail or Google Workspace email matches an existing active row in `shuttle_admins`. Its role and permissions come from the database. It does not create accounts, promote customers/drivers, or bypass inactive-account checks. No schema changes are required.
 
 Google sign-in is always enabled in development, staging and production; there is no feature flag. Each environment must supply its admin URL and OAuth credentials; startup fails clearly if required configuration is missing. Set these backend environment values for each deployment:
 
@@ -361,7 +397,7 @@ Use a Google OAuth client of type **Web application**. In Google Cloud, configur
 
 For production, substitute the actual admin origin. `ADMIN_APP_URL` must match an entry in `CORS_ORIGINS`; hosted deployments require HTTPS. Configure the OAuth consent screen and, while the Google project is in testing, add the administrators as test users. Restart Hyper Core after changing credentials. The admin host must serve `index.html` for `/auth/callback`; the deployment script supplies the SPA rewrite rules.
 
-The frontend obtains a CSRF-protected authorization URL, redirects to Google, then posts the returned code/state to Hyper Core. Hyper Core validates a single-use, five-minute browser-session state and exchanges the code with PKCE. Identity is fetched directly from Google's HTTPS userinfo endpoint using the server-obtained access token. The client secret and Google access token remain on the backend; neither is returned to the frontend or saved in its session. Successful login rotates the existing Hyper Core session and CSRF token. Cancellation, stale state, invalid Google responses and unauthorized accounts return to sign-in with a useful message. Google accounts using unrelated third-party email addresses must use password sign-in because Google is not authoritative for those email accounts.
+The frontend obtains a CSRF-protected authorization URL, redirects to Google, then posts the returned code/state to Hyper Core. Hyper Core validates a single-use, five-minute browser-session state and exchanges the code with PKCE. Identity is fetched directly from Google's HTTPS userinfo endpoint using the server-obtained access token. The client secret and Google access token remain on the backend; neither is returned to the frontend or saved in its session. Successful login rotates the existing Hyper Core session and CSRF token. Cancellation, stale state, invalid Google responses and unauthorized accounts return to sign-in with a useful message. In staging and production, only verified `@hyperlane.ca` Google Workspace accounts (with the matching hosted-domain claim) and the exact address `sebinalb@gmail.com` can sign in. Both still require an existing active administrator record. Other Gmail and Workspace domains remain available in development only. Google accounts using unrelated third-party email addresses cannot sign in.
 
 Endpoints: `GET /api/v1/admin/auth/google` returns only feature availability; `POST /api/v1/admin/auth/google/start` and `POST /api/v1/admin/auth/google/callback` require the existing CSRF cookie/header protection. Keep credentials in ignored environment files or the deployment secret store.
 

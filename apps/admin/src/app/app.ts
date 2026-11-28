@@ -19,6 +19,7 @@ export class App implements OnInit, OnDestroy {
     readonly checking = signal(true);
     readonly googleEnabled = signal(false);
     readonly busy = signal(false);
+    readonly tripStatusSaving = signal<string | null>(null);
     readonly loading = signal(false);
     readonly error = signal('');
     readonly notice = signal('');
@@ -33,6 +34,7 @@ export class App implements OnInit, OnDestroy {
     readonly cities = signal<Location[]>([]);
     readonly stops = signal<PickupPoint[]>([]);
     readonly resultTotal = signal(0);
+    readonly tripResultTotal = signal(0);
     readonly editorOpen = signal(false);
     readonly editItem = signal<CatalogItem | null>(null);
     readonly pickupLocation = signal<Location | null>(null);
@@ -49,9 +51,10 @@ export class App implements OnInit, OnDestroy {
     search = '';
     status = '';
     cityFilter = '';
+    tripFilter = '';
     date = '';
     page = 1;
-    pageSize = 6;
+    pageSize = 15;
     mobileMenu = false;
     assignmentFilter = '';
     loadFailed = false;
@@ -62,8 +65,8 @@ export class App implements OnInit, OnDestroy {
         label: View;
         icon: string;
     }[] = [
-        { label: 'Dashboard', icon: 'pi-th-large' }, { label: 'Bookings', icon: 'pi-ticket' },
-        { label: 'Trips', icon: 'pi-directions' }, { label: 'Fleet', icon: 'pi-car' },
+        { label: 'Dashboard', icon: 'pi-th-large' }, { label: 'Trips', icon: 'pi-directions' },
+        { label: 'Bookings', icon: 'pi-ticket' }, { label: 'Fleet', icon: 'pi-car' },
         { label: 'Locations', icon: 'pi-map-marker' }, { label: 'Drivers', icon: 'pi-id-card' }, { label: 'Accounts', icon: 'pi-shield' },
     ];
     readonly bookingStatuses = ['pending_confirmation', 'confirmed', 'completed', 'pending_payment', 'cancelled', 'rejected', 'no_show'];
@@ -168,9 +171,10 @@ export class App implements OnInit, OnDestroy {
         this.stops.set([]);
         this.overview.set(null);
         this.resultTotal.set(0);
+        this.tripResultTotal.set(0);
         this.view = 'Dashboard';
         this.loading.set(false);
-        this.search = this.status = this.cityFilter = this.date = this.assignmentFilter = '';
+        this.search = this.status = this.cityFilter = this.date = this.assignmentFilter = this.tripFilter = '';
         this.accountId = this.accountName = '';
         this.page = 1;
     }
@@ -205,7 +209,7 @@ export class App implements OnInit, OnDestroy {
         this.error.set(Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : error instanceof Error && !(error instanceof HttpErrorResponse) ? error.message : fallback);
     }
     private bookingQuery(): Query {
-        return { q: this.search.trim(), date: this.date, status: this.status, cityId: this.cityFilter };
+        return { q: this.search.trim(), date: this.date, status: this.status, cityId: this.cityFilter, tripId: this.tripFilter };
     }
     async refresh() {
         if (this.demo() || this.loading() || !this.profile())
@@ -271,9 +275,16 @@ export class App implements OnInit, OnDestroy {
                 }
             }
             else if (this.view === 'Trips') {
-                const result = await this.api.catalog<Trip>('trips', { trip_date: this.date, city_id: this.cityFilter });
-                if (current())
-                    this.trips.set(result);
+                const result = await this.api.trips({ trip_date: this.date, city_id: this.cityFilter,
+                    status: this.status, assignment: this.assignmentFilter, q: this.search.trim(), page: this.page, pageSize: this.pageSize });
+                if (current()) {
+                    this.trips.set(result.items);
+                    this.tripResultTotal.set(result.total);
+                    if (this.page > this.pageCount) {
+                        this.page = this.pageCount;
+                        await this.loadView();
+                    }
+                }
             }
         }
         catch (error) {
@@ -312,6 +323,7 @@ export class App implements OnInit, OnDestroy {
         this.search = '';
         this.status = status;
         this.cityFilter = '';
+        this.tripFilter = '';
         this.date = '';
         this.assignmentFilter = '';
         this.page = 1;
@@ -335,7 +347,42 @@ export class App implements OnInit, OnDestroy {
         this.cityFilter = cityId;
         void this.loadView();
     }
+    openTripBookings(trip: Trip) {
+        this.navigate('Bookings', '', false);
+        this.tripFilter = trip.id;
+        this.date = this.day(trip.trip_date);
+        this.cityFilter = this.cityFor(trip);
+        void this.loadView();
+    }
+    tripBookingCount(trip: Trip) {
+        return this.demo() ? this.bookings().filter(booking => booking.tripId === trip.id).length : trip.booking_count;
+    }
+    tripStatusChoices(trip: Trip): Trip['status'][] {
+        const next: Record<Trip['status'], Trip['status'][]> = {
+            draft: ['open', 'cancelled'], open: ['draft', 'departed', 'cancelled'],
+            departed: ['completed'], completed: [], cancelled: [],
+        };
+        return [trip.status, ...next[trip.status]].filter(status => status !== 'draft' || trip.status === 'draft' || !trip.booking_count);
+    }
+    async changeTripStatus(trip: Trip, event: Event) {
+        const select = event.target as HTMLSelectElement;
+        const status = select.value as Trip['status'];
+        select.value = trip.status;
+        if (!this.canWrite || this.loading() || this.busy() || this.tripStatusSaving() || status === trip.status || !this.tripStatusChoices(trip).includes(status)) return;
+        const session = this.sessionVersion;
+        this.tripStatusSaving.set(trip.id);
+        this.error.set(''); this.notice.set('');
+        try {
+            await this.api.updateTripStatus(trip.id, status);
+            if (session !== this.sessionVersion) return;
+            await this.loadView();
+            if (session === this.sessionVersion) this.notice.set(`Status updated for Trip #${trip.id}.`);
+        } catch (error) {
+            if (session === this.sessionVersion) this.failure(error, 'Trip status could not be saved. Please try again.');
+        } finally { this.tripStatusSaving.set(null); }
+    }
     resetFilters() {
+        this.tripFilter = '';
         this.assignmentFilter = '';
         this.search = '';
         this.status = '';
@@ -344,8 +391,8 @@ export class App implements OnInit, OnDestroy {
         this.page = 1;
         void this.loadView();
     }
-    get hasFilters() { return !!(this.search || this.status || this.cityFilter || this.date || this.assignmentFilter); }
-    get scopedBookings() { return this.bookings().filter(b => (!this.date || this.day(b.tripDate) === this.date)); }
+    get hasFilters() { return !!(this.search || this.status || this.cityFilter || this.date || this.assignmentFilter || this.tripFilter); }
+    get scopedBookings() { return this.bookings().filter(b => (!this.date || this.day(b.tripDate) === this.date) && (!this.tripFilter || b.tripId === this.tripFilter)); }
     get pending() { if (!this.demo())
         return this.overview()?.summary.pendingConfirmation ?? 0; return this.scopedBookings.filter(b => b.status === 'pending_confirmation').length; }
     get confirmed() { if (!this.demo())
@@ -361,10 +408,12 @@ export class App implements OnInit, OnDestroy {
         return this.overview()?.attention.missingVehicles ?? 0; return this.activeTrips.filter(t => !t.vehicle_id).length; }
     get passengerCount() { if (!this.demo())
         return this.overview()?.summary.passengers ?? 0; return this.scopedBookings.filter(b => this.day(b.tripDate) === (this.date || this.today) && ['confirmed', 'pending_confirmation', 'completed'].includes(b.status)).reduce((sum, b) => sum + Number(b.passengerTotal), 0); }
-    get visibleTrips() {
+    get filteredTrips() {
         const source = this.trips();
         return source.filter(t => (!this.assignmentFilter || (['open', 'departed', 'completed'].includes(t.status) && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.cityFilter || (t.from_location_id === this.cityFilter || t.to_location_id === this.cityFilter)) && `${this.tripName(t)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
     }
+    get visibleTrips() { return this.demo() ? this.filteredTrips.slice((this.page - 1) * this.pageSize, this.page * this.pageSize) : this.trips(); }
+    get tripsTotal() { return this.demo() ? this.filteredTrips.length : this.tripResultTotal(); }
     get filteredBookings() {
         if (!this.demo())
             return this.view === 'Dashboard' ? this.overview()?.upcomingBookings ?? [] : this.bookings();
@@ -374,8 +423,9 @@ export class App implements OnInit, OnDestroy {
     get totalScopedBookings() { return this.demo() ? this.scopedBookings.length : this.overview()?.statuses.reduce((total, item) => total + item.count, 0) ?? 0; }
     get bookingPage() { if (!this.demo())
         return this.filteredBookings; return this.filteredBookings.slice((this.page - 1) * this.pageSize, this.page * this.pageSize); }
-    get pageCount() { return Math.max(1, Math.min(1000, Math.ceil(this.bookingTotal / this.pageSize))); }
-    get rangeEnd() { return Math.min(this.page * this.pageSize, this.bookingTotal); }
+    get tableTotal() { return this.view === 'Trips' ? this.tripsTotal : this.bookingTotal; }
+    get pageCount() { return Math.max(1, Math.min(1000, Math.ceil(this.tableTotal / this.pageSize))); }
+    get rangeEnd() { return Math.min(this.page * this.pageSize, this.tableTotal); }
     get filteredVehicles() { return this.vehicles().filter(v => `${v.unit_number} ${v.make_model || ''} ${v.plate_number || ''}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(v.active) === this.status)); }
     get distribution() {
         const total = this.totalScopedBookings;
@@ -531,7 +581,7 @@ export class App implements OnInit, OnDestroy {
         this.trips.set(['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00'].map<Trip>((time, i) => {
             const city = i % 3 === 2 ? '3' : '2';
             const inbound = i % 3 === 1;
-            return { id: String(i + 1), from_location_id: inbound ? city : '1', to_location_id: inbound ? '1' : city, trip_date: this.today, departure_time: time, remaining_seats: i === 3 || i === 5 ? null : 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'open', estimated_departure_at: null, fare_cents: 7500 };
+            return { id: String(i + 1), from_location_id: inbound ? city : '1', to_location_id: inbound ? '1' : city, trip_date: this.today, departure_time: time, booking_count: 0, remaining_seats: i === 3 || i === 5 ? null : 14, driver_id: i === 3 ? null : String(i + 10), vehicle_id: i === 3 || i === 5 ? null : String(i % 2 + 1), status: i < 2 ? 'completed' : 'open', estimated_departure_at: null, fare_cents: 7500 };
         }));
         const names = ['Olivia Bennett', 'James Wilson', 'Sophia Chen', 'Liam Anderson', 'Emma Thompson', 'Noah Patel', 'Amelia Garcia', 'Ethan Brooks'];
         this.bookings.set(Array.from({ length: 36 }, (_, i): Booking => ({ id: String(i + 1), bookingNumber: `HL-${String(2048 + i)}`, bookerName: names[i % 8], bookerEmail: names[i % 8].toLowerCase().replace(' ', '.') + '@example.com', bookerPhone: '+1 604 555 0100', passengerTotal: i % 4 + 1, from_location_id: this.trips()[i % 8].from_location_id, to_location_id: this.trips()[i % 8].to_location_id, tripId: String(i % 8 + 1), tripDate: this.today, departureTime: this.trips()[i % 8].departure_time, status: i < 7 ? 'pending_confirmation' : i < 25 ? 'confirmed' : i < 33 ? 'completed' : 'cancelled', paymentStatus: 'paid', revision: 0, pickupName: 'Vancouver International Airport', dropoffName: 'Whistler Village' })));

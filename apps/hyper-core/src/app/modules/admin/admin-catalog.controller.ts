@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseEnumPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseEnumPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
-import { CatalogQuery } from '../catalog/catalog.dto';
+import { CatalogQuery, TripStatusInput } from '../catalog/catalog.dto';
 import { CatalogRepository, CatalogResource } from '../catalog/catalog.repository';
 import { CatalogService } from '../catalog/catalog.service';
 import { ADMIN_ROLES, ADMIN_WRITE_ROLES } from './admin.roles';
@@ -29,5 +29,11 @@ export class AdminCatalogController {
   ) {
     if (!/^[1-9]\d{0,9}$/.test(id)) throw new BadRequestException('Invalid catalog ID');
     return this.service.save(resource, body, id);
+  }
+
+  @Patch('trips/:id/status')
+  status(@Param('id') id: string, @Body() input: TripStatusInput) {
+    if (!/^[1-9]\d{0,9}$/.test(id)) throw new BadRequestException('Invalid catalog ID');
+    return this.service.setTripStatus(id, input);
   }
 }

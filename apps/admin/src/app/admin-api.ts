@@ -46,6 +46,8 @@ export interface Trip extends Journey {
     trip_date: string;
     departure_time: string | null;
     remaining_seats: number | null;
+    // Total booking records across all statuses, calculated by the admin catalog.
+    booking_count: number;
     driver_id: string | null;
     vehicle_id: string | null;
     status: TripStatus;
@@ -120,6 +122,11 @@ export class AdminApi {
     }
     dashboard(scope: Query = {}) { return this.get<Dashboard>('/dashboard', scope); }
     bookings(query: Query = {}) { return this.get<Page<Booking>>('/bookings', query); }
+    trips(query: Query = {}) {
+        return this.get<Page<Trip>>('/catalog/trips', query).then(result => ({ ...result, items: result.items.map(trip => ({
+            ...trip, driver_id: trip.driver_id === '0' ? null : trip.driver_id, vehicle_id: trip.vehicle_id === '0' ? null : trip.vehicle_id,
+        })) }));
+    }
     booking(id: string) { return this.get<Booking>('/bookings/' + encodeURIComponent(id)); }
     updateBookingStatus(id: string, revision: number, status: string, reason: string) {
         return this.auth.write<{
@@ -143,6 +150,9 @@ export class AdminApi {
             id: string;
             active: boolean;
         }>('/admin/accounts/' + encodeURIComponent(id) + '/active', { active }, 'PUT');
+    }
+    updateTripStatus(id: string, status: TripStatus) {
+        return this.auth.write<{ id: string; status: TripStatus }>('/admin/catalog/trips/' + encodeURIComponent(id) + '/status', { status }, 'PATCH');
     }
     private async all<T>(path: string, query: Query = {}): Promise<T[]> {
         const rows: T[] = [];

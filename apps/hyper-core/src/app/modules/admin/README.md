@@ -34,12 +34,15 @@ All endpoints below require an admin session except CSRF bootstrap and login. Al
 | GET | `/catalog/:resource` | Admin catalog, including inactive records and staff assignments |
 | POST | `/catalog/:resource` | Writers only; existing resource-specific validated creation payload |
 | PUT | `/catalog/:resource/:id` | Writers only; existing resource-specific validated update payload |
+| PATCH | `/catalog/trips/:id/status` | Writers only; `{ status }`; updates only trip status and enforces lifecycle transitions and the booked-trip draft restriction |
 | GET | `/drivers` | Paginated driver IDs, names, phone numbers, and active status; no credentials |
 | PUT | `/accounts/:id/active` | Super admin only; `{ active: boolean }`; cannot change self |
 
 Catalog resources: `locations`, `airports`, `cities`, `stops`, `vehicles`, `trips`. Existing `/admin/catalog` and `/admin/accounts` URLs are unchanged; their controllers have moved into this module and are registered only here.
 
 ### Booking filters
+
+Bookings and the trip catalog default to `page=1&pageSize=15`. Responses contain `items`, `total`, `page`, and `pageSize`; totals use the same filters as the rows. Trip catalog filters include `trip_date`, `city_id`, `status`, `assignment` (`driver` or `vehicle` for missing assignments), and `q` (route, trip ID, driver, or vehicle). All filtering happens before `LIMIT`/`OFFSET`.
 
 `GET /admin/bookings` accepts:
 
@@ -48,6 +51,7 @@ Catalog resources: `locations`, `airports`, `cities`, `stops`, `vehicles`, `trip
 - `serviceMode`: optional compatibility value `shuttle`; other values are rejected. No service-mode column is queried.
 - `status`: `pending_payment`, `pending_confirmation`, `confirmed`, `rejected`, `cancelled`, `completed`, `no_show`.
 - `cityId`: destination city positive numeric ID, represented as a string.
+- `tripId`: exact trip positive numeric ID, represented as a string. Applies to both the result count and paginated bookings.
 - Standard `page` and `pageSize`.
 
 Example: `/api/v1/admin/bookings?status=pending_confirmation&serviceMode=shuttle&q=Olivia&page=1&pageSize=25`.

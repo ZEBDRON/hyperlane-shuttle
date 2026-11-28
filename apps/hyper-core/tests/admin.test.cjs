@@ -48,6 +48,7 @@ const { CatalogService } = load('modules/catalog/catalog.service');
 const { CatalogRepository, CatalogResource } = load('modules/catalog/catalog.repository');
 const { PublicCatalogController } = load('modules/catalog/catalog.controller');
 const { CatalogQuery } = load('modules/catalog/catalog.dto');
+const { TripStatusInput } = load('modules/catalog/catalog.dto');
 const { BookingPricing, localNow } = load('modules/bookings/booking-pricing');
 const { KioskController } = load('modules/payments/kiosk.controller');
 Module._resolveFilename = oldResolve;
@@ -82,6 +83,58 @@ function authFixture(user = account, attempts = 1, appEnv = 'development') {
 }
 const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
 const validate = (value, metatype) => validation.transform(value, { type: 'query', metatype });
+
+test('trip and booking pagination default to 15 and trip filters are validated and bound before pagination', async () => {
+  assert.equal((await validate({}, AdminBookingsQuery)).pageSize, 15);
+  assert.equal((await validate({}, CatalogQuery)).pageSize, 15);
+  for (const input of [{ status: 'invented' }, { assignment: 'driver_id' }, { q: 'x'.repeat(201) }, { pageSize: '101' }]) {
+    await assert.rejects(validate(input, CatalogQuery), e => e.getStatus() === 400);
+  }
+  const query = await validate({ page: '2', trip_date: '2026-11-15', status: 'open', assignment: 'vehicle', q: " %' OR 1=1 -- " }, CatalogQuery);
+  const seen = [];
+  const repository = new CatalogRepository({ transaction: async (_, work) => work({ query: async (sql, params) => { seen.push({ sql, params }); return sql.startsWith('SELECT COUNT(*) AS total') ? [{ total: '31' }] : [{ id: '16' }]; } }) });
+  const result = await repository.list(CatalogResource.Trips, query, false);
+  assert.equal(result.total, 31); assert.equal(result.pageSize, 15);
+  assert(seen.every(call => call.sql.includes('t.status=?') && call.sql.includes('t.vehicle_id IS NULL') && call.sql.includes('LOCATE(LOWER(?),')));
+  assert(seen.every(call => !call.sql.includes(query.q)));
+  assert.deepEqual(seen[0].params, ['2026-11-15', 'open', query.q]);
+  assert.deepEqual(seen[1].params, ['2026-11-15', 'open', query.q, 15, 15]);
+  assert(seen[1].sql.includes('t.trip_date,t.departure_time,t.id LIMIT ? OFFSET ?'));
+});
+
+test('inline trip status DTO validates states and rejects unrelated edits; only writers can use it', async () => {
+  await validation.transform({ status: 'departed' }, { type: 'body', metatype: TripStatusInput });
+  for (const input of [{}, { status: 'scheduled' }, { status: null }, { status: 'open', driver_id: '7' }]) {
+    await assert.rejects(validation.transform(input, { type: 'body', metatype: TripStatusInput }), e => e.getStatus() === 400);
+  }
+  assert.equal(allowed(AdminCatalogController, 'status', 'dispatcher'), true);
+  assert.equal(allowed(AdminCatalogController, 'status', 'read_only'), false);
+});
+
+test('inline trip status locks the trip, preserves other fields and enforces transitions and booked route rules', async () => {
+  let trip = { id: '42', status: 'open' }, booked = false;
+  const writes = [], reads = [];
+  const tx = { query: async () => booked ? [{ id: 1 }] : [] };
+  const repository = {
+    find: async (_, resource, id, lock) => { reads.push({ resource, id, lock }); return trip; },
+    write: async (_, resource, values, id) => writes.push({ resource, values, id }),
+  };
+  const service = new CatalogService({ transaction: async work => work(tx) }, repository);
+  await service.setTripStatus('42', { status: 'departed' });
+  assert.deepEqual(writes[0], { resource: 'trips', values: { status: 'departed' }, id: '42' });
+  assert.equal(reads[0].lock, true);
+  await assert.rejects(service.setTripStatus('42', { status: 'completed' }), /Invalid trip transition/);
+  booked = true;
+  await assert.rejects(service.setTripStatus('42', { status: 'draft' }), /bookings are attached/);
+  booked = false;
+  await service.setTripStatus('42', { status: 'draft' });
+  trip = { id: '42', status: 'completed' };
+  await assert.rejects(service.setTripStatus('42', { status: 'open' }), /Invalid trip transition/);
+  trip = undefined;
+  await assert.rejects(service.setTripStatus('42', { status: 'open' }), e => e.getStatus() === 404);
+  assert.equal(writes.length, 2);
+});
+
 function allowed(controller, method, role) {
   return new RolesGuard(new Reflector()).canActivate({ getHandler: () => controller.prototype[method], getClass: () => controller,
     switchToHttp: () => ({ getRequest: () => ({ principal: { role } }) }) });
@@ -169,6 +222,32 @@ test('search filters bind SQL values and count and list share one transaction an
   assert(seen.every(q => q.sql.includes('JOIN shuttle_trips t ON t.id=b.trip_id') && !q.sql.includes('shuttle_private_charter_bookings')));
 });
 
+test('trip booking filter validates IDs and binds the exact trip in count and list queries', async () => {
+  const query = await validate({ tripId: '42', page: '1', pageSize: '10' }, AdminBookingsQuery);
+  for (const tripId of ['0', '-1', '42 OR 1=1', '1.5', '']) {
+    await assert.rejects(validate({ tripId }, AdminBookingsQuery), e => e.getStatus() === 400);
+  }
+  const seen = [];
+  const tx = { query: async (sql, params) => { seen.push({ sql, params }); return sql.startsWith('SELECT COUNT(*)') ? [{ total: 0 }] : []; } };
+  await new AdminBookingsService({ transaction: async (_, work) => work(tx) }).list(query);
+  assert(seen.every(call => call.sql.includes('b.trip_id=?')));
+  assert.deepEqual(seen[0].params, ['42']);
+  assert.deepEqual(seen[1].params, ['42', 10, 0]);
+});
+
+test('admin trip catalog exposes numeric booking totals for all statuses without exposing them publicly', async () => {
+  const seen = [];
+  const tx = { query: async sql => { seen.push(sql); return sql.startsWith('SELECT COUNT(*) AS total') ? [{ total: 2 }] : [{ id: 42, booking_count: '3' }, { id: 43, booking_count: '0' }]; } };
+  const repository = new CatalogRepository({ transaction: async (_, work) => work(tx) });
+  const result = await repository.list(CatalogResource.Trips, new CatalogQuery(), false);
+  assert.equal(result.items[0].booking_count, 3);
+  assert.equal(result.items[1].booking_count, 0);
+  assert(seen[1].includes('(SELECT COUNT(*) FROM shuttle_bookings trip_bookings WHERE trip_bookings.trip_id=t.id) AS booking_count'));
+  seen.length = 0;
+  await repository.list(CatalogResource.Trips, new CatalogQuery(), true);
+  assert(!seen[1].includes('AS booking_count'));
+});
+
 test('booking details use shuttle data and status writes delegate the revision and audit reason', async () => {
   let forwarded;
   const booking = { serviceMode: 'shuttle', tripDate: '2026-11-15', departureTime: '10:30:00', pickupName: 'Airport', dropoffName: 'Hotel' };
@@ -219,7 +298,7 @@ test('AdminModule resolves Nest dependencies and registers each admin route once
     const express = app.getHttpAdapter().getInstance();
     const routes = (express.router?.stack ?? express._router.stack).filter(layer => layer.route).map(layer => ({ path: layer.route.path, methods: Object.keys(layer.route.methods) }));
     assert(!routes.some(r => r.path === '/api/v1/admin/auth/login'));
-    for (const [method, route] of [['get', '/admin/auth/csrf'], ['get', '/admin/auth/me'], ['post', '/admin/auth/logout'], ['get', '/admin/bookings'], ['get', '/admin/bookings/:id'], ['patch', '/admin/bookings/:id/status'], ['get', '/admin/dashboard'], ['get', '/admin/catalog/:resource'], ['post', '/admin/catalog/:resource'], ['put', '/admin/catalog/:resource/:id'], ['put', '/admin/accounts/:id/active'], ['get', '/admin/drivers'], ['post', '/auth/login'], ['get', '/bookings'], ['get', '/catalog/:resource']]) {
+    for (const [method, route] of [['get', '/admin/auth/csrf'], ['get', '/admin/auth/me'], ['post', '/admin/auth/logout'], ['get', '/admin/bookings'], ['get', '/admin/bookings/:id'], ['patch', '/admin/bookings/:id/status'], ['get', '/admin/dashboard'], ['get', '/admin/catalog/:resource'], ['post', '/admin/catalog/:resource'], ['put', '/admin/catalog/:resource/:id'], ['patch', '/admin/catalog/trips/:id/status'], ['put', '/admin/accounts/:id/active'], ['get', '/admin/drivers'], ['post', '/auth/login'], ['get', '/bookings'], ['get', '/catalog/:resource']]) {
       assert.equal(routes.filter(r => r.path === '/api/v1' + route && r.methods.includes(method)).length, 1, `${method} ${route}`);
     }
   } finally { await app.close(); }

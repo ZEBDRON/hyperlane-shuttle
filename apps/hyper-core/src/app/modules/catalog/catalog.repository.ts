@@ -50,6 +50,17 @@ export class CatalogRepository {
         if (query[key]) { where.push('t.' + key + '=?'); params.push(query[key]); }
       }
       if (query.trip_date) { where.push('t.trip_date=?'); params.push(query.trip_date); }
+      if (!publicRead) {
+        if (query.status) { where.push('t.status=?'); params.push(query.status); }
+        if (query.assignment) {
+          where.push("t.status IN ('open','departed','completed')");
+          where.push(query.assignment === 'driver' ? 't.driver_id IS NULL' : 't.vehicle_id IS NULL');
+        }
+        if (query.q) {
+          where.push("LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',t.id,trip_from.name,trip_to.name,trip_driver.full_name,trip_vehicle.unit_number,trip_vehicle.make_model,trip_vehicle.plate_number)))>0");
+          params.push(query.q);
+        }
+      }
       if (publicRead) {
         where.push("t.status='open' AND t.departure_time IS NOT NULL");
         where.push('(t.vehicle_id IS NULL OR EXISTS (SELECT 1 FROM shuttle_vehicles available_vehicle WHERE available_vehicle.id=t.vehicle_id AND available_vehicle.active=1))');
@@ -66,8 +77,12 @@ export class CatalogRepository {
     const selection = publicRead && resource === CatalogResource.Trips
       ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,estimated_departure_at'
       : columns;
-    const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins}` : resource === CatalogResource.Stops ? `${name} p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id` : name;
-    const projectedSelection = resource === CatalogResource.Trips ? this.tripSelection(selection) : resource === CatalogResource.Stops ? this.stopSelection(selection) : selection;
+    const staffJoins = !publicRead ? 'LEFT JOIN shuttle_drivers trip_driver ON trip_driver.id=t.driver_id LEFT JOIN shuttle_vehicles trip_vehicle ON trip_vehicle.id=t.vehicle_id' : '';
+    const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins} ${staffJoins}` : resource === CatalogResource.Stops ? `${name} p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id` : name;
+    let projectedSelection = resource === CatalogResource.Trips ? this.tripSelection(selection) : resource === CatalogResource.Stops ? this.stopSelection(selection) : selection;
+    if (resource === CatalogResource.Trips && !publicRead) {
+      projectedSelection += ',(SELECT COUNT(*) FROM shuttle_bookings trip_bookings WHERE trip_bookings.trip_id=t.id) AS booking_count';
+    }
     return this.db.transaction('REPEATABLE READ', async tx => {
       const [count] = await tx.query(`SELECT COUNT(*) AS total FROM ${source} WHERE ${filter}`, params);
       const rows: CatalogRow[] = await tx.query(
@@ -125,6 +140,7 @@ export class CatalogRepository {
     for (const [key, value] of Object.entries(result)) {
       if (value != null && (key === 'id' || key.endsWith('_id'))) result[key] = String(value);
       if (key === 'remaining_seats') result[key] = value == null ? null : Number(value);
+      if (key === 'booking_count') result[key] = Number(value);
       if (key === 'active' || key === 'is_default') result[key] = Number(value) === 1;
     }
     if (typeof result.fare === 'string') {

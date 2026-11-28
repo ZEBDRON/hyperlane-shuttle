@@ -56,12 +56,110 @@ function load(filename, api, auth, http, browser = {}) {
   return exports;
 }
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('trip table requests one server page of 15 with every active filter', async () => {
+  const { app, calls } = appFixture({ trips: async query => { calls.push(['trips', query]); return { items: [{ id: '31' }], total: 46 }; } });
+  app.view = 'Trips'; app.page = 3; app.date = '2026-11-15'; app.cityFilter = '2'; app.status = 'open'; app.assignmentFilter = 'driver'; app.search = ' Kitimat ';
+  await app.loadView();
+  assert.deepEqual(plain(calls[0]), ['trips', { trip_date: '2026-11-15', city_id: '2', status: 'open', assignment: 'driver', q: 'Kitimat', page: 3, pageSize: 15 }]);
+  assert.equal(app.visibleTrips.length, 1); assert.equal(app.tripsTotal, 46); assert.equal(app.pageCount, 4); assert.equal(app.rangeEnd, 45);
+  app.filtersChanged(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[1][1].page, 1); assert.equal(app.page, 1);
+});
+
+test('trip pagination clamps an emptied last page and handles zero matching trips', async () => {
+  const pages = [];
+  const { app, api } = appFixture({ trips: async query => { pages.push(query.page); return { items: query.page === 2 ? [{ id: '16' }] : [], total: 16 }; } });
+  app.view = 'Trips'; app.page = 3;
+  await app.loadView();
+  assert.deepEqual(pages, [3, 2]); assert.equal(app.page, 2); assert.equal(app.rangeEnd, 16);
+  api.trips = async () => ({ items: [], total: 0 });
+  await app.loadView();
+  assert.equal(app.page, 1); assert.equal(app.pageCount, 1); assert.equal(app.rangeEnd, 0);
+});
+
+test('trip API loads one requested page without fetching the entire catalog', async () => {
+  const calls = [];
+  const { AdminApi } = load('admin-api.ts', {}, {}, { get: (url, options) => { calls.push({ url, params: options.params.values }); return of({ items: [{ id: '16', driver_id: '0', vehicle_id: '0' }], total: 40, page: 2, pageSize: 15 }); } });
+  const result = await new AdminApi().trips({ page: 2, pageSize: 15, status: 'open' });
+  assert.equal(calls.length, 1); assert.match(calls[0].url, /catalog\/trips$/);
+  assert.deepEqual(plain(calls[0].params), { page: '2', pageSize: '15', status: 'open' });
+  assert.equal(result.total, 40); assert.equal(result.items[0].driver_id, null);
+});
+
+test('inline status changes save only the status, retain the saved selection and reload trips', async () => {
+  const changes = []; let finish;
+  const { app, calls } = appFixture({ updateTripStatus: (...args) => { changes.push(args); return new Promise(resolve => finish = resolve); } });
+  app.view = 'Trips';
+  const trip = { id: '42', status: 'open', booking_count: 1 };
+  const select = { value: 'departed' };
+  const saving = app.changeTripStatus(trip, { target: select });
+  assert.equal(select.value, 'open'); assert.equal(trip.status, 'open');
+  assert.equal(app.tripStatusSaving(), '42');
+  await app.changeTripStatus(trip, { target: { value: 'cancelled' } });
+  assert.deepEqual(changes, [['42', 'departed']]);
+  finish({ id: '42', status: 'departed' }); await saving;
+  assert.equal(app.tripStatusSaving(), null);
+  assert.equal(calls[0][0], 'trips');
+  assert.match(app.notice(), /Status updated/);
+});
+
+test('inline status failures retain the prior status and enforce transitions and roles', async () => {
+  const changes = [];
+  const { app } = appFixture({ updateTripStatus: async (...args) => { changes.push(args); const error = new HttpErrorResponse(); error.status = 409; error.error = { message: 'Invalid trip transition' }; throw error; } });
+  const trip = { id: '42', status: 'open', booking_count: 1 };
+  const select = { value: 'departed' };
+  await app.changeTripStatus(trip, { target: select });
+  assert.equal(select.value, 'open'); assert.equal(trip.status, 'open');
+  assert.match(app.error(), /Invalid trip transition/); assert.equal(app.tripStatusSaving(), null);
+  await app.changeTripStatus(trip, { target: { value: 'draft' } });
+  await app.changeTripStatus(trip, { target: { value: 'completed' } });
+  app.profile.set({ ...profile, role: 'read_only' });
+  await app.changeTripStatus(trip, { target: { value: 'departed' } });
+  app.profile.set(profile); app.demo.set(true);
+  await app.changeTripStatus(trip, { target: { value: 'departed' } });
+  assert.deepEqual(changes, [['42', 'departed']]);
+  assert.deepEqual(plain(app.tripStatusChoices({ ...trip, status: 'completed' })), ['completed']);
+});
+
+test('trip booking count opens the exact trip and clears incompatible search/status filters', async () => {
+  const { app, calls } = appFixture();
+  app.view = 'Trips'; app.search = 'vehicle'; app.status = 'open'; app.assignmentFilter = 'driver'; app.page = 4;
+  app.cities.set([{ id: '2', type: 'city', name: 'Kitimat' }]);
+  const trip = { id: '42', from_location_id: '2', to_location_id: '1', trip_date: '2026-11-15', booking_count: 31 };
+  assert.equal(app.tripBookingCount(trip), 31);
+  app.openTripBookings(trip);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.view, 'Bookings');
+  assert.equal(app.assignmentFilter, '');
+  assert.deepEqual(plain(calls[0]), ['bookings', { q: '', date: '2026-11-15', status: '', cityId: '2', tripId: '42', page: 1, pageSize: 15 }]);
+  app.changePage(2);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[1][1].tripId, '42');
+  app.resetFilters();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.tripFilter, ''); assert.equal(app.date, ''); assert.equal(app.cityFilter, '');
+  app.tripFilter = '42'; app.navigate('Trips', '', false);
+  assert.equal(app.tripFilter, '');
+});
+
+test('preview trip counts count bookings rather than passengers and filter departures independently', () => {
+  const { app } = appFixture(); app.demo.set(true);
+  const trip = { id: '42', trip_date: '2026-11-15' };
+  app.bookings.set([{ tripId: '42', tripDate: trip.trip_date, status: 'confirmed', passengerTotal: 4 }, { tripId: '42', tripDate: trip.trip_date, status: 'cancelled', passengerTotal: 2 }, { tripId: '43', tripDate: trip.trip_date, status: 'confirmed', passengerTotal: 1 }]);
+  assert.equal(app.tripBookingCount(trip), 2);
+  assert.equal(app.tripBookingCount({ id: '44' }), 0);
+  app.openTripBookings(trip);
+  assert.equal(app.filteredBookings.length, 2);
+  assert(app.filteredBookings.every(booking => booking.tripId === '42'));
+});
 const profile = { id: '1', role: 'super_admin', fullName: 'Admin' };
 const booking = { id: '2', bookingNumber: 'HL-2', status: 'confirmed', passengerTotal: 2, revision: 7, cityId: '1' };
 function appFixture(overrides = {}) {
   const calls = [];
   const api = {
     catalog: async (resource, query) => { calls.push(['catalog', resource, query]); return []; },
+    trips: async query => { calls.push(['trips', query]); return { items: [], total: 0, page: query.page }; },
     drivers: async () => [],
     dashboard: async scope => {
       calls.push(['dashboard', scope]);
@@ -117,6 +215,8 @@ test('all writes use the CSRF-protected admin client and exact backend methods/p
   assert(writes.slice(1, 13).every((args, i) => args[2] === (i % 2 ? 'PUT' : 'POST')));
   await api.setAccountActive('9', false);
   assert.deepEqual(plain(writes.at(-1)), ['/admin/accounts/9/active', { active: false }, 'PUT']);
+  await api.updateTripStatus('42', 'departed');
+  assert.deepEqual(plain(writes.at(-1)), ['/admin/catalog/trips/42/status', { status: 'departed' }, 'PATCH']);
 });
 
 test('exports paginate with the active filters; incomplete results fail visibly', async () => {
@@ -147,8 +247,8 @@ test('booking search and pages are sent to the backend and totals use the server
   app.view = 'Bookings'; app.search = ' Olivia '; app.status = 'confirmed'; app.date = '2026-11-15';
   app.cityFilter = '3'; app.page = 2;
   await app.loadView();
-  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', status: 'confirmed', cityId: '3', page: 2, pageSize: 6 }]);
-  assert.equal(app.bookingTotal, 80); assert.equal(app.pageCount, 14); assert.equal(app.bookingPage.length, 1);
+  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', status: 'confirmed', cityId: '3', tripId: '', page: 2, pageSize: 15 }]);
+  assert.equal(app.bookingTotal, 80); assert.equal(app.pageCount, 6); assert.equal(app.bookingPage.length, 1);
 });
 
 test('slower old searches cannot replace newer server results', async () => {
@@ -360,6 +460,11 @@ test('admin catalog models and status choices match Hyper Core schema columns an
     const node = declaration(model);
     const members = [...node.members, ...(model === 'Trip' ? declaration('Journey').members : [])];
     for (const member of members) {
+      if (model === 'Trip' && member.name.text === 'booking_count') {
+        const repository = fs.readFileSync(path.join(__dirname, '../../hyper-core/src/app/modules/catalog/catalog.repository.ts'), 'utf8');
+        assert(repository.includes('COUNT(*) FROM shuttle_bookings trip_bookings WHERE trip_bookings.trip_id=t.id) AS booking_count'), 'Booking totals must derive from the exact trip');
+        continue;
+      }
       if (model === 'Trip' && member.name.text === 'remaining_seats') {
         const repository = fs.readFileSync(path.join(__dirname, '../../hyper-core/src/app/modules/catalog/catalog.repository.ts'), 'utf8');
         assert(repository.includes('AS remaining_seats') && repository.includes('SUM(b.passenger_total)'), 'Remaining seats must be calculated from bookings');

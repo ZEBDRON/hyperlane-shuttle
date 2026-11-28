@@ -1,5 +1,6 @@
 import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { PaginationDto } from '../../shared/http/pagination.dto';
+import { Transform } from 'class-transformer';
 
 const locationTypes = ['airport', 'city'] as const;
 export type LocationType = typeof locationTypes[number];
@@ -52,7 +53,16 @@ export class TripInput {
   @IsIn(tripStatuses) status: typeof tripStatuses[number] = 'draft';
 }
 
+export class TripStatusInput {
+  @IsIn(tripStatuses) status: typeof tripStatuses[number];
+}
+
 export class CatalogQuery extends PaginationDto {
+  override pageSize = 15;
+  @IsOptional() @IsIn(tripStatuses) status?: typeof tripStatuses[number];
+  @IsOptional() @IsIn(['driver', 'vehicle']) assignment?: string;
+  @IsOptional() @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @MaxLength(200) q?: string;
   @IsOptional() @Matches(id) city_id?: string;
   @IsOptional() @Matches(id) from_location_id?: string;
   @IsOptional() @Matches(id) to_location_id?: string;
