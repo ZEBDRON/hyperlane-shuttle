@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app/app.module';
 import type { Configuration } from './app/shared/configuration/configuration';
 import { OutboxProcessor } from './app/modules/notifications/outbox-processor';
-import { errorFields, FileLogger } from './app/shared/logging/file-logger';
+import { errorFields, FileLogger, startupErrorFields } from './app/shared/logging/file-logger';
 
 const logger = FileLogger.fromEnvironment('worker');
 
@@ -31,6 +31,6 @@ async function worker() {
   }
 }
 worker().catch(error => {
-  logger.event('fatal', 'worker_failed', errorFields(error));
+  logger.event('fatal', 'worker_failed', startupErrorFields(error));
   process.exitCode = 1;
 });

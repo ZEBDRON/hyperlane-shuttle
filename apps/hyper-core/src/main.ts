@@ -11,8 +11,8 @@ import { createPool } from 'mysql2/promise';
 import { AppModule } from './app/app.module';
 import { registerOutboxCron } from './app/modules/notifications/outbox-cron';
 import { OutboxProcessor } from './app/modules/notifications/outbox-processor';
-import { Configuration } from './app/shared/configuration/configuration';
-import { errorFields, FileLogger, requestRoute } from './app/shared/logging/file-logger';
+import { ConfigurationError, type Configuration } from './app/shared/configuration/configuration';
+import { errorFields, FileLogger, requestRoute, startupErrorFields } from './app/shared/logging/file-logger';
 import { JsonErrors } from './app/shared/http/errors';
 
 const logger = FileLogger.fromEnvironment('api');
@@ -103,8 +103,8 @@ async function bootstrap() {
     });
     express.get('/api/v1/auth/csrf', (req, res) => { req.session.csrfToken ??= randomBytes(32).toString('hex'); res.json({ csrfToken: req.session.csrfToken }); });
     if (config.get('docs')) {
-      const token = config.getOrThrow<string>('docsToken');
-      if (!token || token.length < 32) throw new Error('DOCS_ACCESS_TOKEN requires at least 32 characters');
+      const token = config.get<string>('docsToken');
+      if (!token || token.length < 32) throw new ConfigurationError('DOCS_ACCESS_TOKEN requires at least 32 characters');
       express.use(['/api/v1/docs', '/api/v1/docs-json', '/api/v1/docs-yaml'], (req, res, next) => { if (req.headers.authorization !== `Bearer ${token}`) return res.sendStatus(401); next(); });
       SwaggerModule.setup('api/v1/docs', app, SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('HyperCore').setVersion('1').build()));
     }
@@ -120,6 +120,6 @@ async function bootstrap() {
   }
 }
 bootstrap().catch(error => {
-  logger.event('fatal', 'startup_failed', errorFields(error));
+  logger.event('fatal', 'startup_failed', startupErrorFields(error));
   process.exitCode = 1;
 });

@@ -340,7 +340,13 @@ Each deploy installs the release's locked production dependencies on the VPS, sw
 
 ## Runtime logs
 
-The NestJS API and worker append one JSON entry per line to `logs/hyper-core.log` when launched from the workspace root. They also write the entries to the terminal. The default log directory is ignored by Git, and new log files are created with owner-only permissions.
+The NestJS API and worker write JSON logs to both the console and a file. On Hostinger Managed Node.js, leave `LOG_FILE` unset to use `$HOME/hypercore-logs/staging.log` for staging and `$HOME/hypercore-logs/production.log` for production. The app creates the directory and file with owner-only permissions. Because this directory lives outside the release, a redeploy appends to the same file. Read it over SSH:
+
+```sh
+tail -n 100 "$HOME/hypercore-logs/staging.log"
+```
+
+When using the local workspace launcher, the default is `logs/hyper-core.log`.
 
 ```sh
 cd /Users/sebinalbert/repos/hyperlane-shuttle
@@ -350,7 +356,7 @@ rg -F 'YOUR_REQUEST_ID' logs/hyper-core.log
 
 Use the `X-Request-ID` response header to find a request's route, status, duration and any server error entry. Entries use UTC timestamps. Request bodies, query strings, cookies, credentials and raw exception stacks are excluded.
 
-Set `LOG_FILE` in the selected environment file to change the destination. Relative paths are resolved from the workspace root when using the launcher. Set `LOG_LEVEL` to `verbose`, `debug`, `info`, `warn`, `error` or `fatal`. Hosted deployments can use a writable, persistent path and rotate the log with the host's log tooling. The app opens the file for each append, so a rename can rotate it while the process runs.
+Set `LOG_FILE` in the selected environment file or hPanel to override the default. For a hosted override, use an absolute path outside the release and web root. Relative paths are resolved from the workspace root when using the launcher. Set `LOG_LEVEL` to `verbose`, `debug`, `info`, `warn`, `error` or `fatal`. The app opens the file for each append, so the host's log tooling can rotate it by renaming the file while the process runs.
 
 
 ## Driver and admin account separation
