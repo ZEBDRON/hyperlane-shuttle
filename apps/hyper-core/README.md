@@ -20,7 +20,7 @@ Start Hyper Core normally:
 node apps/hyper-core/scripts/run.cjs serve development
 ```
 
-On startup, the API and worker initialize an empty database from `database/schema.sql` before serving requests or processing jobs. All business and infrastructure tables are created, including authentication and sessions. Webpack packages the baseline at `dist/apps/hyper-core/database/schema.sql`; deploy that file with the API and worker bundles. The database account needs permission to create tables, indexes and constraints.
+On startup, the API and worker initialize an empty database from `database/schema.sql` before serving requests or processing jobs. All business and infrastructure tables are created, including authentication and sessions. Webpack packages the baseline at `dist/database/schema.sql`; deploy that file with the API and worker bundles. The database account needs permission to create tables, indexes and constraints.
 
 A connection-scoped database lock prevents simultaneous initialization by multiple processes. Subsequent starts check that every baseline table exists and leave existing tables and data unchanged. This is fresh-install initialization, not automatic field synchronization: later column/index changes still require explicit migrations. Existing partial or legacy schemas stop startup with the missing-table list. If a fresh baseline fails halfway, inspect the error and recreate that disposable database before retrying; DDL is not rolled back as one transaction.
 
@@ -226,6 +226,7 @@ Run these from `/Users/sebinalbert/repos/hyperlane-shuttle` after `cd` into that
 | Lint backend and contracts | `npx eslint apps/hyper-core libs --max-warnings 0` |
 | Type check | `npx tsc --project apps/hyper-core/tsconfig.app.json --noEmit` |
 | Build compiled entry points | `npm run hyper-core:build` |
+| Build and start Hyper Core with the supplied runtime environment | `npm run hyper-core` |
 | Start compiled development API | `node apps/hyper-core/scripts/run.cjs start development` |
 | Start compiled staging API | `npm run hyper-core:staging` |
 | Start compiled production API | `npm run hyper-core:start` |
@@ -251,16 +252,26 @@ In hPanel, create a **Web App**, connect the repository and branch containing th
 | Root directory | Repository root (`./`) |
 | Node.js | 24 LTS, at least 24.15.0 for the workspace dependencies |
 | Package manager | npm |
-| Build command | `npm run build:api` |
-| Output directory | `dist/apps/hyper-core` |
+| Build command | `npm run build:hypercore` |
+| Output directory | `dist` |
 | Entry file | `main.js` in the build output |
-| Start command, if exposed and run from the repository root | `npm run start:api` |
+| Start command, if exposed and run from the repository root | `npm run start:hypercore` |
 
 Add the settings from [the staging template](.env.staging.example) under **Environment Variables**. Set `APP_ENV=staging`, `NODE_ENV=production` and `PUBLIC_API_URL=https://api-staging.hyperlane.ca`. Use a separate, empty MariaDB database for a fresh staging deployment. Copy the staging database name and username from hPanel, and use the host for connections from the Node app. Hostinger documents `localhost` for databases on the same web hosting plan. The database user needs permission to initialize the tables in [schema.sql](database/schema.sql). Copy production data only through an explicit migration.
 
 Leave `HYPER_CORE_APP_ROOT` unset when using hPanel variables. Hyper Core uses the host-injected `PORT` when supplied. For production use `APP_ENV=production` and the production URLs and credentials.
 
-For a clean build, run `npm ci` followed by `npm run build:api` from the repo root. The standalone release in `dist/apps/hyper-core` contains the entry points, runtime package and lockfile, and database schema. Tests and legacy migration files remain in source control and aren't packaged in the release. Check both endpoints after deploying:
+For a clean build, run `npm ci` followed by `npm run build:hypercore` from the repo root. The standalone release in `dist` contains the entry points, runtime package and lockfile, and database schema. Tests and legacy migration files remain in source control and aren't packaged in the release.
+
+To build and start the same process in one command from the repo root with your local staging environment file, run:
+
+```sh
+APP_ENV=staging NODE_ENV=production HYPER_CORE_APP_ROOT="$PWD/apps/hyper-core" npm run hyper-core
+```
+
+The command builds first and starts `main.js` once the build succeeds. In hPanel, use the separate build and entry settings in the table so Hostinger can publish the build before starting it. Only `main.js` needs to run for the managed deployment, and the hPanel cron job triggers the background batches inside it.
+
+Check both endpoints after deploying:
 
 ```sh
 curl -fsS https://api-staging.hyperlane.ca/api/v1/health/live
@@ -269,7 +280,27 @@ curl -fsS https://api-staging.hyperlane.ca/api/v1/health/ready
 
 If the build completes and publishing fails, open the failed deployment's details in hPanel. Check **Runtime logs** for startup errors when the application starts. [Hostinger deployment troubleshooting](https://www.hostinger.com/support/how-to-troubleshoot-a-failed-node-js-deployment-using-build-logs/)
 
-Managed Node.js runs the API. The continuous worker behind booking notifications, reminders, and background payment reconciliation needs a host that supports persistent workers. [Hostinger Node.js limits](https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/)
+### Run background jobs in the managed API process
+
+For managed staging, add `OUTBOX_CRON_TOKEN` to the Web App's environment variables using a random token from `openssl rand -hex 32`. With that token set, `main.js` serves a protected `POST /api/v1/internal/outbox/run` endpoint. Each call schedules due reminders and payment checks and processes up to 25 queued jobs in the existing API process. It stops taking new jobs after 30 seconds and lets the current job finish. The MariaDB outbox keeps its existing leases, deduplication and retry rules.
+
+On Hostinger, create a private file named `.hypercore-staging-cron` in your hosting account's home directory and set its permissions to `600`. Use the same token as the Web App.
+
+```ini
+url = "https://api-staging.hyperlane.ca/api/v1/internal/outbox/run"
+request = "POST"
+header = "Authorization: Bearer REPLACE_WITH_THE_STAGING_TOKEN"
+fail
+silent
+show-error
+max-time = 110
+```
+
+In hPanel, add a custom cron job under **Cron Jobs** to run the command below every minute, or at the shortest interval your plan offers. A successful call returns a JSON count of jobs processed. Check the cron and API logs after the first run. The API and scheduled jobs use one running Node.js process. Use `worker.js` on a host that supports continuous workers when you need continuous polling instead. [Hostinger Node.js cron jobs](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/) · [Hostinger Node.js limits](https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/)
+
+```sh
+curl --config "$HOME/.hypercore-staging-cron"
+```
 
 ## Deploy Hyper Core to a Hostinger VPS
 

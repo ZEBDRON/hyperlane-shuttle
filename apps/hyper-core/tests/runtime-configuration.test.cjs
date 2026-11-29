@@ -71,6 +71,9 @@ test('managed hosting can start with injected settings and an assigned port', ()
   GOOGLE_CLIENT_SECRET: 'test-oauth-secret',
  };
  assert.equal(configureFromProcess(env).port, 3107);
+ assert.equal(configureFromProcess(env).outboxCronToken, undefined);
+ assert.equal(configureFromProcess({ ...env, OUTBOX_CRON_TOKEN: 'a'.repeat(64) }).outboxCronToken, 'a'.repeat(64));
+ assert.throws(() => configureFromProcess({ ...env, OUTBOX_CRON_TOKEN: 'short' }), /OUTBOX_CRON_TOKEN/);
  assert.throws(() => configureFromProcess({ ...env, DB_PASSWORD: '' }), /Missing configuration: DB_PASSWORD/);
  assert.throws(() => configureFromProcess({ ...env, APP_ENV: 'development' }), /HYPER_CORE_APP_ROOT must be absolute/);
  const emptyDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperlane-runtime-empty-'));

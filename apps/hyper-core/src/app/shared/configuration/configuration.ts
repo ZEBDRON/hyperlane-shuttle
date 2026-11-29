@@ -90,8 +90,13 @@ export function configuration() {
     redirectUri: new URL('/auth/callback', googleApp).toString(),
   };
   if (!/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/.test(adminGoogle.clientId)) throw new Error('Invalid GOOGLE_CLIENT_ID');
+  const outboxCronToken = env.OUTBOX_CRON_TOKEN || undefined;
+  if (outboxCronToken && !/^[a-zA-Z0-9_-]{32,128}$/.test(outboxCronToken)) {
+    throw new Error('OUTBOX_CRON_TOKEN must be a 32–128 character URL-safe token');
+  }
   return {
     adminGoogle,
+    outboxCronToken,
     stripe: { enabled: stripeEnabled, key: env.STRIPE_SECRET_KEY, webhook: env.STRIPE_WEBHOOK_SECRET,
       currency, description: env.STRIPE_PAYMENT_DESCRIPTION || 'Hyperlane shuttle booking',
       returnUrl: stripeEnabled ? url('BOOKING_APP_URL') : undefined,

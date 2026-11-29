@@ -9,6 +9,8 @@ import mysqlSession from 'express-mysql-session';
 import helmet from 'helmet';
 import { createPool } from 'mysql2/promise';
 import { AppModule } from './app/app.module';
+import { registerOutboxCron } from './app/modules/notifications/outbox-cron';
+import { OutboxProcessor } from './app/modules/notifications/outbox-processor';
 import { Configuration } from './app/shared/configuration/configuration';
 import { errorFields, FileLogger, requestRoute } from './app/shared/logging/file-logger';
 import { JsonErrors } from './app/shared/http/errors';
@@ -75,6 +77,10 @@ async function bootstrap() {
     void closeSessionsOnce().catch(error => logger.event('error', 'session_store_close_failed', errorFields(error)));
   });
   try {
+    const express = app.getHttpAdapter().getInstance();
+    const outboxCronToken = config.get<string>('outboxCronToken');
+    // The cron caller uses a bearer token and has no browser session.
+    if (outboxCronToken) registerOutboxCron(express, outboxCronToken, new OutboxProcessor(app, logger), logger);
     store.on('error', error => logger.event('error', 'session_store_error', errorFields(error)));
     kioskStore.on('error', error => logger.event('error', 'kiosk_session_store_error', errorFields(error)));
     const options = { secret: cookie.secret, store, resave: false, saveUninitialized: false,
@@ -95,7 +101,6 @@ async function bootstrap() {
       if (!origins.includes(req.headers.origin) || typeof supplied !== 'string' || !expected || Buffer.byteLength(supplied) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return res.status(403).json({ statusCode: 403, code: 'CSRF_INVALID', message: 'Invalid CSRF token or origin', requestId: req.requestId });
       next();
     });
-    const express = app.getHttpAdapter().getInstance();
     express.get('/api/v1/auth/csrf', (req, res) => { req.session.csrfToken ??= randomBytes(32).toString('hex'); res.json({ csrfToken: req.session.csrfToken }); });
     if (config.get('docs')) {
       const token = config.getOrThrow<string>('docsToken');

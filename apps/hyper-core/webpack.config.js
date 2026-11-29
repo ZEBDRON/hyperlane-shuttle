@@ -3,8 +3,9 @@ const { join } = require('path');
 
 module.exports = {
   output: {
-    path: join(__dirname, '../../dist/apps/hyper-core'),
-    clean: true,
+    path: join(__dirname, '../../dist'),
+    // dist also holds the Angular builds and TypeScript outputs.
+    clean: { keep: file => !/^(?:main\.js(?:\.map)?|worker\.js(?:\.map)?|package(?:-lock)?\.json|assets(?:\/.*)?|database(?:\/.*)?)$/.test(file) },
     ...(process.env.NODE_ENV !== 'production' && {
       devtoolModuleFilenameTemplate: '[absolute-resource-path]',
     }),

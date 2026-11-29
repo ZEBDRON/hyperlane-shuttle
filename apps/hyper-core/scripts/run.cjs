@@ -9,7 +9,7 @@ env.HYPER_CORE_APP_ROOT = resolve(root, 'apps/hyper-core');
 const command = process.execPath;
 let args;
 if (['serve', 'build'].includes(mode)) args = [require.resolve('nx/bin/nx.js'), mode, 'hyper-core', `--configuration=${environment === 'development' ? 'development' : 'production'}`];
-else args = [resolve(root, `dist/apps/hyper-core/${mode === 'start' ? 'main' : mode}.js`)];
+else args = [resolve(root, `dist/${mode === 'start' ? 'main' : mode}.js`)];
 const child = spawn(command, args, { cwd: root, env, stdio: 'inherit' });
 const signals = { SIGINT: 130, SIGTERM: 143 };
 for (const signal of Object.keys(signals)) {

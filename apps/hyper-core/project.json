@@ -7,6 +7,16 @@
     "type:server"
   ],
   "targets": {
+    "build": {
+      "outputs": [
+        "{workspaceRoot}/dist/main.js*",
+        "{workspaceRoot}/dist/worker.js*",
+        "{workspaceRoot}/dist/package.json",
+        "{workspaceRoot}/dist/package-lock.json",
+        "{workspaceRoot}/dist/assets",
+        "{workspaceRoot}/dist/database"
+      ]
+    },
     "serve": {
       "continuous": true,
       "executor": "@nx/js:node",
