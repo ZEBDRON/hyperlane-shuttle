@@ -2,13 +2,18 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=require('node:vm'),ts=require('typescript');
 const filename=path.join(__dirname,'../src/app/shared/configuration/configuration.ts');
 const code=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2021}}).outputText;
+function configureFromProcess(env) {
+ const exports={};
+ vm.runInNewContext(code,{exports,require,URL,process:{env}});
+ return exports.configuration();
+}
+
 function configure(values={},overrides={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hyperlane-runtime-'));
  try{
   const base={DB_HOST:'127.0.0.1',DB_NAME:'test_config',DB_USER:'test',DB_PASSWORD:'test',SESSION_SECRET:'x'.repeat(40),CORS_ORIGINS:'http://localhost:4200,http://localhost:4201',PUBLIC_API_URL:'http://localhost:3000',BOOKING_APP_URL:'http://localhost:4200',ADMIN_APP_URL:'http://localhost:4201',GOOGLE_CLIENT_ID:'123.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'test-oauth-secret',...values};
   fs.writeFileSync(path.join(dir,`.env.${overrides.APP_ENV ?? 'development'}`),Object.entries(base).map(([k,v])=>`${k}=${v}`).join('\n'));
-  const exports={};vm.runInNewContext(code,{exports,require,URL,process:{env:{APP_ENV:'development',NODE_ENV:'development',HYPER_CORE_APP_ROOT:dir,...overrides}}});
-  return exports.configuration();
+  return configureFromProcess({APP_ENV:'development',NODE_ENV:'development',HYPER_CORE_APP_ROOT:dir,...overrides});
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
 test('normal runtime needs no migration switches and detects configured providers',()=>{
@@ -48,4 +53,30 @@ test('staging template supports admin OAuth and secure sessions behind the HTTPS
  assert.throws(()=>configure({...values,CORS_ORIGINS:'https://staging.hyperlane.ca'},runtime),/ADMIN_APP_URL must be an allowed CORS origin/);
  assert.throws(()=>configure({...values,SESSION_COOKIE_SECURE:'false'},runtime),/Hosted cookies require HTTPS/);
  assert.throws(()=>configure({...values,GOOGLE_CLIENT_SECRET:''},runtime),/Missing configuration: GOOGLE_CLIENT_SECRET/);
+});
+
+test('managed hosting can start with injected settings and an assigned port', () => {
+ const template = require('dotenv').parse(fs.readFileSync(path.join(__dirname, '../.env.staging.example')));
+ const env = {
+  ...template,
+  APP_ENV: 'staging',
+  NODE_ENV: 'production',
+  PORT: '3107',
+  DB_HOST: '127.0.0.1',
+  DB_NAME: 'test_config',
+  DB_USER: 'test',
+  DB_PASSWORD: 'test',
+  SESSION_SECRET: 'x'.repeat(40),
+  GOOGLE_CLIENT_ID: '123.apps.googleusercontent.com',
+  GOOGLE_CLIENT_SECRET: 'test-oauth-secret',
+ };
+ assert.equal(configureFromProcess(env).port, 3107);
+ assert.throws(() => configureFromProcess({ ...env, DB_PASSWORD: '' }), /Missing configuration: DB_PASSWORD/);
+ assert.throws(() => configureFromProcess({ ...env, APP_ENV: 'development' }), /HYPER_CORE_APP_ROOT must be absolute/);
+ const emptyDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperlane-runtime-empty-'));
+ try {
+  assert.throws(() => configureFromProcess({ ...env, HYPER_CORE_APP_ROOT: emptyDirectory }), /Selected environment file cannot be loaded/);
+ } finally {
+  fs.rmdirSync(emptyDirectory);
+ }
 });

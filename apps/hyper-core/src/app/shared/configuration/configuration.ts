@@ -3,16 +3,16 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 
 export function loadEnvironment() {
-  let env = process.env;
+  const env = process.env;
   const appEnv = env.APP_ENV;
   if (!['development', 'staging', 'production'].includes(appEnv ?? '')) throw new Error('APP_ENV must be injected explicitly');
   const appRoot = env.HYPER_CORE_APP_ROOT;
+  if (appRoot === undefined && appEnv !== 'development') return env;
   if (!appRoot || !isAbsolute(appRoot)) throw new Error('HYPER_CORE_APP_ROOT must be absolute');
   const path = resolve(appRoot, `.env.${appEnv}`);
   let values: Record<string, string>;
   try { values = parse(readFileSync(path)); } catch { throw new Error('Selected environment file cannot be loaded'); }
-  env = { ...values, ...env, NODE_ENV: env.NODE_ENV };
-  return env;
+  return { ...values, ...env, NODE_ENV: env.NODE_ENV };
 }
 
 export function configuration() {

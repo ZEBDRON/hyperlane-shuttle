@@ -3,6 +3,8 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
+    "build:api": "npm run hyper-core:build",
+    "start:api": "node dist/apps/hyper-core/main.js",
     "hyper-core:dev": "node apps/hyper-core/scripts/run.cjs serve development",
     "hyper-core:build": "node apps/hyper-core/scripts/run.cjs build production",
     "hyper-core:start": "node apps/hyper-core/scripts/run.cjs start production",

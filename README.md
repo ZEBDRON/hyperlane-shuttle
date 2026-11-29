@@ -34,7 +34,7 @@ Booking, admin, and driver each have build-time configuration in `apps/<app>/src
 | `staging` | `environment.staging.ts` | `https://api-staging.hyperlane.ca/api/v1` |
 | `production` | `environment.production.ts` | `https://api.hyperlane.ca/api/v1` (proposed deployment URL) |
 
-Staging uses [staging.hyperlane.ca](https://staging.hyperlane.ca) for booking, [admin.staging.hyperlane.ca](https://admin.staging.hyperlane.ca) for admin, and [driver.staging.hyperlane.ca](https://driver.staging.hyperlane.ca) for driver. The [HyperCore staging template](apps/hyper-core/.env.staging.example) sets the API origin, the frontend CORS allowlist, and the Stripe return URLs. Confirm the proposed production URL before deploying production.
+Staging uses [staging.hyperlane.ca](https://staging.hyperlane.ca) for booking, [admin-staging.hyperlane.ca](https://admin-staging.hyperlane.ca) for admin, and [driver.staging.hyperlane.ca](https://driver.staging.hyperlane.ca) for driver. The [Hyper Core staging template](apps/hyper-core/.env.staging.example) sets the API origin, frontend CORS allowlist, and Stripe return URLs. See the [Hostinger staging deployment settings](apps/hyper-core/README.md#deploy-the-api-to-hostinger-managed-nodejs).
 
 ```sh
 npx nx serve booking --configuration=development

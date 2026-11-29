@@ -237,11 +237,39 @@ The worker runs when launched explicitly. It processes email notices and reminde
 
 Use `scripts/run.cjs` or the npm commands above. The launcher selects `APP_ENV`, sets `NODE_ENV` and disables Nx automatic dotenv loading before starting Nx. Avoid bare `nx serve` for environment-specific runs.
 
-HyperCore always loads `apps/hyper-core/.env.<environment>`. Variables supplied by the process environment take precedence. Keep the selected file present even when the host provides overrides.
+The launcher loads `apps/hyper-core/.env.<environment>`. When running the compiled API directly, setting `HYPER_CORE_APP_ROOT` selects a directory that must contain a readable `.env.<environment>`. Process environment variables take precedence. A hosted staging or production process can also use injected variables alone by leaving `HYPER_CORE_APP_ROOT` unset.
 
 Staging and production use `NODE_ENV=production`. Use separate credentials, HTTPS URLs, and exact frontend origins. Session cookies default to secure in these environments. Configure trusted reverse proxies before relying on secure cookies behind a proxy. Use a separate schema setup account and give the API and worker runtime permissions. Build first, then start compiled JavaScript; do not use a development server for hosting.
 
-Use the [Phase 10 runbook](../../sldc/phase-10/README.md) for the standalone release, Hostinger configuration, staging acceptance, cutover and rollback. Hostinger runtime support, persistent storage, worker execution and deployed staging database access still require verification.
+## Deploy the API to Hostinger Managed Node.js
+
+In hPanel, create a **Web App**, connect the repository and branch containing the Nx workspace, and set the build and output settings manually. Use the repository root so npm can install the workspace dependencies and Nx can resolve the shared libraries.
+
+| Setting | Value |
+| --- | --- |
+| Framework preset | NestJS |
+| Root directory | Repository root (`./`) |
+| Node.js | 24 LTS, at least 24.15.0 for the workspace dependencies |
+| Package manager | npm |
+| Build command | `npm run build:api` |
+| Output directory | `dist/apps/hyper-core` |
+| Entry file | `main.js` in the build output |
+| Start command, if exposed and run from the repository root | `npm run start:api` |
+
+Add the settings from [the staging template](.env.staging.example) under **Environment Variables**. Set `APP_ENV=staging`, `NODE_ENV=production` and `PUBLIC_API_URL=https://api-staging.hyperlane.ca`. Use a separate, empty MariaDB database for a fresh staging deployment. Copy the staging database name and username from hPanel, and use the host for connections from the Node app. Hostinger documents `localhost` for databases on the same web hosting plan. The database user needs permission to initialize the tables in [schema.sql](database/schema.sql). Copy production data only through an explicit migration.
+
+Leave `HYPER_CORE_APP_ROOT` unset when using hPanel variables. Hyper Core uses the host-injected `PORT` when supplied. For production use `APP_ENV=production` and the production URLs and credentials.
+
+For a clean build, run `npm ci` followed by `npm run build:api` from the repo root. The standalone release in `dist/apps/hyper-core` contains the entry points, runtime package and lockfile, and database schema. Tests and legacy migration files remain in source control and aren't packaged in the release. Check both endpoints after deploying:
+
+```sh
+curl -fsS https://api-staging.hyperlane.ca/api/v1/health/live
+curl -fsS https://api-staging.hyperlane.ca/api/v1/health/ready
+```
+
+If the build completes and publishing fails, open the failed deployment's details in hPanel. Check **Runtime logs** for startup errors when the application starts. [Hostinger deployment troubleshooting](https://www.hostinger.com/support/how-to-troubleshoot-a-failed-node-js-deployment-using-build-logs/)
+
+Managed Node.js runs the API. The continuous worker behind booking notifications, reminders, and background payment reconciliation needs a host that supports persistent workers. [Hostinger Node.js limits](https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/)
 
 ## Deploy Hyper Core to a Hostinger VPS
 
@@ -293,7 +321,6 @@ Use the `X-Request-ID` response header to find a request's route, status, durati
 
 Set `LOG_FILE` in the selected environment file to change the destination. Relative paths are resolved from the workspace root when using the launcher. Set `LOG_LEVEL` to `verbose`, `debug`, `info`, `warn`, `error` or `fatal`. Hosted deployments can use a writable, persistent path and rotate the log with the host's log tooling. The app opens the file for each append, so a rename can rotate it while the process runs.
 
-The [Phase 9 runbook](../../sldc/phase-9/README.md) covers query review, database pool sizing and booking integrity.
 
 ## Driver and admin account separation
 
