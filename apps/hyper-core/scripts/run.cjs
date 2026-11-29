@@ -8,8 +8,19 @@ const root = resolve(__dirname, '../../..');
 env.HYPER_CORE_APP_ROOT = resolve(root, 'apps/hyper-core');
 const command = process.execPath;
 let args;
-if (['serve', 'build'].includes(mode)) args = [require.resolve('nx/bin/nx.js'), mode, 'hyper-core', `--configuration=${environment === 'development' ? 'development' : 'production'}`];
-else args = [resolve(root, `dist/${mode === 'start' ? 'main' : mode}.js`)];
+if (['serve', 'build'].includes(mode)) {
+  let nx;
+  try {
+    nx = require.resolve('nx/bin/nx.js');
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    console.error('The Nx CLI is missing. Install workspace dependencies from the repository root with npm ci --include=dev, then retry the Hyper Core build.');
+    process.exit(1);
+  }
+  args = [nx, mode, 'hyper-core', `--configuration=${environment === 'development' ? 'development' : 'production'}`];
+} else {
+  args = [resolve(root, `dist/${mode === 'start' ? 'main' : mode}.js`)];
+}
 const child = spawn(command, args, { cwd: root, env, stdio: 'inherit' });
 const signals = { SIGINT: 130, SIGTERM: 143 };
 for (const signal of Object.keys(signals)) {

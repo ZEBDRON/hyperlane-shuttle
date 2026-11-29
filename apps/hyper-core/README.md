@@ -261,7 +261,7 @@ Add the settings from [the staging template](.env.staging.example) under **Envir
 
 Leave `HYPER_CORE_APP_ROOT` unset when using hPanel variables. Hyper Core uses the host-injected `PORT` when supplied. For production use `APP_ENV=production` and the production URLs and credentials.
 
-For a clean build, run `npm ci` followed by `npm run build:hypercore` from the repo root. The standalone release in `dist` contains the entry points, runtime package and lockfile, and database schema. Tests and legacy migration files remain in source control and aren't packaged in the release.
+For a clean build, run `npm ci` followed by `npm run build:hypercore` from the repo root. The root `.npmrc` includes build dependencies such as Nx even when hPanel sets `NODE_ENV=production`. If the deployment log reports that the Nx CLI is missing, confirm hPanel is deploying the revision with this `.npmrc`; an explicit install command can use `npm ci --include=dev`. The standalone release in `dist` contains the entry points, runtime package and lockfile, and database schema. Tests and legacy migration files remain in source control and aren't packaged in the release.
 
 To build and start the same process in one command from the repo root with your local staging environment file, run:
 
