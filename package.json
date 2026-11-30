@@ -73,6 +73,7 @@
     "express-session": "^1.18.2",
     "google-libphonenumber": "^3.2.48",
     "helmet": "^8.1.0",
+    "intl-tel-input": "^19.5.7",
     "libphonenumber-js": "^1.13.15",
     "mysql2": "^3.24.6",
     "ngx-bootstrap": "22.0.0",
