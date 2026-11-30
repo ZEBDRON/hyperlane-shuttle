@@ -60,4 +60,6 @@ Thumbs.db
 # HyperCore runtime logs
 /logs/
 
-/scripts/
+# Machine-specific deployment settings (commit only the example).
+/scripts/deploy.local.sh
+/scripts/*.local.sh

@@ -1,0 +1,18 @@
+[Unit]
+Description=Hyper Core API (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hyper-core
+Group=hyper-core
+WorkingDirectory=/opt/hyper-core/%i/current
+Environment=APP_ENV=%i NODE_ENV=production
+Environment=HYPER_CORE_APP_ROOT=/opt/hyper-core/%i/config
+Environment=LOG_FILE=/opt/hyper-core/%i/logs/api.log
+ExecStart=/usr/bin/node main.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
