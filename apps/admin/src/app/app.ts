@@ -7,15 +7,17 @@ import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { AdminApi, Booking, CatalogItem, CatalogResource, Dashboard, Driver, Journey, Location, LocationItem, PickupPoint, Query, Trip, Vehicle } from './admin-api';
 import { CatalogEditor } from './catalog-editor';
 import { TripImport } from './trip-import';
+import { AdminAccounts } from './admin-accounts';
 type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
 @Component({
-    imports: [FormsModule, DatePipe, CatalogEditor, TripImport], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
+    imports: [FormsModule, DatePipe, CatalogEditor, TripImport, AdminAccounts], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
 })
 export class App implements OnInit, OnDestroy {
     private auth = inject(AdminAuthClient);
     private api = inject(AdminApi);
     @ViewChild('detailDialog')
     detailDialog?: ElementRef<HTMLDialogElement>;
+    @ViewChild(AdminAccounts) accountDirectory?: AdminAccounts;
     readonly profile = signal<AccountProfile | null>(null);
     readonly checking = signal(true);
     readonly googleEnabled = signal(false);
@@ -43,9 +45,6 @@ export class App implements OnInit, OnDestroy {
     readonly exporting = signal(false);
     readonly editorResource = signal<CatalogResource | null>(null);
     locationResource: 'locations' | 'airports' | 'cities' | 'stops' = 'locations';
-    accountId = '';
-    accountName = '';
-    accountActive = true;
     private requestVersion = 0;
     private sessionVersion = 0;
     private filterTimer?: ReturnType<typeof setTimeout>;
@@ -178,7 +177,6 @@ export class App implements OnInit, OnDestroy {
         this.view = 'Dashboard';
         this.loading.set(false);
         this.search = this.status = this.cityFilter = this.date = this.assignmentFilter = this.tripFilter = '';
-        this.accountId = this.accountName = '';
         this.page = 1;
     }
     async signOut() {
@@ -288,6 +286,9 @@ export class App implements OnInit, OnDestroy {
                         await this.loadView();
                     }
                 }
+            }
+            else if (this.view === 'Accounts' && this.isSuperAdmin) {
+                await this.accountDirectory?.load();
             }
         }
         catch (error) {
@@ -549,29 +550,21 @@ export class App implements OnInit, OnDestroy {
         await this.refresh();
         this.notice.set(resource === 'locations' ? 'Location saved successfully.' : resource === 'stops' ? 'Pickup point saved successfully.' : 'Catalog changes saved successfully.');
     }
-    manageDriver(driver: Driver) {
-        if (!this.isSuperAdmin)
-            return;
-        this.navigate('Accounts');
-        this.accountId = driver.id;
-        this.accountName = driver.fullName;
-        this.accountActive = !driver.active;
-    }
-    async updateAccount() {
-        if (!this.isSuperAdmin || this.demo() || this.busy() || !/^[1-9]\d{0,9}$/.test(this.accountId) || this.accountId === this.profile()?.id)
-            return;
-        const id = this.accountId;
-        const active = this.accountActive;
+    async manageDriver(driver: Driver) {
+        if (!this.isSuperAdmin || this.demo() || this.busy()) return;
+        const session = this.sessionVersion;
+        const active = !driver.active;
         this.busy.set(true);
         this.error.set('');
         this.notice.set('');
         try {
-            await this.api.setAccountActive(id, active);
+            await this.api.setAccountActive(driver.id, active);
+            if (session !== this.sessionVersion) return;
             await this.refresh();
-            this.notice.set(`Account #${id} ${active ? 'activated' : 'deactivated'} successfully.`);
+            if (session === this.sessionVersion) this.notice.set(`${driver.fullName} ${active ? 'activated' : 'deactivated'} successfully.`);
         }
         catch (error) {
-            this.failure(error, 'Account access could not be updated.');
+            if (session === this.sessionVersion) this.failure(error, 'Driver access could not be updated.');
         }
         finally {
             this.busy.set(false);

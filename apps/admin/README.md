@@ -6,6 +6,14 @@ Run `npx nx serve admin` from the repository root and open `http://localhost:420
 
 Admin access uses Google only. Staging and production accept `@hyperlane.ca` Google Workspace accounts each must already be registered as an active administrator. Development also accepts other verified Gmail or Google Workspace administrator accounts. Configure OAuth credentials and the callback URL on Hyper Core as described in its README.
 
+## Administrator access
+
+Superadmins use **Accounts → Add administrator** to enter a full name, approved Google email, and role. New administrators are active immediately and sign in with Google; no password or invitation email is created. Staging and production enforce the same email policy as Google sign-in, including the personal-email exception. Existing customer/driver emails cannot be promoted by creating an administrator with the same email.
+
+The directory supports name/email search, role/access filters, and server pagination with 15 rows per page. **Manage access** changes roles and active status. These changes invalidate existing sessions. Self role/access changes are blocked, and at least one active superadmin must remain. Driver activation stays in the Drivers table.
+
+This replaces the account-ID form; IDs remain internal API identifiers. Deploy Admin and Hyper Core together. No database migration is needed.
+
 ## Google Maps location search
 
 The location name field supports Google Places Autocomplete (New). Select an airport or city, type at least two characters, and choose a suggestion. The primary place name is used intact (for example, `Prince Rupert`), without the address/province suffix. Search matches the selected location type worldwide, with Canadian region formatting. There is no country restriction. The name remains editable; manual entry works if Maps is unavailable. Existing location names are not looked up automatically.

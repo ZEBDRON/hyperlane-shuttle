@@ -37,7 +37,10 @@ All endpoints below require an admin session except CSRF bootstrap and login. Al
 | PATCH | `/catalog/trips/:id/status` | Writers only; `{ status }`; updates only trip status and enforces lifecycle transitions and the booked-trip draft restriction |
 | POST | `/catalog/trips/import` | Writers only; `{ trips: TripInput[] }`, 1–500 new trips; validates active resources, rejects duplicate departures, and creates the entire batch in one transaction |
 | GET | `/drivers` | Paginated driver IDs, names, phone numbers, and active status; no credentials |
-| PUT | `/accounts/:id/active` | Super admin only; `{ active: boolean }`; cannot change self |
+| GET | `/accounts` | Superadmin only; administrator directory with `q`, `role`, `active`, `page`, `pageSize`; default 15 rows |
+| POST | `/accounts` | Superadmin only; `{ fullName, email, role }`; authorize an approved Google email as an active administrator |
+| PUT | `/accounts/:id` | Superadmin only; `{ role, active }`; manage access and invalidate sessions when changed |
+| PUT | `/accounts/:id/active` | Superadmin only; legacy activation for admins, drivers and customers; administrator safeguards still apply |
 
 Catalog resources: `locations`, `airports`, `cities`, `stops`, `vehicles`, `trips`. Existing `/admin/catalog` and `/admin/accounts` URLs are unchanged; their controllers have moved into this module and are registered only here.
 
@@ -67,7 +70,7 @@ Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL sy
 
 Status changes delegate to `BookingsService.status`: revision checking, payment verification, allowed transitions, trip locks, seat capacity, audit entries and notifications are preserved. A stale revision returns HTTP 409. The client retries only a middleware `CSRF_INVALID` response, never a permission failure, conflict or generic failure.
 
-Use the existing deployed Hyper Core schema, including booking revisions, unified locations, sessions and authentication tables. This module creates no new tables, seed accounts or credentials. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`. Booking writes are available by default and remain subject to authentication and authorization. Production origins must match the deployed admin app.
+Use the existing deployed Hyper Core schema, including booking revisions, unified locations, sessions and authentication tables. This module creates no new tables or seed accounts. Authorized administrator creation inserts an identity and an administrator together, with an unusable password placeholder for Google-only access. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`. Booking writes are available by default and remain subject to authentication and authorization. Production origins must match the deployed admin app.
 
 ## Verification
 
@@ -86,3 +89,5 @@ Airports and cities are types in `shuttle_locations`. Their catalog endpoints ar
 Trip forms and payloads use only `from_location_id` and `to_location_id`. The backend joins unified locations for endpoint types, city and direction; those values remain in read responses but are not stored on trips. Creating a trip requires an airport/city pair, and location types are immutable.
 
 Admin Google sign-in is described in the [Hyper Core setup guide](../../../../README.md#admin-google-sign-in). It uses existing active admin accounts and permissions, with Google as the sole sign-in method. Enable it through backend OAuth configuration; no admin registration or schema migration is added.
+
+Administrator mutations lock the directory in ID order and recheck the acting superadmin in the transaction. The last active superadmin cannot be demoted or deactivated, and self role/access changes are blocked. Existing customer/driver identities cannot be converted into administrators. Duplicate administrator emails are rejected; orphan admin identity records can be completed without changing their account kind. Role/activation changes rotate the authentication revision so existing sessions are rejected. Creation sends no invitation or notification.

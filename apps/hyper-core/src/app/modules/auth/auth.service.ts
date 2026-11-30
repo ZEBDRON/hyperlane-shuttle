@@ -9,6 +9,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AccountProfile, AuthSession, UserRole } from '@hyperlane-shuttle/api-contracts';
 import { Configuration } from '../../shared/configuration/configuration';
 import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
+import { adminEmailAllowed } from '../../shared/email/admin-email-policy';
 import { CustomerRegisterInput, LoginInput, OtpChannel, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { OtpDelivery } from './otp-delivery';
 import { ACCOUNT_COLUMNS, ACCOUNT_SOURCE, accountKind, accountTable, accountProjection } from './account-store';
@@ -99,8 +100,7 @@ export class AuthService {
 
   async loginGoogleAdmin(request: Request, email: string) {
     const normalized = email.trim().toLowerCase();
-    if (['staging', 'production'].includes(this.config.get?.<string>('appEnv') ?? '') &&
-        normalized !== 'sebinalb@gmail.com' && !/^[^\s@]+@hyperlane\.ca$/.test(normalized)) {
+    if (!adminEmailAllowed(normalized, this.config.get?.<string>('appEnv'))) {
       throw new UnauthorizedException({ code: 'GOOGLE_ADMIN_EMAIL_NOT_ALLOWED', message: 'Use a hyperlane.ca Google account or sebinalb@gmail.com.' });
     }
     await this.limit('admin-google-account', normalized, 10);

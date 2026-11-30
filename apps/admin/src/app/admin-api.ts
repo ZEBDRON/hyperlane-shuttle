@@ -6,6 +6,14 @@ import type { Page } from '@hyperlane-shuttle/api-contracts';
 import { AdminAuthClient } from './admin-auth';
 export type CatalogResource = 'locations' | 'airports' | 'cities' | 'stops' | 'vehicles' | 'trips';
 export type Query = Record<string, string | number | undefined>;
+export type AdministratorRole = 'super_admin' | 'airport_admin' | 'dispatcher' | 'read_only';
+export interface Administrator {
+    id: string;
+    fullName: string;
+    email: string;
+    role: AdministratorRole;
+    active: boolean;
+}
 // Fields exposed by the admin APIs over Hyper Core's schema.sql.
 // IDs are serialized as strings, flags as booleans, and catalog fares as cents.
 export type LocationType = 'airport' | 'city';
@@ -150,6 +158,13 @@ export class AdminApi {
             id: string;
             active: boolean;
         }>('/admin/accounts/' + encodeURIComponent(id) + '/active', { active }, 'PUT');
+    }
+    administrators(query: Query = {}) { return this.get<Page<Administrator>>('/accounts', query); }
+    createAdministrator(input: { fullName: string; email: string; role: AdministratorRole }) {
+        return this.auth.write<Administrator>('/admin/accounts', input, 'POST');
+    }
+    updateAdministrator(id: string, input: { role: AdministratorRole; active: boolean }) {
+        return this.auth.write<{ id: string; role: AdministratorRole; active: boolean }>('/admin/accounts/' + encodeURIComponent(id), input, 'PUT');
     }
     updateTripStatus(id: string, status: TripStatus) {
         return this.auth.write<{ id: string; status: TripStatus }>('/admin/catalog/trips/' + encodeURIComponent(id) + '/status', { status }, 'PATCH');

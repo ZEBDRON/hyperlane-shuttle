@@ -48,6 +48,7 @@ function load(filename, api, auth, http, browser = {}) {
       if (name === '@hyperlane-shuttle/shuttle-auth') return { HYPER_CORE_API_BASE: baseToken };
       if (name === './admin-auth') return { AdminAuthClient: AuthClient };
       if (name === './admin-api') return { AdminApi: Api };
+      if (name === './admin-accounts') return { AdminAccounts: class {} };
       if (name === './catalog-editor') return { CatalogEditor: class {} };
       if (name === './trip-import') return { TripImport: class {} };
       if (name === './trip-import-excel') return browser.excel;
@@ -58,6 +59,65 @@ function load(filename, api, auth, http, browser = {}) {
   return exports;
 }
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('administrator directory creates normalized email accounts and saves roles/access using internal IDs', async () => {
+  const writes = [], reads = [];
+  const { AdminAccounts } = load('admin-accounts.ts', {
+    administrators: async query => { reads.push(query); return { items: [], total: 0 }; },
+    createAdministrator: async input => writes.push(['create', input]),
+    updateAdministrator: async (...args) => writes.push(['update', ...args]),
+  });
+  const directory = new AdminAccounts(); directory.allowed.set(true); directory.currentAdminId.set('1');
+  directory.open(); assert.equal(directory.selectedRole, 'read_only');
+  directory.fullName = ' Naveen Mathew '; directory.email = ' NAVEEN@HYPERLANE.CA '; directory.selectedRole = 'super_admin';
+  await directory.save();
+  assert.deepEqual(plain(writes[0]), ['create', { fullName: 'Naveen Mathew', email: 'naveen@hyperlane.ca', role: 'super_admin' }]);
+  assert.equal(reads[0].pageSize, 15);
+  directory.open({ id: '2', fullName: 'Naveen', email: 'naveen@hyperlane.ca', role: 'super_admin', active: true });
+  directory.selectedRole = 'dispatcher'; directory.active = false; await directory.save();
+  assert.deepEqual(plain(writes[1]), ['update', '2', { role: 'dispatcher', active: false }]);
+  assert.match(directory.notice(), /naveen@hyperlane.ca/);
+});
+
+test('administrator directory blocks self changes and readonly writes and retains failed form values', async () => {
+  let writes = 0;
+  const error = new HttpErrorResponse(); error.status = 409; error.error = { message: 'At least one active superadmin must remain' };
+  const { AdminAccounts } = load('admin-accounts.ts', { updateAdministrator: async () => { writes++; throw error; } });
+  const directory = new AdminAccounts(); directory.allowed.set(true); directory.currentAdminId.set('1');
+  const admin = { id: '2', fullName: 'Other', email: 'other@hyperlane.ca', role: 'super_admin', active: true };
+  directory.open({ ...admin, id: '1' }); assert.equal(directory.editing(), null);
+  directory.open(admin); directory.active = false; await directory.save();
+  assert.match(directory.formError(), /At least one active superadmin/); assert.equal(directory.active, false);
+  assert.equal(directory.saving(), false);
+  directory.allowed.set(false); await directory.save(); assert.equal(writes, 1);
+});
+
+test('administrator searches are paginated and stale results cannot replace new searches or a destroyed directory', async () => {
+  const pending = [];
+  const { AdminAccounts } = load('admin-accounts.ts', { administrators: query => new Promise(resolve => pending.push({ query, resolve })) });
+  const directory = new AdminAccounts(); directory.allowed.set(true); directory.page = 2; directory.search = ' Naveen ';
+  const first = directory.load();
+  assert.equal(pending[0].query.q, 'Naveen'); assert.equal(pending[0].query.page, 2);
+  directory.search = 'Sebin'; const second = directory.load();
+  pending[1].resolve({ items: [{ id: 'new' }], total: 20 }); await second;
+  pending[0].resolve({ items: [{ id: 'old' }], total: 20 }); await first;
+  assert.equal(directory.administrators()[0].id, 'new');
+  const last = directory.load(); directory.ngOnDestroy();
+  pending[2].resolve({ items: [{ id: 'late' }], total: 1 }); await last;
+  assert.equal(directory.administrators()[0].id, 'new');
+});
+
+test('administrator API sends credentialed reads and CSRF-protected access writes', async () => {
+  const writes = [], reads = [];
+  const { AdminApi } = load('admin-api.ts', {}, { write: async (...args) => writes.push(args) }, { get: (url, options) => { reads.push({ url, options }); return of({ items: [], total: 0 }); } });
+  const api = new AdminApi();
+  await api.administrators({ q: 'Naveen', page: 2, pageSize: 15 });
+  assert(reads[0].options.withCredentials); assert.match(reads[0].url, /admin\/accounts$/);
+  await api.createAdministrator({ fullName: 'Naveen', email: 'naveen@hyperlane.ca', role: 'super_admin' });
+  await api.updateAdministrator('2', { role: 'read_only', active: true });
+  assert.deepEqual(plain(writes[0]), ['/admin/accounts', { fullName: 'Naveen', email: 'naveen@hyperlane.ca', role: 'super_admin' }, 'POST']);
+  assert.deepEqual(plain(writes[1]), ['/admin/accounts/2', { role: 'read_only', active: true }, 'PUT']);
+});
 
 test('Excel import validates and previews before writing, prevents repeat submission and preserves failed previews', async () => {
   const rows = [{ from_location_id: '2', to_location_id: '1', trip_date: '2030-01-15', departure_time: '07:30', fare_cents: 6500, status: 'draft' }];
@@ -300,9 +360,9 @@ test('catalog and account controls enforce admin roles and preview isolation bef
   const { app, calls } = appFixture();
   app.profile.set({ ...profile, role: 'read_only' }); app.view = 'Trips'; app.openEditor();
   assert.equal(app.editorOpen(), false);
-  app.accountId = '8'; await app.updateAccount(); assert.equal(calls.length, 0);
-  app.profile.set(profile); app.accountId = '1'; await app.updateAccount(); assert.equal(calls.length, 0);
-  app.preview(); app.view = 'Trips'; app.openEditor(); await app.updateAccount(); await app.loadView();
+  await app.manageDriver({ id: '8', fullName: 'Driver', active: true }); assert.equal(calls.length, 0);
+  app.profile.set(profile); app.busy.set(true); await app.manageDriver({ id: '8', fullName: 'Driver', active: true }); assert.equal(calls.length, 0); app.busy.set(false);
+  app.preview(); app.view = 'Trips'; app.openEditor(); await app.manageDriver({ id: '8', fullName: 'Driver', active: true }); await app.loadView();
   assert.equal(calls.length, 0, 'Sample preview must not read or write live APIs');
 });
 
@@ -311,7 +371,7 @@ test('status changes forward the revision; super admins can update another accou
   app.selected.set(booking); app.nextStatus = 'completed'; app.reason = ' Checked with dispatch ';
   await app.updateStatus();
   assert.deepEqual(plain(calls.find(call => call[0] === 'status')), ['status', '2', 7, 'completed', 'Checked with dispatch']);
-  app.accountId = '8'; app.accountActive = false; await app.updateAccount();
+  await app.manageDriver({ id: '8', fullName: 'Driver', active: true });
   assert.deepEqual(plain(calls.find(call => call[0] === 'account')), ['account', '8', false]);
 });
 

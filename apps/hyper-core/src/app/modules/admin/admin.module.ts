@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module';
 import { BookingsModule } from '../bookings/bookings.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { AdminAccountsController } from './admin-accounts.controller';
+import { AdminAccountsService } from './admin-accounts.service';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminBookingsController } from './admin-bookings.controller';
 import { AdminBookingsService } from './admin-bookings.service';
@@ -15,6 +16,6 @@ import { AdminDriversController } from './admin-drivers.controller';
 @Module({
   imports: [AuthModule, BookingsModule, CatalogModule],
   controllers: [AdminAuthController, AdminBookingsController, AdminCatalogController, AdminDashboardController, AdminDriversController, AdminAccountsController],
-  providers: [AdminGoogleAuth, AdminBookingsService, AdminDashboardService],
+  providers: [AdminGoogleAuth, AdminBookingsService, AdminDashboardService, AdminAccountsService],
 })
 export class AdminModule {}

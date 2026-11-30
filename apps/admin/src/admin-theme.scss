@@ -1962,3 +1962,32 @@ app-root .trip-import-dialog {
   .trip-import-footer { display: flex; justify-content: flex-end; gap: 12px; padding-top: 20px; border-top: 1px solid var(--line); }
   .message ul { max-height: 180px; overflow: auto; padding-left: 20px; line-height: 1.8; }
 }
+app-root app-admin-accounts {
+  display: block;
+  .administrator-panel .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .administrator-filters { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; padding: 0 24px 20px; }
+  .administrator-filters label { display: grid; gap: 8px; margin: 0; min-width: 150px; }
+  .administrator-filters label > span:first-child { color: var(--secondary); font-size: 11px; font-weight: 600; }
+  .administrator-filters .administrator-search { flex: 1 1 260px; max-width: 520px; }
+  .administrator-search .search-field { min-width: 0; width: 100%; max-width: none; height: 42px; border-radius: 8px; border-color: #bdc9d8; }
+  .administrator-search input { font-size: 12px; }
+  .administrator-filters select { min-width: 160px; height: 42px; padding: 0 12px; border: 1px solid #bdc9d8; border-radius: 8px; color: var(--ink); background: #fff; font: inherit; font-size: 12px; }
+  .administrator-role { display: inline-block; padding: 5px 9px; border-radius: 6px; background: var(--accent-soft); color: var(--primary); font-size: 11px; font-weight: 600; }
+  .administrator-panel .inactive { color: var(--secondary); background: #eef1f5; }
+  .administrator-panel > .message { margin: 0 24px 18px; }
+  .administrator-footnote { display: flex; align-items: start; gap: 8px; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .administrator-footnote .pi { margin-top: 3px; font-size: 13px; }
+  .administrator-dialog { width: min(500px, calc(100vw - 32px)); }
+  .administrator-dialog label { display: block; margin: 18px 0 8px; font-size: 13px; font-weight: 600; }
+  .administrator-dialog input, .administrator-dialog select { width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid #bdc9d8; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; }
+  .administrator-identity { display: grid; gap: 6px; margin: 18px 0; padding: 16px; border-radius: 10px; background: var(--accent-soft); overflow-wrap: anywhere; }
+  .administrator-identity span { color: var(--secondary); font-size: 13px; }
+  .administrator-role-help { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .administrator-form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+  @media (max-width: 640px) {
+    .administrator-filters { display: grid; grid-template-columns: 1fr; padding-inline: 16px; }
+    .administrator-filters .administrator-search { max-width: none; }
+    .administrator-panel .panel-heading > .button { width: 100%; justify-content: center; }
+    .administrator-footnote { padding-inline: 16px; }
+  }
+}

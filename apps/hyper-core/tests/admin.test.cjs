@@ -33,6 +33,8 @@ const { AdminBookingsService, bookingFilter } = load('modules/admin/admin-bookin
 const { AdminDashboardService } = load('modules/admin/admin-dashboard.service');
 const { AdminCatalogController } = load('modules/admin/admin-catalog.controller');
 const { AdminAccountsController } = load('modules/admin/admin-accounts.controller');
+const { AdminAccountsService } = load('modules/admin/admin-accounts.service');
+const { AdministratorQuery, CreateAdministratorInput, UpdateAdministratorInput } = load('modules/admin/admin-accounts.dto');
 const { AdminDriversController } = load('modules/admin/admin-drivers.controller');
 const { AdminScopeQuery, AdminBookingsQuery } = load('modules/admin/admin.dto');
 const { ADMIN_ROLES } = load('modules/admin/admin.roles');
@@ -84,6 +86,99 @@ function authFixture(user = account, attempts = 1, appEnv = 'development') {
 }
 const validation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
 const validate = (value, metatype) => validation.transform(value, { type: 'query', metatype });
+
+function administratorFixture(environment = 'staging', onlyOne = false) {
+  const state = { admins: [{ id: 1, role: 'super_admin', is_active: 1, email: 'owner@hyperlane.ca' }, ...(onlyOne ? [] : [{ id: 2, role: 'super_admin', is_active: 1, email: 'other@hyperlane.ca' }])], identities: [], drivers: [{ id: 9, is_active: 1 }], invalidated: [] };
+  const queries = [];
+  const tx = { query: async (sql, args = []) => {
+    queries.push({ sql, args });
+    if (sql.startsWith('SELECT id,role,is_active')) return state.admins.map(row => ({ ...row }));
+    if (sql.startsWith('SELECT id,account_kind')) return state.identities.filter(row => row.email === args[0]);
+    if (sql.startsWith('SELECT account_kind')) return state.identities.filter(row => String(row.id) === args[0]);
+    if (sql.startsWith('INSERT INTO shuttle_account_identities')) { const id = state.identities.length + 10; state.identities.push({ id, email: args[0], account_kind: 'admin' }); return { insertId: id }; }
+    if (sql.startsWith('INSERT INTO shuttle_admins')) { state.admins.push({ id: args[0], full_name: args[1], email: args[2], role: args[3], is_active: 1 }); return {}; }
+    if (sql.startsWith('UPDATE shuttle_admins')) { Object.assign(state.admins.find(row => String(row.id) === args[2]), { role: args[0], is_active: args[1] }); return {}; }
+    if (sql.startsWith('INSERT INTO hyper_core_auth_accounts')) { state.invalidated.push(args[0]); assert.equal(args[1].length, 16); return {}; }
+    if (sql.startsWith('DELETE FROM hyper_core_otp_challenges')) return {};
+    if (sql.startsWith('SELECT is_active FROM shuttle_drivers')) return state.drivers.filter(row => String(row.id) === args[0]);
+    if (sql.startsWith('UPDATE shuttle_drivers')) { state.drivers.find(row => String(row.id) === args[1]).is_active = args[0]; return {}; }
+    throw new Error('Unexpected SQL: ' + sql);
+  } };
+  const db = { transaction: async work => {
+    const saved = structuredClone(state);
+    try { return await work(tx); } catch (error) { Object.assign(state, saved); throw error; }
+  } };
+  return { state, queries, service: new AdminAccountsService(db, { get: () => environment }) };
+}
+
+test('administrator DTOs normalize names and emails and reject invalid roles, activation and unknown fields', async () => {
+  const value = await validation.transform({ fullName: ' Naveen Mathew ', email: ' NAVEEN@HYPERLANE.CA ', role: 'super_admin' }, { type: 'body', metatype: CreateAdministratorInput });
+  assert.equal(value.email, 'naveen@hyperlane.ca'); assert.equal(value.fullName, 'Naveen Mathew');
+  for (const input of [{ ...value, role: 'customer' }, { ...value, email: 'not-email' }, { ...value, fullName: ' ' }, { ...value, password: 'ignored' }]) {
+    await assert.rejects(validation.transform(input, { type: 'body', metatype: CreateAdministratorInput }), e => e.getStatus() === 400);
+  }
+  await assert.rejects(validation.transform({ role: 'dispatcher', active: 'false' }, { type: 'body', metatype: UpdateAdministratorInput }));
+  await assert.rejects(validate({ active: 'yes' }, AdministratorQuery));
+  for (const method of ['list', 'create', 'update', 'setActive']) {
+    assert.equal(allowed(AdminAccountsController, method, 'super_admin'), true);
+    for (const role of ['airport_admin', 'dispatcher', 'read_only', 'customer']) assert.equal(allowed(AdminAccountsController, method, role), false);
+  }
+});
+
+test('administrator creation enforces hosted Google emails and never promotes a customer or exposes credentials', async () => {
+  for (const environment of ['staging', 'production']) {
+    const { service, state, queries } = administratorFixture(environment);
+    const result = await service.create('1', { fullName: 'Naveen Mathew', email: 'NAVEEN@HYPERLANE.CA', role: 'super_admin' });
+    assert.equal(result.email, 'naveen@hyperlane.ca'); assert.equal(result.role, 'super_admin'); assert.equal(result.active, true);
+    assert.equal(result.password_hash, undefined); assert.equal(state.identities[0].account_kind, 'admin');
+    assert(queries[0].sql.endsWith('ORDER BY id FOR UPDATE'));
+    await assert.rejects(service.create('1', { fullName: 'Again', email: 'naveen@hyperlane.ca', role: 'read_only' }), e => e.getStatus() === 409);
+    await service.create('1', { fullName: 'Sebin', email: 'sebinalb@gmail.com', role: 'super_admin' });
+    for (const email of ['other@gmail.com', 'staff@sub.hyperlane.ca', 'staff@hyperlane.ca.evil.com']) {
+      await assert.rejects(service.create('1', { fullName: 'No', email, role: 'dispatcher' }), e => e.getStatus() === 400);
+    }
+    state.identities.push({ id: 20, email: 'customer@hyperlane.ca', account_kind: 'user' });
+    await assert.rejects(service.create('1', { fullName: 'Customer', email: 'customer@hyperlane.ca', role: 'super_admin' }), e => e.getStatus() === 409);
+    assert(!state.admins.some(row => row.id === 20));
+  }
+  await administratorFixture('development').service.create('1', { fullName: 'Dev', email: 'dev@gmail.com', role: 'read_only' });
+});
+
+test('administrator changes revoke sessions, protect self and last superadmin, and recheck the acting role under lock', async () => {
+  const { service, state } = administratorFixture();
+  await service.update('1', '2', { role: 'dispatcher', active: true });
+  assert.equal(state.admins[1].role, 'dispatcher'); assert.deepEqual(state.invalidated, ['2']);
+  await service.update('1', '2', { role: 'dispatcher', active: true });
+  assert.equal(state.invalidated.length, 1, 'No-op saves do not revoke sessions');
+  await assert.rejects(service.update('1', '1', { role: 'read_only', active: true }), /At least one active superadmin/);
+  await assert.rejects(service.setActive('1', '1', false), /At least one active superadmin/);
+  await assert.rejects(service.update('2', '1', { role: 'read_only', active: true }), e => e.getStatus() === 403);
+  await assert.rejects(service.update('1', '99', { role: 'read_only', active: true }), e => e.getStatus() === 404);
+  const two = administratorFixture();
+  await assert.rejects(two.service.update('1', '1', { role: 'dispatcher', active: true }), /own role or access/);
+  await two.service.setActive('1', '2', false);
+  await assert.rejects(two.service.setActive('2', '1', false), e => e.getStatus() === 403);
+  assert.equal(two.state.admins[0].is_active, 1);
+});
+
+test('legacy activation preserves driver controls without bypassing administrator checks', async () => {
+  const { service, state } = administratorFixture();
+  state.identities.push({ id: 9, account_kind: 'driver' });
+  await service.setActive('1', '9', false);
+  assert.equal(state.drivers[0].is_active, 0); assert.deepEqual(state.invalidated, ['9']);
+});
+
+test('administrator directory paginates name/email searches without returning credential columns', async () => {
+  const seen = [];
+  const tx = { query: async (sql, params) => { seen.push({ sql, params }); return sql.includes('COUNT(*)') ? [{ total: '20' }] : [{ id: '2', fullName: 'Naveen', email: 'naveen@hyperlane.ca', role: 'super_admin', active: 1 }]; } };
+  const service = new AdminAccountsService({ transaction: async (_, work) => work(tx) }, {});
+  const query = await validate({ q: "%' OR 1=1 --", role: 'super_admin', active: 'true', page: '2' }, AdministratorQuery);
+  const result = await service.list(query);
+  assert.equal(result.total, 20); assert.equal(result.items[0].active, true);
+  assert.deepEqual(seen[0].params, [query.q, 'super_admin', '1']);
+  assert.deepEqual(seen[1].params, [query.q, 'super_admin', '1', 15, 15]);
+  assert(seen.every(item => !item.sql.includes(query.q) && !item.sql.includes('password_hash')));
+});
 
 test('trip import validates nested rows and limits batches to 500; only admin writers can import', async () => {
   const row = { from_location_id: '2', to_location_id: '1', trip_date: '2030-01-15', departure_time: '07:30', fare_cents: 6500 };
