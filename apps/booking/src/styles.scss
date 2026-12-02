@@ -3,6 +3,7 @@
 @use '../../../libs/shuttle-auth/src/phone-input';
 @use './booking';
 @use './account-dashboard';
+@use './portal';
 
 body:has(app-booking-page),
 body:has(app-account-page),

@@ -40,7 +40,7 @@ export class MobileNavigation {
     { key: 'help', label: 'Help', icon: 'pi-question-circle', path: '/help', query: {} },
     { key: 'account', label: 'Account', icon: 'pi-user', path: '/account', query: { tab: 'profile' } },
   ];
-  readonly visible = computed(() => this.path() !== 'kiosk');
+  readonly visible = computed(() => this.path() !== '' && this.path() !== 'kiosk');
   readonly active = computed(() => {
     if (this.path() === 'help') return 'help';
     if (this.path().startsWith('login')) return 'account';

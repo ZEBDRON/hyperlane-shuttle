@@ -1,7 +1,7 @@
 <div class="booking-page">
   <header class="shuttle-top">
     <div class="shuttle-brand">
-      <a class="shuttle-brand-home" href="/shuttle/book">
+      <a class="shuttle-brand-home" href="shuttle/book">
         <img src="hyperlane-logo.png" alt="">
         <span class="shuttle-brand-name">Hyperlane Shuttle</span>
       </a>
@@ -52,7 +52,7 @@
             </div>
             <div class="actions payment-success-actions">
               <a class="btn primary" routerLink="/account">View my bookings <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
-              <a class="btn ghost" href="/">Book another shuttle</a>
+              <a class="btn ghost" href="shuttle/book">Book another shuttle</a>
             </div>
             <p class="payment-success-footnote"><i class="pi pi-lock" aria-hidden="true"></i> Payment securely processed by Stripe</p>
           } @else {
@@ -79,7 +79,7 @@
           }
           <div class="actions">
             <a class="btn ghost" routerLink="/account">View My Dashboard</a>
-            <a class="btn ghost" href="/">Book Another Shuttle</a>
+            <a class="btn ghost" href="shuttle/book">Book Another Shuttle</a>
           </div>
           }
         } @else {

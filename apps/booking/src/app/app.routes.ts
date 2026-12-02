@@ -1,5 +1,6 @@
 import { KioskPage } from './kiosk';
-import { Route } from '@angular/router';
+import { inject } from '@angular/core';
+import { Route, Router } from '@angular/router';
 import { AccountPage } from './account-page';
 import { resolveAccountSession } from './account-session';
 
@@ -12,6 +13,19 @@ export const appRoutes: Route[] = [
   { path: 'login/create', component: AccountPage, resolve: { profile: resolveAccountSession }, data: { register: true, publicAuth: true }, title: 'Create an Account | Hyperlane Shuttle' },
   { path: 'login', component: AccountPage, resolve: { profile: resolveAccountSession }, data: { publicAuth: true }, title: 'Sign in | Hyperlane Shuttle' },
   { path: 'account', component: AccountPage, resolve: { profile: resolveAccountSession }, title: 'My Account | Hyperlane Shuttle' },
-  { path: 'shuttle/book', loadComponent: loadBookingPage },
-  { path: '', pathMatch: 'full', loadComponent: loadBookingPage },
+  { path: 'shuttle/book', loadComponent: loadBookingPage, title: 'Book Airport Shuttle | Hyperlane Solutions' },
+  { path: 'index.html', pathMatch: 'full', redirectTo: '' },
+  {
+    path: '',
+    pathMatch: 'full',
+    title: 'Hyperlane Solutions – Reliable Logistics & Deliveries',
+    loadComponent: () => import('./portal-home/portal-home').then(module => module.PortalHome),
+    // Previously issued checkout links can still return to the old booking URL.
+    canActivate: [route => {
+      const booking = route.queryParamMap.get('booking');
+      return booking && /^[1-9]\d{0,9}$/.test(booking)
+        ? inject(Router).createUrlTree(['/shuttle/book'], { queryParams: route.queryParams })
+        : true;
+    }],
+  },
 ];

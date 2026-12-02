@@ -10,7 +10,7 @@ import { MobileNavigation } from './mobile-navigation';
     <div class="booking-page help-page">
       <header class="shuttle-top">
         <div class="shuttle-brand">
-          <a class="shuttle-brand-home" href="/shuttle/book">
+          <a class="shuttle-brand-home" href="shuttle/book">
             <img src="hyperlane-logo.png" alt="">
             <span class="shuttle-brand-name">Hyperlane Shuttle</span>
           </a>

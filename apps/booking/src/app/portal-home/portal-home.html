@@ -1,0 +1,485 @@
+<div class="sticky-header-wrapper">
+  <!-- <div id="topBanner" class="announcement-strip">
+    <div class="announcement-strip-content">
+      <span aria-hidden="true" class="announcement-icon">🔔</span>
+      <p>
+        <strong>Announcement</strong> - We are now offering Facility
+        maintenance solutions -
+      </p>
+      <a href="#facility-nav-target" class="announcement-link"
+        >Learn more</a
+      >
+    </div>
+    <button
+      class="close-announcement"
+      id="closeBannerBtn"
+      aria-label="Close announcement"
+    >
+      <span aria-hidden="true">&times;</span>
+    </button>
+  </div> -->
+  <header class="site-header" id="top">
+    <nav class="navbar" aria-label="Main navigation" (keydown.escape)="closeMenu(menuButton)">
+      <a
+        routerLink="/"
+        class="brand"
+        aria-label="Hyperlane Solutions home"
+      >
+        <img
+          src="portal-assets/logo.png"
+          alt="Hyperlane Solutions logo"
+          class="logo"
+        />
+        <span class="brand-name">Hyperlane&nbsp;Solutions</span>
+      </a>
+      <button
+        class="menu-toggle"
+        type="button"
+        [attr.aria-expanded]="menuOpen()"
+        (click)="toggleMenu()"
+        aria-label="Toggle menu"
+        aria-controls="navLinks"
+        #menuButton
+      >
+        <span class="hamburger"></span>
+      </button>
+      <ul class="nav-links" id="navLinks" [class.open]="menuOpen()" (click)="closeMenu()">
+        <li><a href="https://hyperlane.ca/about.html#about">About</a></li>
+        <li><a href="#services">Services</a></li>
+        <li><a href="#why">Why&nbsp;Hyperlane?</a></li>
+        <li><a href="#clients">Clients</a></li>
+        <li><a href="https://hyperlane.ca/careers.html">Careers</a></li>
+        <li><a href="#contact">Contact</a></li>
+        <li><a routerLink="/shuttle/book">Book Airport Shuttle</a></li>
+        <li><a href="https://hyperlane.ca/portal/index.php">Corporate Portal</a></li>
+      </ul>
+    </nav>
+  </header>
+</div>
+
+<main class="page-content">
+  <section
+    class="hero"
+    role="region"
+    aria-label="Introductory image carousel"
+  >
+    <div class="hero-slides" id="heroSlides">
+      <img
+        [src]="mobile() ? 'portal-assets/hero-mobile.png' : 'portal-assets/hero1.png'"
+        alt="White delivery truck travelling through the mountains on a sunny day"
+        class="hero-img" [class.active]="slide() === 0"
+      />
+
+      @if (!mobile()) {
+        <img
+          src="portal-assets/hero2.png"
+          alt="Pickup truck and van parked on a snowy road with mountains behind"
+          class="hero-img" [class.active]="slide() === 1"
+        />
+      }
+      <div class="overlay"></div>
+    </div>
+    <div class="hero-content">
+      <!-- <p class="hero-eyebrow">Western Canada logistics</p> -->
+      <h1>Transportation, Deliveries &amp; Logistics — done right</h1>
+      <p class="subheading hero-lead">Moving Critical Operations Forward</p>
+      <p class="subheading hero-location">
+        British Columbia, Alberta and Yukon.
+      </p>
+      <div class="cta-buttons">
+        <a href="#contact" class="btn primary">Get&nbsp;a&nbsp;Quote</a>
+        <a routerLink="/shuttle/book" class="btn secondary"
+          >Book&nbsp;Airport&nbsp;Shuttle</a
+        >
+      </div>
+    </div>
+    <div class="carousel-controls" aria-label="Carousel controls">
+      <button
+        class="carousel-dot" [class.active]="slide() === 0" (click)="selectSlide(0)"
+        data-index="0"
+        aria-label="Show first image"
+      ></button>
+      <button
+        class="carousel-dot" [class.active]="slide() === 1" (click)="selectSlide(1)"
+        data-index="1"
+        aria-label="Show second image"
+      ></button>
+    </div>
+  </section>
+
+  <section
+    id="services"
+    class="services"
+    aria-labelledby="services-heading"
+  >
+    <div class="services-header">
+      <!-- <p class="section-eyebrow">Built for time-sensitive work</p> -->
+      <h2 id="services-heading">Our Services</h2>
+      <p>
+        Transportation, delivery, and logistics support for critical
+        operations across British Columbia, Alberta, and Yukon.
+      </p>
+    </div>
+
+    <div class="services-grid">
+      <a
+        class="service-card service-link"
+        href="https://hyperlane.ca/services/shuttle-charter-transportation.html"
+      >
+        <!-- <span class="service-card-kicker">Passenger transport</span> -->
+        <h3>
+          <span class="service-icon" aria-hidden="true">🚐</span> Shuttle
+          &amp; Charter Transportation
+        </h3>
+        <p>
+          Reliable, comfortable passenger transport for workforce movements,
+          airport transfers, and private charters — tailored to your
+          schedule. From daily crew shuttles to on-demand group travel, we
+          ensure safe, punctual and professional service across all routes.
+        </p>
+        <span class="service-card-action">Explore service</span>
+      </a>
+      <a
+        class="service-card service-link"
+        href="https://hyperlane.ca/services/hotshot-express-deliveries.html"
+      >
+        <!-- <span class="service-card-kicker">Urgent freight</span> -->
+        <h3>
+          <span class="service-icon" aria-hidden="true">⚡</span> Expedited
+          &amp; Hotshot deliveries
+        </h3>
+        <p>
+          Urgent, time‑sensitive freight delivered safely and on schedule —
+          from express van runs to pickups, 5‑ton trucks or full
+          tractor‑trailers.
+        </p>
+        <span class="service-card-action">Explore service</span>
+      </a>
+      <a
+        class="service-card service-link"
+        href="https://hyperlane.ca/services/dedicated-runs-contract-logistics.html"
+      >
+        <!-- <span class="service-card-kicker">Recurring routes</span> -->
+        <h3>
+          <span class="service-icon" aria-hidden="true">🔁</span> Dedicated
+          Runs &amp; Contract Logistics
+        </h3>
+        <p>
+          Scheduled, recurring deliveries with pre‑planned timings and SLA
+          accountability — across any fleet: sedan, SUV, pickup, cube van,
+          5‑ton or tractor‑trailer.
+        </p>
+        <span class="service-card-action">Explore service</span>
+      </a>
+      <a
+        class="service-card service-link"
+        href="https://hyperlane.ca/services/pharmaceutical-logistics.html"
+      >
+        <!-- <span class="service-card-kicker">Secure handling</span> -->
+        <h3>
+          <span class="service-icon" aria-hidden="true">❄️</span>
+          Pharmaceutical Logistics
+        </h3>
+        <p>
+          Secure, confidential medical deliveries with chain‑of‑custody and
+          temperature‑controlled handling. Your sensitive packages are in
+          safe hands.
+        </p>
+        <span class="service-card-action">Explore service</span>
+      </a>
+      <!-- <a
+        class="service-card service-link"
+        href="https://hyperlane.ca/services/pilot-car-escort-services.html"
+      >
+        <h3>
+          <span class="service-icon" aria-hidden="true">🚨</span> Pilot Car
+          &amp; Escort Services
+        </h3>
+        <p>
+          Professional pilot car and escort support for oversized and
+          over‑dimensional hauls — route scouting, communications and
+          safety‑focused guidance.
+        </p>
+      </a> -->
+      <a
+        class="service-card service-link"
+        href="https://hyperlane.ca/services/on-demand-custom-specialized-project-solutions.html"
+      >
+        <!-- <span class="service-card-kicker">Complex projects</span> -->
+        <h3>
+          <span class="service-icon" aria-hidden="true">🧩</span> On-Demand
+          Custom &amp; Specialized Project Solutions
+        </h3>
+        <p>
+          Flexible, project-driven solutions tailored to complex and
+          non-standard requirements. From remote site support and
+          multi-phase operations to urgent, high-priority assignments,
+          Hyperlane adapts quickly to deliver precise execution,
+          scalability, and full operational control.
+        </p>
+        <span class="service-card-action">Explore service</span>
+      </a>
+      <!-- <a
+        id="facility-nav-target"
+        class="service-card service-link"
+        href="https://hyperlane.ca/services/facility-maintenance-solutions.html"
+        style="scroll-margin-top: 100px"
+      >
+        <h3>
+          <span class="service-icon" aria-hidden="true">🏢</span> Facility
+          Maintenance Solutions
+        </h3>
+        <p>
+          Coordinated snow removal, landscaping, and janitorial services
+          delivered through trusted regional partners.
+        </p>
+        <span
+          style="
+            display: inline-block;
+            margin-top: 1rem;
+            font-weight: 700;
+            color: #063970;
+            text-decoration: underline;
+          "
+          >Learn more</span
+        >
+      </a> -->
+    </div>
+  </section>
+
+  <section
+    id="why"
+    class="why parallax-section"
+    aria-labelledby="why-heading"
+  >
+    <div class="parallax-overlay"></div>
+    <div class="why-container relative-z">
+      <h2 id="why-heading" class="section-title-light">Why Hyperlane?</h2>
+      <div class="why-glass-grid">
+        <div class="glass-panel">
+          <h3>
+            <span aria-hidden="true" class="icon-wrap-glass">🛡️</span>
+            Safety &amp; Reliability
+          </h3>
+          <p>
+            Our fleet exceeds NSC compliance and is maintained above
+            industry standards—so you get fewer delays, safer deliveries and
+            dependable performance every time.
+          </p>
+        </div>
+
+        <div class="glass-panel">
+          <h3>
+            <span aria-hidden="true" class="icon-wrap-glass">📍</span>
+            Extensive Coverage
+          </h3>
+          <p>
+            From BC’s coast to Alberta’s plains and the Yukon’s remote
+            corridors, we deliver. Whether it’s an industrial site or a
+            charter run in rugged terrain, we’ve got you covered.
+          </p>
+        </div>
+
+        <div class="glass-panel">
+          <h3>
+            <span aria-hidden="true" class="icon-wrap-glass">⏱️</span> 24/7
+            Dispatch &amp; Tracking
+          </h3>
+          <p>
+            Live dispatch, route monitoring and emergency response mean your
+            shipment stays visible and on schedule—day and night.
+          </p>
+        </div>
+
+        <div class="glass-panel">
+          <h3>
+            <span aria-hidden="true" class="icon-wrap-glass">🤝</span>
+            Commitment to Your Success
+          </h3>
+          <p>
+            We hold ourselves accountable. From start to finish, you’ll deal
+            with one team delivering consistent service and the care your
+            mission demands.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section
+    id="clients"
+    class="clients-section bg-gray"
+    aria-labelledby="clients-heading"
+  >
+    <h2 id="clients-heading">Our Clients</h2>
+    <p class="clients-subtitle">
+      Trusted by leading organizations across aviation, mining, hospitality
+      and energy.
+    </p>
+
+    <div class="clients-slider" aria-label="Client logo carousel">
+      <div class="clients-track">
+        <div class="clients-slide-group">
+          <figure class="client-logo">
+            <img
+              src="portal-assets/clients/kica.png"
+              alt="KICA Contracting Ltd. logo"
+            />
+          </figure>
+          <figure class="client-logo">
+            <img
+              src="portal-assets/clients/air-canada.png"
+              alt="Air Canada logo"
+            />
+          </figure>
+          <figure class="client-logo">
+            <img src="portal-assets/clients/westjet.png" alt="WestJet logo" />
+          </figure>
+          <figure class="client-logo">
+            <img
+              src="portal-assets/clients/mustang-helicopters.jpg"
+              alt="Mustang Helicopters logo"
+            />
+          </figure>
+          <figure class="client-logo">
+            <img
+              src="portal-assets/clients/skeena-gold-silver.png"
+              alt="Skeena Gold + Silver logo"
+            />
+          </figure>
+          <figure class="client-logo">
+            <img src="portal-assets/clients/walmart.png" alt="Walmart logo" />
+          </figure>
+        </div>
+        <div class="clients-slide-group" aria-hidden="true">
+          <figure class="client-logo">
+            <img src="portal-assets/clients/kica.png" alt="" />
+          </figure>
+          <figure class="client-logo">
+            <img src="portal-assets/clients/air-canada.png" alt="" />
+          </figure>
+          <figure class="client-logo">
+            <img src="portal-assets/clients/westjet.png" alt="" />
+          </figure>
+          <figure class="client-logo">
+            <img src="portal-assets/clients/mustang-helicopters.jpg" alt="" />
+          </figure>
+          <figure class="client-logo">
+            <img src="portal-assets/clients/skeena-gold-silver.png" alt="" />
+          </figure>
+          <figure class="client-logo">
+            <img src="portal-assets/clients/walmart.png" alt="" />
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="contact" class="contact" aria-labelledby="contact-heading">
+    <div class="contact-header">
+      <!-- <p class="section-eyebrow">Start a request</p> -->
+      <h2 id="contact-heading">Get in Touch</h2>
+      <!-- <p>
+        Tell us what needs to move, where it needs to go, and when it needs
+        to arrive. Our team will follow up within one business day.
+      </p> -->
+    </div>
+    <div class="contact-wrapper">
+      <form
+        action="https://hyperlane.ca/contact.php"
+        method="post"
+        class="contact-form"
+        novalidate
+      >
+        <div class="contact-form-heading">
+          <h3>Request support</h3>
+          <!-- <p>Share the essentials and we’ll route your inquiry quickly.</p> -->
+        </div>
+        <div class="form-field">
+          <label for="name">Name</label>
+          <input
+            type="text"
+            id="name"
+            name="name"
+            required
+            aria-required="true"
+          />
+        </div>
+        <div class="form-field">
+          <label for="email">Email</label>
+          <input
+            type="email"
+            id="email"
+            name="email"
+            required
+            aria-required="true"
+          />
+        </div>
+        <div class="form-field">
+          <label for="phone">Phone</label>
+          <input type="tel" id="phone" name="phone" />
+        </div>
+        <div class="form-field full-width">
+          <label for="message">Message</label>
+          <textarea
+            id="message"
+            name="message"
+            rows="5"
+            required
+            aria-required="true"
+          ></textarea>
+        </div>
+        <button type="submit" class="btn primary">Send Message</button>
+        <p class="privacy-note">
+          We respect your privacy. Your information will be used solely to
+          respond to your inquiry.
+        </p>
+      </form>
+      <div class="contact-info">
+        <p class="contact-info-kicker">Contact Us</p>
+        <!-- <h3>Dispatch-ready logistics support</h3>
+        <p class="contact-info-copy">
+          For urgent moves, scheduled runs, passenger transport, and custom
+          project support across Western Canada.
+        </p> -->
+        <div class="contact-detail-list">
+          <p>
+            <span>Dispatch</span>
+            <strong>24/7</strong>
+          </p>
+          <p>
+            <span>Phone</span>
+            <a href="tel:+12509224620">+1&nbsp;(250)&nbsp;922-4620</a>
+          </p>
+          <p>
+            <span>Email</span>
+            <a href="mailto:office@hyperlane.ca">office@hyperlane.ca</a>
+          </p>
+          <p>
+            <span>Service Area</span>
+            <strong>BC, Alberta &amp; Yukon</strong>
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-content">
+    <p>
+      &copy; <span id="year">{{ year }}</span> Hyperlane&nbsp;Solutions&nbsp;Ltd. —
+      Terrace, BC
+    </p>
+    <nav class="footer-nav" aria-label="Footer navigation">
+      <a routerLink="/">Home</a>
+      <a href="https://hyperlane.ca/about.html#about">About</a>
+      <a href="#services">Services</a>
+      <a href="#why">Why</a>
+      <a href="https://hyperlane.ca/careers.html">Careers</a>
+      <a href="#contact">Contact</a>
+      <a routerLink="/shuttle/book">Book Airport Shuttle</a>
+      <a href="https://hyperlane.ca/portal/index.php">Corporate Portal</a>
+    </nav>
+  </div>
+</footer>

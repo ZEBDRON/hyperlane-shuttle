@@ -42,7 +42,7 @@ Guests can browse, get a quote, apply a promo and pay without signing in. A cust
 
 | Setting | Purpose |
 | --- | --- |
-| `STRIPE_SECRET_KEY=sk_test_...` | Enable card checkout automatically; set `BOOKING_APP_URL=http://localhost:4200` for the return page |
+| `STRIPE_SECRET_KEY=sk_test_...` | Enable card checkout automatically; set `BOOKING_APP_URL=http://localhost:4200/shuttle/book` for the return page |
 | `STRIPE_WEBHOOK_SECRET=whsec_...` | Verify incoming Stripe webhook events; without it, payment verification uses return-page/API reconciliation and the worker |
 
 ## Production build
@@ -51,7 +51,9 @@ Guests can browse, get a quote, apply a promo and pay without signing in. A cust
 npx nx build booking
 ```
 
-The build writes static assets to `dist/apps/booking/browser`. Serve that directory with a fallback to `index.html` for Angular routes. Set the HyperCore API URL in the matching [Angular environment file](../../README.md#angular-environments) before building. Add the booking site origin to `CORS_ORIGINS` and set `BOOKING_APP_URL` to the deployed booking page for Stripe returns.
+The Hyperlane portal is served at `/` and the shuttle booking flow at `/shuttle/book`. The portal contact form, service pages, About, Careers, and Corporate Portal use the existing Hyperlane website.
+
+The build writes static assets to `dist/apps/booking/browser`. Serve that directory with a fallback to `index.html` for Angular routes. Set the HyperCore API URL in the matching [Angular environment file](../../README.md#angular-environments) before building. Add the booking site origin to `CORS_ORIGINS` and set `BOOKING_APP_URL` to the deployed `/shuttle/book` page for Stripe returns. For a subdirectory deployment, include its prefix in that URL.
 
 Age is not collected, stored or displayed. Customers travelling with children or infants select the corresponding checkbox to review the infant car-seat and child-seat/booster notice before checkout. They must acknowledge responsibility before continuing. The same notice is used by kiosk bookings. The declaration is used only to show the notice; the existing safety acknowledgement is saved with the booking.
 
