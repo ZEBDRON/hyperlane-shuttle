@@ -389,7 +389,7 @@
         action="https://hyperlane.ca/contact.php"
         method="post"
         class="contact-form"
-        novalidate
+        ngNoForm
       >
         <div class="contact-form-heading">
           <h3>Request support</h3>
@@ -401,6 +401,7 @@
             type="text"
             id="name"
             name="name"
+            autocomplete="name"
             required
             aria-required="true"
           />
@@ -411,13 +412,14 @@
             type="email"
             id="email"
             name="email"
+            autocomplete="email"
             required
             aria-required="true"
           />
         </div>
         <div class="form-field">
           <label for="phone">Phone</label>
-          <input type="tel" id="phone" name="phone" />
+          <input type="tel" id="phone" name="phone" autocomplete="tel" />
         </div>
         <div class="form-field full-width">
           <label for="message">Message</label>
