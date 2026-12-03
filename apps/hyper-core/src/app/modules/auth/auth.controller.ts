@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import { Configuration } from '../../shared/configuration/configuration';
 import { type AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
-import { CustomerRegisterInput, LoginInput, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
+import { CustomerRegisterInput, DriverOtpRequestInput, LoginInput, OtpRequestInput, OtpVerifyInput, PasswordInput, ProfileInput, RegisterInput } from './auth.dto';
 import { AuthService } from './auth.service';
 
 @Controller('auth')
@@ -43,6 +43,18 @@ export class AuthController {
   @HttpCode(200)
   verifyOtp(@Req() request: Request, @Body() input: OtpVerifyInput) {
     return this.auth.verifyOtp(request, input);
+  }
+
+  @Post('driver/otp/request')
+  @HttpCode(202)
+  requestDriverOtp(@Req() request: Request, @Body() input: DriverOtpRequestInput) {
+    return this.auth.requestOtp(request, { channel: 'phone', identifier: input.identifier }, true);
+  }
+
+  @Post('driver/otp/verify')
+  @HttpCode(200)
+  verifyDriverOtp(@Req() request: Request, @Body() input: OtpVerifyInput) {
+    return this.auth.verifyOtp(request, input, true);
   }
 
   @Post('logout')

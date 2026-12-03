@@ -22,6 +22,8 @@
         "./libs/api-contracts/src/index.ts"
       ],
       "@hyperlane-shuttle/shuttle-auth": ["./libs/shuttle-auth/src/index.ts"],
+      "@hyperlane-shuttle/shuttle-auth/client": ["./libs/shuttle-auth/src/client.ts"],
+      "@hyperlane-shuttle/shuttle-auth/phone-input": ["./libs/shuttle-auth/src/phone-input.ts"],
       "@hyperlane-shuttle/shuttle-auth/ngx-bootstrap-compat": [
         "./libs/shuttle-auth/src/ngx-bootstrap-compat.ts"
       ]

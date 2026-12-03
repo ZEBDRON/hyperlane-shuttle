@@ -20,9 +20,12 @@ export class CustomerRegisterInput {
   @trimmed @Matches(/^\+?[\d ().-]{7,32}$/) phone: string;
 }
 
-export class OtpRequestInput {
-  @IsIn(['email', 'phone']) channel: OtpChannel;
+export class DriverOtpRequestInput {
   @trimmed @IsString() @MinLength(1) @MaxLength(255) identifier: string;
+}
+
+export class OtpRequestInput extends DriverOtpRequestInput {
+  @IsIn(['email', 'phone']) channel: OtpChannel;
 }
 
 export class OtpVerifyInput {

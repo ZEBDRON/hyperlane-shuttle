@@ -119,7 +119,7 @@ export class AuthService {
     return this.requestOtp(request, { channel: 'phone', identifier: input.phone });
   }
 
-  async requestOtp(request: Request, input: OtpRequestInput) {
+  async requestOtp(request: Request, input: OtpRequestInput, driverOnly = false) {
     await this.limit('otp-ip', request.ip ?? '', 20);
     const channel = input.channel;
     const contact = channel === 'email' ? input.identifier.toLowerCase() : normalizedPhone(input.identifier);
@@ -131,12 +131,12 @@ export class AuthService {
     await this.limit('otp-contact', channel + ':' + contact, 3);
     const code = String(randomInt(0, 1000000)).padStart(6, '0');
     await this.db.transaction(async tx => {
-      const users = await this.findByContact(tx, channel, contact);
+      const users = await this.findByContact(tx, channel, contact, driverOnly);
       if (!users.length) throw new NotFoundException({ code: 'OTP_ACCOUNT_NOT_FOUND', message: 'No Account Found. Please create an account or use a different phone number.' });
       if (users.length !== 1) throw new ConflictException({ code: 'OTP_ACCOUNT_AMBIGUOUS', message: 'Multiple accounts match these details. Please contact support.' });
       if (users[0].is_active !== 1) throw new ForbiddenException({ code: 'OTP_ACCOUNT_INACTIVE', message: 'Your account is inactive. Please contact support.' });
       const user = await this.loadAccount(tx, String(users[0].id), true);
-      if (!user?.is_active || this.contact(user, channel) !== contact) throw new ConflictException({ code: 'OTP_ACCOUNT_CHANGED', message: 'Your account details changed. Please request a new code.' });
+      if (!user?.is_active || (driverOnly && user.role !== 'driver') || this.contact(user, channel) !== contact) throw new ConflictException({ code: 'OTP_ACCOUNT_CHANGED', message: 'Your account details changed. Please request a new code.' });
       if (!this.otpAllowed(user, channel)) throw new ForbiddenException({ code: 'OTP_NOT_ALLOWED', message: 'This account requires a verified contact for code sign-in. Please sign in with your password.' });
       await tx.query(`INSERT INTO hyper_core_otp_challenges
         (user_id,channel,id,proof,contact_hash,session_hash,expires_at,remaining)
@@ -163,7 +163,7 @@ export class AuthService {
     ]);
   }
 
-  async verifyOtp(request: Request, input: OtpVerifyInput) {
+  async verifyOtp(request: Request, input: OtpVerifyInput, driverOnly = false) {
     await this.limit('otp-verify-ip', request.ip ?? '', 60);
     const id = Buffer.from(input.challengeId, 'hex');
     const user = await this.db.transaction(async tx => {
@@ -175,6 +175,7 @@ export class AuthService {
       if (!account?.is_active || !challenge?.remaining ||
           !timingSafeEqual(challenge.session_hash, this.digest('session', request.sessionID))) return null;
       const channel = challenge.channel as OtpChannel;
+      if (driverOnly && (account.role !== 'driver' || channel !== 'phone')) return null;
       if (!this.otpAllowed(account, channel)) return null;
       const contact = this.contact(account, channel);
       if (!contact || !timingSafeEqual(challenge.contact_hash, this.digest('contact', contact))) return null;
@@ -284,14 +285,16 @@ export class AuthService {
     if (!permitted) throw new HttpException('Too many attempts. Try again later', 429);
   }
 
-  private async findByContact(tx: EntityManager, channel: OtpChannel, contact: string): Promise<Account[]> {
+  private async findByContact(tx: EntityManager, channel: OtpChannel, contact: string, driverOnly = false): Promise<Account[]> {
     if (channel === 'email') return tx.query(`SELECT ${columns} FROM (${ACCOUNT_SOURCE}) u WHERE email=? LIMIT 2`, [contact]);
     const digits = contact.slice(1);
     const local = /^1\d{10}$/.test(digits) ? digits.slice(1) : digits;
+    const drivers = `SELECT ${accountProjection('driver')} FROM shuttle_drivers WHERE ${phoneDigits} IN (?,?)`;
+    if (driverOnly) return tx.query(`${drivers} LIMIT 2`, [digits, local]);
     // Filter each concrete table before combining matches so user lookups can use the index.
     // Keep two matches across account types to reject ambiguous phone numbers.
     return tx.query(`SELECT ${accountProjection('user')} FROM shuttle_users WHERE phone_lookup IN (?,?)
-      UNION ALL SELECT ${accountProjection('driver')} FROM shuttle_drivers WHERE ${phoneDigits} IN (?,?)
+      UNION ALL ${drivers}
       LIMIT 2`, [digits, local, digits, local]);
   }
 

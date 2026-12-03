@@ -1,0 +1,38 @@
+<main class="login-layout">
+  <header class="login-header">
+    <div class="brand"><img src="hyperlane-logo.png" alt="" width="40" height="40"> Hyperlane <span>Driver</span></div>
+    <a class="support-link" href="tel:+12509224620"><i class="pi pi-phone" aria-hidden="true"></i> <span>Call dispatch</span></a>
+  </header>
+
+  <section class="login-card" aria-labelledby="sign-in-title">
+    <div class="login-icon"><i class="pi pi-key" aria-hidden="true"></i></div>
+    @if (challenge(); as verification) {
+      <h1 id="sign-in-title">Enter your code</h1>
+      <p class="intro">We sent a six-digit code to <strong>{{ verification.phone }}</strong>.</p>
+      <form (submit)="$event.preventDefault(); verifyCode()">
+        <label for="driver-code">Verification code</label>
+        <input #codeField id="driver-code" type="text" inputmode="numeric" autocomplete="one-time-code"
+          maxlength="6" [formControl]="code" [readOnly]="!!busy()" [attr.aria-invalid]="error() ? 'true' : null"
+          [attr.aria-describedby]="error() ? 'login-error' : null" class="code">
+        <button class="primary" type="submit" [disabled]="!!busy()">{{ busy() === 'verify' ? 'Verifying…' : 'Verify and sign in' }} <i class="pi pi-arrow-right" aria-hidden="true"></i></button>
+      </form>
+      <div class="code-actions">
+        <button type="button" class="text-button" [disabled]="!!busy()" (click)="sendCode()">{{ busy() === 'send' ? 'Sending…' : 'Resend code' }}</button>
+        <button type="button" class="text-button" [disabled]="!!busy()" (click)="changePhone()">Change number</button>
+      </div>
+    } @else {
+      <h1 id="sign-in-title">Driver sign in</h1>
+      <p class="intro">Enter the mobile number registered with Hyperlane. We’ll text you a verification code.</p>
+      <form (submit)="$event.preventDefault(); sendCode()">
+        <label [for]="phoneField.inputId">Mobile number</label>
+        <shuttle-phone-input #phoneField [formControl]="phone" [readOnly]="!!busy()" [class.phone-error]="!!error()" />
+        <button class="primary" type="submit" [disabled]="!!busy()">
+          {{ busy() === 'restore' ? 'Checking session…' : busy() === 'send' ? 'Sending…' : 'Send verification code' }}
+          <i class="pi pi-arrow-right" aria-hidden="true"></i>
+        </button>
+      </form>
+    }
+    @if (error()) { <p id="login-error" class="feedback error" role="alert">{{ error() }}</p> }
+    @if (notice()) { <p class="feedback notice" role="status">{{ notice() }}</p> }
+  </section>
+</main>

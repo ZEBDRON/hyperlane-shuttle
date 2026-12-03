@@ -25,6 +25,7 @@ Module._resolveFilename = function(name, ...args) {
 };
 const load = name => require(path.join(__dirname, '../src/app', name + '.ts'));
 const { AuthService } = load('modules/auth/auth.service');
+const { DriverTripsController } = load('modules/driver/driver-trips.controller');
 const { AdminGoogleAuth, GoogleCallbackInput } = load('modules/admin/admin-google-auth');
 const { AdminModule } = load('modules/admin/admin.module');
 const { AdminAuthController } = load('modules/admin/admin-auth.controller');
@@ -881,6 +882,67 @@ test('phone OTP lookup retains international/local candidates and cross-account 
   assert.match(lookup.sql, /UNION ALL SELECT .* FROM shuttle_drivers WHERE REGEXP_REPLACE/);
   assert.match(lookup.sql, /LIMIT 2$/);
   assert(!queries.some(call => call.sql.includes('INSERT INTO hyper_core_otp_challenges')));
+});
+
+test('driver OTP looks up provisioned drivers only and never exchanges a customer challenge for a session', async () => {
+  const driver = { ...account, role: 'driver', phone: '+12505550123', phone_verified: 1 };
+  const { req, calls } = request();
+  req.sessionID = 'driver-browser';
+  let current = driver;
+  let challenge;
+  let code;
+  const db = { transaction: work => work(db), async query(sql, args) {
+    if (sql.includes('SELECT attempts')) return [{ attempts: 1 }];
+    if (sql.includes('FROM shuttle_drivers WHERE REGEXP_REPLACE')) {
+      assert.doesNotMatch(sql, /shuttle_users/);
+      assert.deepEqual(args, ['12505550123', '2505550123']);
+      return [current];
+    }
+    if (sql.includes('SELECT account_kind')) return [{ account_kind: current.role === 'driver' ? 'driver' : 'user' }];
+    if (sql.includes('SELECT user_id FROM hyper_core_otp_challenges')) return [{ user_id: current.id }];
+    if (sql.includes('HEX(a.revision)')) return [current];
+    if (sql.includes('INSERT INTO hyper_core_otp_challenges')) {
+      challenge = { channel: args[1], proof: args[3], contact_hash: args[4], session_hash: args[5], remaining: args[7] };
+    }
+    if (sql.includes('SELECT channel, proof')) return [challenge];
+    return [];
+  } };
+  const auth = new AuthService(db, config, { async send(channel, recipient, deliveredCode) {
+    assert.equal(channel, 'phone');
+    assert.equal(recipient, driver.phone);
+    code = deliveredCode;
+    return true;
+  } });
+  const input = { channel: 'phone', identifier: '(250) 555-0123' };
+  current = { ...driver, phone_verified: 0 };
+  await assert.rejects(() => auth.requestOtp(req, input, true), error => error.getResponse().code === 'OTP_NOT_ALLOWED');
+  current = driver;
+  const { challengeId } = await auth.requestOtp(req, input, true);
+  current = { ...driver, role: 'customer' };
+  await assert.rejects(() => auth.verifyOtp(req, { challengeId, code }, true), { status: 401 });
+  assert.equal(calls.regenerated, 0);
+  current = driver;
+  const session = await auth.verifyOtp(req, { challengeId, code }, true);
+  assert.equal(session.profile.role, 'driver');
+  assert.equal(calls.regenerated, 1);
+});
+
+test('driver trip reads use the session driver and return 404 after reassignment', async () => {
+  const req = { principal: { id: '9', role: 'driver' } };
+  const calls = [];
+  const db = { transaction: (_isolation, work) => work(db), async query(sql, args) {
+    calls.push({ sql, args });
+    if (sql.includes('COUNT(*)')) return [{ total: '1' }];
+    if (sql.includes('LIMIT')) return [{ id: '21', confirmedPassengers: '0' }];
+    return [];
+  } };
+  const controller = new DriverTripsController(db);
+  const list = await controller.list(req, { page: 1, pageSize: 20 });
+  assert.deepEqual(list.items, [{ id: '21', confirmedPassengers: 0 }]);
+  assert.deepEqual(list.total, 1);
+  await assert.rejects(() => controller.detail(req, '21'), { status: 404 });
+  assert(calls.every(({ sql, args }) => sql.includes('t.driver_id=?') && args[0] === '9'));
+  assert.deepEqual(calls.at(-1).args, ['9', '21']);
 });
 
 test('Google admin login only authenticates existing active admins and rotates the browser session', async () => {

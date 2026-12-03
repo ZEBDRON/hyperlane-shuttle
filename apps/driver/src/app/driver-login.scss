@@ -1,0 +1,99 @@
+.login-layout {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  gap: 2rem;
+  padding: clamp(1rem, 4vw, 3rem) clamp(1rem, 5vw, 4.5rem);
+  background:
+    radial-gradient(ellipse at 82% 24%, rgb(29 126 110 / 36%), transparent 52%),
+    repeating-linear-gradient(128deg, transparent 0 62px, rgb(217 255 245 / 7%) 63px 64px, transparent 65px 128px),
+    var(--navy);
+}
+
+.login-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.support-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 44px;
+  padding: 0 .75rem;
+  color: #fff;
+  border: 1px solid rgb(255 255 255 / 42%);
+  border-radius: .7rem;
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.support-link:hover { background: rgb(255 255 255 / 12%); }
+.support-link:focus-visible { outline-color: var(--mint); }
+
+.login-card {
+  width: min(100%, 29rem);
+  justify-self: center;
+  margin-bottom: clamp(1rem, 5vh, 3rem);
+  padding: clamp(1.4rem, 5vw, 2.5rem);
+  border-radius: 1.5rem;
+  background: var(--surface);
+  box-shadow: 0 24px 70px rgb(3 17 28 / 35%);
+}
+
+.login-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 1.1rem;
+  border-radius: .85rem;
+  color: var(--teal);
+  background: var(--mint-light);
+  font-size: 1.2rem;
+}
+
+h1 { font-size: clamp(1.75rem, 5vw, 2.35rem); line-height: 1.12; letter-spacing: -.035em; }
+.intro { margin-top: .75rem; color: var(--muted); line-height: 1.55; }
+form { display: grid; gap: .55rem; margin-top: 1.55rem; }
+label { font-weight: 700; }
+
+input {
+  width: 100%;
+  min-height: 3.35rem;
+  padding: .75rem .85rem;
+  border: 1px solid #869ca4;
+  border-radius: .65rem;
+  color: var(--ink);
+  background: #f8fbfa;
+}
+
+input[aria-invalid="true"] { border-color: var(--error); }
+input.code { font-size: 1.35rem; letter-spacing: .34em; font-variant-numeric: tabular-nums; }
+
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  min-height: 3.35rem;
+  margin-top: .7rem;
+  padding: .75rem 1rem;
+  border: 0;
+  border-radius: .65rem;
+  color: #fff;
+  background: var(--teal);
+  font-weight: 750;
+}
+
+.primary:hover:enabled { background: var(--teal-hover); }
+.code-actions { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: .7rem; }
+
+@media (max-width: 36rem) {
+  .login-layout { align-items: start; grid-template-rows: auto auto; align-content: start; }
+}

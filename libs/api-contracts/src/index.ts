@@ -24,3 +24,16 @@ export interface AccountProfile {
   phoneVerified: boolean;
 }
 export interface AuthSession { profile: AccountProfile; csrfToken: string }
+
+export interface DriverTrip {
+  id: Id;
+  fromName: string;
+  toName: string;
+  tripDate: ServiceDate;
+  departureTime: string | null;
+  estimatedDepartureAt: string | null;
+  status: TripStatus;
+  vehicleUnit: string | null;
+  vehiclePlate: string | null;
+  confirmedPassengers: number;
+}

@@ -1,4 +1,72 @@
 @use 'primeicons/primeicons.css';
 @use 'intl-tel-input/build/css/intlTelInput.css';
 @use '../../../libs/shuttle-auth/src/phone-input';
-/* You can add global styles to this file, and also import other style files */
+
+:root {
+  color-scheme: light;
+  --navy: #0c2033;
+  --ink: #142b3b;
+  --muted: #49616c;
+  --canvas: #edf4f3;
+  --surface: #fff;
+  --line: #c5d3d6;
+  --teal: #005c55;
+  --teal-hover: #00443f;
+  --mint: #a8e7d2;
+  --mint-light: #def5ed;
+  --error: #8b2532;
+  font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+button, input { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .68; }
+a { color: var(--teal); }
+:focus-visible { outline: 3px solid #087d72; outline-offset: 3px; }
+h1, h2, p { margin-block: 0; }
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  color: #fff;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.brand img { background: var(--surface); border-radius: 9px; object-fit: contain; }
+.brand span { color: var(--mint); font-weight: 600; }
+.brand:focus-visible { outline-color: var(--mint); }
+.muted { color: var(--muted); }
+
+.text-button {
+  min-height: 44px;
+  padding: .35rem .5rem;
+  border: 0;
+  border-radius: .45rem;
+  background: transparent;
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.text-button:hover:enabled { background: var(--mint-light); }
+.feedback { margin-top: 1rem; padding: .8rem .9rem; border-radius: .65rem; line-height: 1.45; }
+.error { color: var(--error); background: #fff0f0; }
+.notice { color: var(--teal); background: var(--mint-light); }
+
+app-driver-login shuttle-phone-input .iti input.iti__tel-input {
+  min-height: 3.35rem;
+  border-color: #869ca4;
+  border-radius: .65rem;
+  color: var(--ink);
+  background: #f8fbfa;
+}
+
+app-driver-login shuttle-phone-input .iti input:focus-visible { outline-color: #087d72; }
+app-driver-login shuttle-phone-input.phone-error .iti input.iti__tel-input { border-color: var(--error); }
+app-driver-login shuttle-phone-input .iti .iti__dropdown-content { max-width: 100%; }
