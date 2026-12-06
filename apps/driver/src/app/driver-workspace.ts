@@ -1,11 +1,11 @@
 import { DatePipe, TitleCasePipe } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, HostListener, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, HostListener, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
-import type { AccountProfile, DriverTrip, Page } from '@hyperlane-shuttle/api-contracts';
+import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type AccountProfile, type DriverManifest, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
 import { ShuttleAuthClient } from '@hyperlane-shuttle/shuttle-auth/client';
-import { firstValueFrom } from 'rxjs';
+import { combineLatest, firstValueFrom } from 'rxjs';
 import { DriverSession } from './driver-session';
 
 @Component({
@@ -22,10 +22,17 @@ export class DriverWorkspace implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private loadVersion = 0;
+  private readonly requestedDate = signal<string | null>(null);
 
   protected readonly showProfile = this.route.snapshot.data['profile'] === true;
   protected readonly tripId = signal<string | null>(null);
-  protected readonly trip = signal<DriverTrip | null>(null);
+  protected readonly manifest = signal<DriverManifest | null>(null);
+  protected readonly today = signal(driverServiceDate());
+  protected readonly oldestDate = computed(() => addDriverServiceDays(this.today(), -DRIVER_HISTORY_DAYS));
+  protected readonly selectedDate = computed(() => {
+    const date = this.requestedDate();
+    return date && date >= this.oldestDate() ? date : this.today();
+  });
   protected readonly schedule = signal<Page<DriverTrip> | null>(null);
   protected readonly profile = signal<AccountProfile | null>(null);
   protected readonly loading = signal(true);
@@ -34,9 +41,11 @@ export class DriverWorkspace implements OnInit {
   protected readonly signOutError = signal('');
 
   ngOnInit() {
-    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
+    combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(([params, query]) => {
+      const date = query.get('date');
+      this.requestedDate.set(date && this.validDate(date) ? date : null);
       this.tripId.set(params.get('tripId'));
-      this.trip.set(null);
+      this.manifest.set(null);
       this.schedule.set(null);
       void this.load();
     });
@@ -54,6 +63,13 @@ export class DriverWorkspace implements OnInit {
   protected async load(page = 1, background = false) {
     const version = ++this.loadVersion;
     const tripId = this.tripId();
+    const previousDate = this.selectedDate();
+    this.today.set(driverServiceDate());
+    const date = this.selectedDate();
+    if (date !== previousDate) {
+      this.schedule.set(null);
+      page = 1;
+    }
     this.loading.set(true);
     if (!background) this.loadError.set('');
     const current = () => version === this.loadVersion && !this.destroyRef.destroyed;
@@ -67,11 +83,11 @@ export class DriverWorkspace implements OnInit {
         }
         this.profile.set(profile);
       } else if (tripId) {
-        const trip = await this.get<DriverTrip>('/driver/trips/' + encodeURIComponent(tripId));
+        const manifest = await this.get<DriverManifest>('/driver/trips/' + encodeURIComponent(tripId) + '/manifest');
         if (!current()) return;
-        this.trip.set(trip);
+        this.manifest.set(manifest);
       } else {
-        const schedule = await this.get<Page<DriverTrip>>('/driver/trips', { page });
+        const schedule = await this.get<Page<DriverTrip>>('/driver/trips', { date, page });
         if (!current()) return;
         this.schedule.set(schedule);
       }
@@ -91,6 +107,22 @@ export class DriverWorkspace implements OnInit {
     }
   }
 
+  protected shiftDate(days: number) {
+    this.selectDate(addDriverServiceDays(this.selectedDate(), days));
+  }
+
+  protected selectDate(date: string) {
+    if (!this.validDate(date) || date < this.oldestDate()) return;
+    const selected = date === this.today() ? null : date;
+    void this.router.navigate(['/trips'], { queryParams: { date: selected } });
+  }
+
+  private validDate(date: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const parsed = new Date(date + 'T00:00:00Z');
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  }
+
   protected async signOut() {
     if (this.signingOut()) return;
     this.signingOut.set(true);
@@ -108,7 +140,7 @@ export class DriverWorkspace implements OnInit {
     }
   }
 
-  private get<T>(path: string, params: Record<string, number> = {}) {
+  private get<T>(path: string, params: Record<string, string | number> = {}) {
     return firstValueFrom(this.http.get<T>(this.auth.url(path), { withCredentials: true, params, timeout: 10_000 }));
   }
 
@@ -118,7 +150,7 @@ export class DriverWorkspace implements OnInit {
   }
 
   private clearWorkspace() {
-    this.trip.set(null);
+    this.manifest.set(null);
     this.schedule.set(null);
     this.profile.set(null);
   }

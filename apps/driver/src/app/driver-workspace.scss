@@ -1,6 +1,6 @@
 .workspace-header { background: var(--navy); color: #fff; }
 
-.workspace-bar, .workspace-nav, .workspace-main {
+.workspace-bar, .workspace-main {
   width: min(100%, 57rem);
   margin-inline: auto;
   padding-inline: clamp(1rem, 4vw, 2rem);
@@ -14,33 +14,92 @@
   gap: .75rem;
 }
 
-.sign-out {
-  min-height: 44px;
-  padding: .4rem .7rem;
-  border: 1px solid rgb(255 255 255 / 42%);
-  border-radius: .6rem;
-  color: white;
-  background: transparent;
-}
-
-.workspace-nav { display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; }
-.workspace-nav a {
+.dispatch-link, .sign-out {
   display: inline-flex;
   align-items: center;
   gap: .45rem;
   min-height: 44px;
-  border-bottom: 3px solid transparent;
-  color: #d5e4e8;
+  padding: .4rem .7rem;
+  border-radius: .6rem;
+  font-weight: 650;
+}
+
+.dispatch-link {
+  border: 1px solid rgb(255 255 255 / 42%);
+  color: #fff;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.dispatch-link:hover { background: rgb(255 255 255 / 12%); }
+
+.sign-out {
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.sign-out:hover:enabled { border-color: var(--teal); color: var(--teal); }
+
+.workspace-nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 100;
+  min-height: var(--driver-nav-height);
+  padding: .5rem max(.25rem, env(safe-area-inset-right, 0px))
+    calc(.5rem + env(safe-area-inset-bottom, 0px)) max(.25rem, env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 -3px 16px rgb(12 32 51 / 8%);
+}
+
+.workspace-nav-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem;
+  width: min(100%, 32rem);
+  margin-inline: auto;
+}
+
+.workspace-nav a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: .25rem;
+  min-height: 3.5rem;
+  border-radius: .5rem;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.25rem;
+  text-align: center;
   text-decoration: none;
   font-weight: 650;
 }
 
-.workspace-nav a.active { color: var(--mint); border-color: var(--mint); }
+.workspace-nav .pi { font-size: 1.5rem; line-height: 1.75rem; }
+.workspace-nav a:hover { color: var(--teal); }
+.workspace-nav a.active { color: var(--teal); background: var(--mint-light); }
+.workspace-nav a:focus-visible { outline-offset: -3px; }
 .workspace-header :focus-visible { outline-color: var(--mint); }
-.workspace-main { padding-block: 2rem; }
+.workspace-main { padding-block: 2rem calc(2rem + var(--driver-nav-height)); }
 h1 { margin-bottom: .45rem; font-size: clamp(1.7rem, 5vw, 2.3rem); line-height: 1.15; }
 h2 { margin-block: 0 .35rem; font-size: clamp(1.1rem, 3.5vw, 1.35rem); }
 .back-link { display: inline-flex; gap: .5rem; align-items: center; min-height: 44px; margin-bottom: .5rem; }
+
+.schedule-date { display: flex; flex-wrap: wrap; align-items: end; gap: .4rem; margin-top: 1.25rem; }
+.schedule-date label { display: grid; gap: .25rem; color: var(--muted); font-size: .875rem; font-weight: 700; }
+.date-step, .schedule-date input {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  padding-inline: .6rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+.date-step { width: 44px; color: var(--teal); }
+.date-step:hover:enabled { border-color: var(--teal); }
 
 .panel { padding: 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: .9rem; }
 .workspace-main > .panel, .trip-list { margin-top: 1.2rem; }
@@ -68,3 +127,5 @@ dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12r
 dt { color: var(--muted); font-size: .86rem; }
 dd { margin: .2rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
 .pagination { display: flex; gap: 1rem; align-items: center; justify-content: center; }
+.manifest-list { list-style: none; margin: .5rem 0 0; padding: 0; }
+.manifest-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; padding: .65rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

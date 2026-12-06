@@ -1,21 +1,30 @@
 <header class="workspace-header">
   <div class="workspace-bar">
     <a class="brand" routerLink="/trips"><img src="hyperlane-logo.png" alt="" width="40" height="40"> Hyperlane <span>Driver</span></a>
-    <button class="sign-out" type="button" [disabled]="signingOut()" (click)="signOut()">
-      <i class="pi pi-sign-out" aria-hidden="true"></i> {{ signingOut() ? 'Signing out…' : 'Sign out' }}
-    </button>
+    <a class="dispatch-link" href="tel:+12509224620">
+      <i class="pi pi-phone" aria-hidden="true"></i> Dispatch
+    </a>
   </div>
-  <nav class="workspace-nav" aria-label="Driver navigation">
-    <a routerLink="/trips" routerLinkActive="active" ariaCurrentWhenActive="page"><i class="pi pi-calendar" aria-hidden="true"></i> My trips</a>
-    <a routerLink="/profile" routerLinkActive="active" ariaCurrentWhenActive="page"><i class="pi pi-user" aria-hidden="true"></i> Profile</a>
-    <a href="tel:+12509224620"><i class="pi pi-phone" aria-hidden="true"></i> Dispatch</a>
-  </nav>
 </header>
 
 <main class="workspace-main">
-  @if (tripId()) { <a class="back-link" routerLink="/trips"><i class="pi pi-arrow-left" aria-hidden="true"></i> My trips</a> }
+  @if (tripId()) { <a class="back-link" routerLink="/trips" queryParamsHandling="preserve"><i class="pi pi-arrow-left" aria-hidden="true"></i> My trips</a> }
   <h1>{{ showProfile ? 'My profile' : tripId() ? 'Trip details' : 'My trips' }}</h1>
   @if (!showProfile) { <p class="muted">All times are Pacific Time.</p> }
+
+  @if (!showProfile && !tripId()) {
+    <div class="schedule-date" role="group" aria-label="Choose service date">
+      <button type="button" class="date-step" aria-label="Previous day" [disabled]="selectedDate() <= oldestDate()"
+        (click)="shiftDate(-1)"><i class="pi pi-chevron-left" aria-hidden="true"></i></button>
+      <label>Service date
+        <input type="date" #serviceDate [value]="selectedDate()" [min]="oldestDate()" max="9999-12-31"
+          (change)="serviceDate.validity.valid && serviceDate.value ? selectDate(serviceDate.value) : serviceDate.value = selectedDate()">
+      </label>
+      <button type="button" class="date-step" aria-label="Next day" [disabled]="selectedDate() === '9999-12-31'"
+        (click)="shiftDate(1)"><i class="pi pi-chevron-right" aria-hidden="true"></i></button>
+      <button type="button" class="text-button" [disabled]="selectedDate() === today()" (click)="selectDate(today())">Today</button>
+    </div>
+  }
 
   @if (signOutError()) {
     <p class="feedback error" role="alert">{{ signOutError() }}</p>
@@ -32,7 +41,8 @@
         <div><dt>Email</dt><dd>{{ account.email }}</dd></div>
       </dl>
     </section>
-  } @else if (trip(); as selected) {
+  } @else if (manifest(); as details) {
+    @let selected = details.trip;
     <section class="panel trip-panel" aria-label="Trip summary">
       <div class="trip-heading"><h2>{{ selected.fromName }} <span class="route-arrow">→</span> {{ selected.toName }}</h2>
         <span class="trip-status" [class.cancelled]="selected.status === 'cancelled'">{{ selected.status | titlecase }}</span></div>
@@ -43,30 +53,50 @@
           <div><dt>Estimated departure</dt><dd>{{ (eta.replace(' ', 'T') + 'Z') | date:'MMM d, h:mm a':'UTC' }}</dd></div>
         }
         <div><dt>Vehicle</dt><dd>{{ selected.vehicleUnit || 'Awaiting assignment' }} @if (selected.vehiclePlate) { · {{ selected.vehiclePlate }} }</dd></div>
+        @if (selected.vehicleCapacity !== null) {
+          <div><dt>Vehicle capacity</dt><dd>{{ selected.vehicleCapacity }} passengers</dd></div>
+        }
         <div><dt>Confirmed passengers</dt><dd>{{ selected.confirmedPassengers }}</dd></div>
       </dl>
+      @if (!selected.vehicleUnit) { <a class="back-link" href="tel:+12509224620">Call dispatch about the vehicle</a> }
+    </section>
+    <section class="panel" aria-labelledby="manifest-heading">
+      <h2 id="manifest-heading">Confirmed bookings</h2>
+      @if (details.bookings.length) {
+        <ul class="manifest-list">
+          @for (booking of details.bookings; track booking.bookingNumber) {
+            <li><strong>{{ booking.bookingNumber }}</strong><span>{{ booking.passengerTotal }} {{ booking.passengerTotal === 1 ? 'passenger' : 'passengers' }}</span></li>
+          }
+        </ul>
+      } @else {
+        <p class="muted">No confirmed bookings for this trip.</p>
+      }
     </section>
   } @else if (schedule(); as trips) {
     @if (trips.items.length) {
       <ul class="trip-list">
         @for (item of trips.items; track item.id) {
-          <li><a class="panel trip-link" [routerLink]="['/trips', item.id]">
+          <li><a class="panel trip-link" [routerLink]="['/trips', item.id]" queryParamsHandling="preserve">
             <div class="trip-heading">
-              <div><div class="trip-time">{{ (item.tripDate + 'T00:00:00Z') | date:'EEE, MMM d':'UTC' }}
-                @if (item.departureTime) { · {{ ('2000-01-01T' + item.departureTime + 'Z') | date:'h:mm a':'UTC' }} }</div>
+              <div><div class="trip-time">
+                {{ item.departureTime ? (('2000-01-01T' + item.departureTime + 'Z') | date:'h:mm a':'UTC') : 'Departure to be arranged' }}
+              </div>
                 <h2>{{ item.fromName }} <span class="route-arrow">→</span> {{ item.toName }}</h2></div>
               <span class="trip-status" [class.cancelled]="item.status === 'cancelled'">{{ item.status | titlecase }}</span>
             </div>
+            @if (item.estimatedDepartureAt; as eta) {
+              <p class="muted">Estimated departure {{ (eta.replace(' ', 'T') + 'Z') | date:'MMM d, h:mm a':'UTC' }}</p>
+            }
             <div class="trip-meta">
               <span>{{ item.vehicleUnit || 'Vehicle awaiting assignment' }}</span>
-              <span>{{ item.confirmedPassengers }} confirmed</span>
+              <span>{{ item.confirmedPassengers }} confirmed @if (item.vehicleCapacity !== null) { · {{ item.vehicleCapacity }} seats }</span>
               <i class="pi pi-chevron-right" aria-hidden="true"></i>
             </div>
           </a></li>
         }
       </ul>
     } @else {
-      <section class="panel"><h2>No upcoming trips</h2><p class="muted">Assigned trips will appear here when dispatch publishes them.</p></section>
+      <section class="panel"><h2>No assigned trips</h2><p class="muted">There are no published assignments for this service date.</p></section>
     }
     @if (trips.page > 1 || trips.total > trips.pageSize) {
       <nav class="pagination" aria-label="Trip pages">
@@ -78,4 +108,20 @@
   } @else if (loading()) {
     <p role="status">Loading…</p>
   }
+  @if (showProfile) {
+    <button class="sign-out" type="button" [disabled]="signingOut()" (click)="signOut()">
+      <i class="pi pi-sign-out" aria-hidden="true"></i> Sign out
+    </button>
+  }
 </main>
+
+<nav class="workspace-nav" aria-label="Driver navigation">
+  <div class="workspace-nav-links">
+    <a routerLink="/trips" routerLinkActive="active" ariaCurrentWhenActive="page">
+      <i class="pi pi-calendar" aria-hidden="true"></i><span>My trips</span>
+    </a>
+    <a routerLink="/profile" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="active" ariaCurrentWhenActive="page">
+      <i class="pi pi-user" aria-hidden="true"></i><span>Profile</span>
+    </a>
+  </div>
+</nav>

@@ -1,17 +1,21 @@
-import { Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
-import type { DriverTrip, Page } from '@hyperlane-shuttle/api-contracts';
-import { DataSource } from 'typeorm';
+import { BadRequestException, Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type DriverManifest, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
+import { IsDateString, IsOptional, Matches } from 'class-validator';
+import { DataSource, EntityManager } from 'typeorm';
 import { PaginationDto } from '../../shared/http/pagination.dto';
 import { type AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { tripLocationJoins } from '../catalog/trip-location-projection';
 
-const serviceDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Vancouver' });
+export class DriverScheduleQuery extends PaginationDto {
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) date?: string;
+}
+
 const assigned = `FROM shuttle_trips t ${tripLocationJoins}
   LEFT JOIN shuttle_vehicles v ON v.id=t.vehicle_id
   WHERE t.driver_id=? AND t.status<>'draft'`;
 const fields = `CAST(t.id AS CHAR) AS id,trip_from.name AS fromName,trip_to.name AS toName,
   t.trip_date AS tripDate,t.departure_time AS departureTime,t.estimated_departure_at AS estimatedDepartureAt,
-  t.status,v.unit_number AS vehicleUnit,v.plate_number AS vehiclePlate,
+  t.status,v.unit_number AS vehicleUnit,v.plate_number AS vehiclePlate,v.passenger_capacity AS vehicleCapacity,
   (SELECT COALESCE(SUM(b.passenger_total),0) FROM shuttle_bookings b
     WHERE b.trip_id=t.id AND b.status='confirmed') AS confirmedPassengers`;
 
@@ -22,9 +26,13 @@ export class DriverTripsController {
   constructor(private readonly db: DataSource) {}
 
   @Get()
-  list(@Req() req: AuthenticatedRequest, @Query() { page, pageSize }: PaginationDto): Promise<Page<DriverTrip>> {
-    const params = [req.principal.id, serviceDate.format(new Date())];
-    const from = `${assigned} AND t.trip_date>=?`;
+  list(@Req() req: AuthenticatedRequest, @Query() { date, page, pageSize }: DriverScheduleQuery): Promise<Page<DriverTrip>> {
+    const today = driverServiceDate();
+    if (date && date < addDriverServiceDays(today, -DRIVER_HISTORY_DAYS)) {
+      throw new BadRequestException(`Driver schedule is available for the last ${DRIVER_HISTORY_DAYS} days`);
+    }
+    const params = [req.principal.id, date ?? today];
+    const from = `${assigned} AND t.trip_date=?`;
     return this.db.transaction('REPEATABLE READ', async tx => {
       const [count] = await tx.query(`SELECT COUNT(*) AS total ${from}`, params);
       const trips: DriverTrip[] = await tx.query(`SELECT ${fields} ${from}
@@ -34,9 +42,26 @@ export class DriverTripsController {
   }
 
   @Get(':tripId')
-  async detail(@Req() req: AuthenticatedRequest, @Param('tripId') id: string): Promise<DriverTrip> {
+  detail(@Req() req: AuthenticatedRequest, @Param('tripId') id: string): Promise<DriverTrip> {
+    return this.findTrip(this.db.manager, req.principal.id, id);
+  }
+
+  @Get(':tripId/manifest')
+  manifest(@Req() req: AuthenticatedRequest, @Param('tripId') id: string): Promise<DriverManifest> {
+    return this.db.transaction('REPEATABLE READ', async tx => {
+      const trip = await this.findTrip(tx, req.principal.id, id);
+      const bookings: DriverManifest['bookings'] = await tx.query(
+        `SELECT booking_number AS bookingNumber,passenger_total AS passengerTotal
+        FROM shuttle_bookings WHERE trip_id=? AND status='confirmed' ORDER BY id`, [trip.id],
+      );
+      return { trip, bookings };
+    });
+  }
+
+  private async findTrip(tx: EntityManager, driverId: string, id: string): Promise<DriverTrip> {
     if (!/^[1-9]\d{0,9}$/.test(id)) throw new NotFoundException('Trip not found');
-    const [trip]: DriverTrip[] = await this.db.query(`SELECT ${fields} ${assigned} AND t.id=?`, [req.principal.id, id]);
+    const oldest = addDriverServiceDays(driverServiceDate(), -DRIVER_HISTORY_DAYS);
+    const [trip]: DriverTrip[] = await tx.query(`SELECT ${fields} ${assigned} AND t.id=? AND t.trip_date>=?`, [driverId, id, oldest]);
     if (!trip) throw new NotFoundException('Trip not found');
     return this.present(trip);
   }
