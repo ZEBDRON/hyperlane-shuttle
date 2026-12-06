@@ -127,5 +127,22 @@ dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12r
 dt { color: var(--muted); font-size: .86rem; }
 dd { margin: .2rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
 .pagination { display: flex; gap: 1rem; align-items: center; justify-content: center; }
-.manifest-list { list-style: none; margin: .5rem 0 0; padding: 0; }
+.departure-value { display: grid; justify-items: start; gap: .5rem; }
+.departure-edit { width: 44px; background: var(--mint-light); }
+.departure-edit:hover:enabled { background: var(--mint); }
+.departure-form { display: grid; gap: .5rem; width: min(100%, 18rem); }
+.departure-form label { font-weight: 650; }
+.departure-form input {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .35rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+.departure-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.departure-save { width: auto; }
+.manifest-list { list-style: none; margin: 1rem 0 0; padding: 0; }
 .manifest-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; padding: .65rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

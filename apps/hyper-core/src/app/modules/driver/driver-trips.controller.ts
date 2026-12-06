@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Query, Req, UseGuards } from '@nestjs/common';
 import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type DriverManifest, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
 import { IsDateString, IsOptional, Matches } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
@@ -8,6 +8,12 @@ import { tripLocationJoins } from '../catalog/trip-location-projection';
 
 export class DriverScheduleQuery extends PaginationDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) date?: string;
+}
+
+export class DriverDepartureInput {
+  @Matches(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/)
+  @IsDateString({ strict: true })
+  estimatedDepartureAt!: string;
 }
 
 const assigned = `FROM shuttle_trips t ${tripLocationJoins}
@@ -44,6 +50,29 @@ export class DriverTripsController {
   @Get(':tripId')
   detail(@Req() req: AuthenticatedRequest, @Param('tripId') id: string): Promise<DriverTrip> {
     return this.findTrip(this.db.manager, req.principal.id, id);
+  }
+
+  @Patch(':tripId/estimated-departure')
+  updateDeparture(@Req() req: AuthenticatedRequest, @Param('tripId') id: string, @Body() input: DriverDepartureInput) {
+    if (!/^[1-9]\d{0,9}$/.test(id)) throw new NotFoundException('Trip not found');
+    return this.db.transaction(async tx => {
+      const driver = req.principal.id;
+      const oldest = addDriverServiceDays(driverServiceDate(), -DRIVER_HISTORY_DAYS);
+      const [trip] = await tx.query(
+        "SELECT trip_date,departure_time,status FROM shuttle_trips WHERE id=? AND driver_id=? AND status<>'draft' AND trip_date>=? FOR UPDATE",
+        [id, driver, oldest],
+      );
+      if (!trip) throw new NotFoundException('Trip not found');
+      if (trip.status !== 'open' || !trip.departure_time) {
+        throw new ConflictException('Only open trips with a scheduled departure can be updated');
+      }
+      const estimatedDepartureAt = input.estimatedDepartureAt.replace('T', ' ') + ':00';
+      if (estimatedDepartureAt <= `${trip.trip_date} ${trip.departure_time}`) {
+        throw new BadRequestException('Estimated departure must be later than the scheduled departure');
+      }
+      await tx.query('UPDATE shuttle_trips SET estimated_departure_at=? WHERE id=? AND driver_id=?', [estimatedDepartureAt, id, driver]);
+      return { estimatedDepartureAt };
+    });
   }
 
   @Get(':tripId/manifest')

@@ -25,7 +25,7 @@ Module._resolveFilename = function(name, ...args) {
 };
 const load = name => require(path.join(__dirname, '../src/app', name + '.ts'));
 const { AuthService } = load('modules/auth/auth.service');
-const { DriverScheduleQuery, DriverTripsController } = load('modules/driver/driver-trips.controller');
+const { DriverDepartureInput, DriverScheduleQuery, DriverTripsController } = load('modules/driver/driver-trips.controller');
 const { addDriverServiceDays, driverServiceDate } = require(path.join(root, 'libs/api-contracts/src/driver-calendar.ts'));
 const { AdminGoogleAuth, GoogleCallbackInput } = load('modules/admin/admin-google-auth');
 const { AdminModule } = load('modules/admin/admin.module');
@@ -968,6 +968,37 @@ test('driver trip reads use the session driver and return 404 after reassignment
   assert.equal(calls.length, before + 1, 'unassigned trip must never query booking rows');
   assert(calls.filter(({ sql }) => sql.includes('shuttle_trips')).every(({ sql, args }) => sql.includes('t.driver_id=?') && args[0] === '9'));
   assert.deepEqual(calls.at(-1).args, ['9', '21', historyDate]);
+});
+
+test('drivers can update a later Pacific departure estimate only on their assigned open trip', async () => {
+  const validate = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+  const metadata = { type: 'body', metatype: DriverDepartureInput };
+  const input = await validate.transform({ estimatedDepartureAt: '2030-11-16T00:15' }, metadata);
+  for (const value of [null, '2030-11-16T00:15Z', '2030-02-30T23:15']) {
+    await assert.rejects(validate.transform({ estimatedDepartureAt: value }, metadata), { status: 400 });
+  }
+  const req = { principal: { id: '9', role: 'driver' } };
+  let trip = { trip_date: '2030-11-15', departure_time: '23:45:00', status: 'open' };
+  const writes = [];
+  const tx = { query: async (sql, params) => {
+    if (sql.startsWith('SELECT')) {
+      assert.match(sql, /id=\? AND driver_id=\?.*FOR UPDATE/);
+      assert.deepEqual(params.slice(0, 2), ['21', '9']);
+      return trip ? [trip] : [];
+    }
+    writes.push({ sql, params });
+  } };
+  const controller = new DriverTripsController({ transaction: work => work(tx) });
+  await assert.rejects(controller.updateDeparture(req, '21', { estimatedDepartureAt: '2030-11-15T23:45' }), { status: 400 });
+  assert.deepEqual(await controller.updateDeparture(req, '21', input), { estimatedDepartureAt: '2030-11-16 00:15:00' });
+  trip.status = 'departed';
+  await assert.rejects(controller.updateDeparture(req, '21', input), { status: 409 });
+  trip = null;
+  await assert.rejects(controller.updateDeparture(req, '21', input), { status: 404 });
+  assert.deepEqual(writes, [{
+    sql: 'UPDATE shuttle_trips SET estimated_departure_at=? WHERE id=? AND driver_id=?',
+    params: ['2030-11-16 00:15:00', '21', '9'],
+  }]);
 });
 
 test('driver date filters accept calendar days and use Pacific midnight across offset changes', async () => {

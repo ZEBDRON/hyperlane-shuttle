@@ -10,7 +10,6 @@
 <main class="workspace-main">
   @if (tripId()) { <a class="back-link" routerLink="/trips" queryParamsHandling="preserve"><i class="pi pi-arrow-left" aria-hidden="true"></i> My trips</a> }
   <h1>{{ showProfile ? 'My profile' : tripId() ? 'Trip details' : 'My trips' }}</h1>
-  @if (!showProfile) { <p class="muted">All times are Pacific Time.</p> }
 
   @if (!showProfile && !tripId()) {
     <div class="schedule-date" role="group" aria-label="Choose service date">
@@ -49,27 +48,48 @@
       <dl>
         <div><dt>Service date</dt><dd>{{ (selected.tripDate + 'T00:00:00Z') | date:'EEEE, MMMM d, y':'UTC' }}</dd></div>
         <div><dt>Scheduled departure</dt><dd>{{ selected.departureTime ? (('2000-01-01T' + selected.departureTime + 'Z') | date:'h:mm a':'UTC') : 'To be arranged' }}</dd></div>
-        @if (selected.estimatedDepartureAt; as eta) {
-          <div><dt>Estimated departure</dt><dd>{{ (eta.replace(' ', 'T') + 'Z') | date:'MMM d, h:mm a':'UTC' }}</dd></div>
-        }
+        <div>
+          <dt>Estimated departure</dt>
+          <dd class="departure-value">
+            <span>{{ selected.estimatedDepartureAt ? ((selected.estimatedDepartureAt.replace(' ', 'T') + 'Z') | date:'MMM d, h:mm a':'UTC') : 'Not set' }}</span>
+            @if (selected.status === 'open' && selected.departureTime) {
+              @if (editingDeparture()) {
+                <form class="departure-form" (submit)="$event.preventDefault(); saveDeparture(estimate.value)">
+                  <label for="departure-estimate">New estimate</label>
+                  <input #estimate id="departure-estimate" type="datetime-local" required
+                    [value]="selected.estimatedDepartureAt?.replace(' ', 'T')?.slice(0, 16) ?? (selected.tripDate + 'T' + selected.departureTime.slice(0, 5))"
+                    [min]="selected.tripDate + 'T' + selected.departureTime.slice(0, 5)" [readOnly]="savingDeparture()">
+                  <div class="departure-actions">
+                    <button type="submit" class="date-step departure-save" [disabled]="loading() || savingDeparture()">
+                      {{ savingDeparture() ? 'Saving…' : 'Save estimate' }}
+                    </button>
+                    <button type="button" class="text-button" [disabled]="savingDeparture()"
+                      (click)="editingDeparture.set(false); departureError.set('')">Cancel</button>
+                  </div>
+                </form>
+              } @else {
+                <button type="button" class="text-button departure-edit" aria-label="Edit estimated departure"
+                  title="Edit estimated departure" (click)="editingDeparture.set(true); departureSaved.set(false)">
+                  <i class="pi pi-pencil" aria-hidden="true"></i>
+                </button>
+              }
+            }
+            @if (departureError()) { <p class="feedback error" role="alert">{{ departureError() }}</p> }
+            @if (departureSaved()) { <p class="feedback notice" role="status">Estimated departure updated.</p> }
+          </dd>
+        </div>
         <div><dt>Vehicle</dt><dd>{{ selected.vehicleUnit || 'Awaiting assignment' }} @if (selected.vehiclePlate) { · {{ selected.vehiclePlate }} }</dd></div>
         @if (selected.vehicleCapacity !== null) {
           <div><dt>Vehicle capacity</dt><dd>{{ selected.vehicleCapacity }} passengers</dd></div>
         }
         <div><dt>Confirmed passengers</dt><dd>{{ selected.confirmedPassengers }}</dd></div>
       </dl>
-      @if (!selected.vehicleUnit) { <a class="back-link" href="tel:+12509224620">Call dispatch about the vehicle</a> }
-    </section>
-    <section class="panel" aria-labelledby="manifest-heading">
-      <h2 id="manifest-heading">Confirmed bookings</h2>
       @if (details.bookings.length) {
-        <ul class="manifest-list">
+        <ul class="manifest-list" aria-label="Booking references">
           @for (booking of details.bookings; track booking.bookingNumber) {
             <li><strong>{{ booking.bookingNumber }}</strong><span>{{ booking.passengerTotal }} {{ booking.passengerTotal === 1 ? 'passenger' : 'passengers' }}</span></li>
           }
         </ul>
-      } @else {
-        <p class="muted">No confirmed bookings for this trip.</p>
       }
     </section>
   } @else if (schedule(); as trips) {
