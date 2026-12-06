@@ -46,8 +46,10 @@ function load(filename, api, auth, http, browser = {}) {
       if (name === './google-places') return load('google-places.ts', api, auth, http, browser);
       if (name === '../environments/environment') return { environment: { googleMapsApiKey: 'test-browser-key' } };
       if (name === '@hyperlane-shuttle/shuttle-auth') return { HYPER_CORE_API_BASE: baseToken };
+      if (name === '@hyperlane-shuttle/shuttle-auth/phone-input') return { ShuttlePhoneInput: class {} };
       if (name === './admin-auth') return { AdminAuthClient: AuthClient };
       if (name === './admin-api') return { AdminApi: Api };
+      if (name === './driver-editor') return { DriverEditor: class {} };
       if (name === './admin-accounts') return { AdminAccounts: class {} };
       if (name === './catalog-editor') return { CatalogEditor: class {} };
       if (name === './trip-import') return { TripImport: class {} };
@@ -765,4 +767,34 @@ test('trip editor defaults to draft and clears local delay estimates without sen
   editor.values.estimated_departure_at = '';
   await editor.save();
   assert.equal(writes[1][1].estimated_departure_at, null);
+});
+
+
+test('driver form creates an account and prevents duplicate submissions', async () => {
+  let finish;
+  const calls = [];
+  const { DriverEditor } = load('driver-editor.ts', { createDriver: input => { calls.push(plain(input)); return new Promise(resolve => { finish = resolve; }); } });
+  const form = new DriverEditor();
+  form.allowed = () => true;
+  form.fullName = ' Jane Driver ';
+  form.email = ' JANE@example.com ';
+  form.phone = '+12505550123';
+  const saving = form.save();
+  await form.save();
+  assert.deepEqual(calls, [{ fullName: 'Jane Driver', email: 'jane@example.com', phone: '+12505550123' }]);
+  finish({ id: '42' }); await saving;
+  assert.equal(form.busy(), false);
+});
+
+test('driver form prevents unauthorized writes and retains input after a failed save', async () => {
+  let calls = 0;
+  const { DriverEditor } = load('driver-editor.ts', { createDriver: async () => { calls++; throw new Error('network'); } });
+  const form = new DriverEditor();
+  form.allowed = () => false;
+  await form.save(); assert.equal(calls, 0);
+  form.allowed = () => true;
+  form.fullName = 'Jane Driver'; form.email = 'jane@example.com'; form.phone = '+12505550123';
+  await form.save();
+  assert.equal(calls, 1); assert.equal(form.fullName, 'Jane Driver');
+  assert.match(form.error(), /could not be created/); assert.equal(form.busy(), false);
 });

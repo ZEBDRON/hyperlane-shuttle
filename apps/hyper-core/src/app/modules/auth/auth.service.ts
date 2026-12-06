@@ -7,6 +7,7 @@ import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { Request } from 'express';
 import { DataSource, EntityManager } from 'typeorm';
 import { AccountProfile, AuthSession, UserRole } from '@hyperlane-shuttle/api-contracts';
+import { SHARED_DRIVER_PHONE } from '../../shared/phone-policy';
 import { Configuration } from '../../shared/configuration/configuration';
 import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
 import { adminEmailAllowed } from '../../shared/email/admin-email-policy';
@@ -291,6 +292,12 @@ export class AuthService {
     const local = /^1\d{10}$/.test(digits) ? digits.slice(1) : digits;
     const drivers = `SELECT ${accountProjection('driver')} FROM shuttle_drivers WHERE ${phoneDigits} IN (?,?)`;
     if (driverOnly) return tx.query(`${drivers} LIMIT 2`, [digits, local]);
+    if (contact === SHARED_DRIVER_PHONE) {
+      // Keep booking sign-in on the customer account; the Driver app uses driverOnly above.
+      const customers = await tx.query(`SELECT ${accountProjection('user')} FROM shuttle_users WHERE phone_lookup IN (?,?) LIMIT 2`, [digits, local]);
+      if (customers.length) return customers;
+      return tx.query(`${drivers} LIMIT 2`, [digits, local]);
+    }
     // Filter each concrete table before combining matches so user lookups can use the index.
     // Keep two matches across account types to reject ambiguous phone numbers.
     return tx.query(`SELECT ${accountProjection('user')} FROM shuttle_users WHERE phone_lookup IN (?,?)

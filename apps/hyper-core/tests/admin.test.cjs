@@ -25,7 +25,8 @@ Module._resolveFilename = function(name, ...args) {
 };
 const load = name => require(path.join(__dirname, '../src/app', name + '.ts'));
 const { AuthService } = load('modules/auth/auth.service');
-const { DriverTripsController } = load('modules/driver/driver-trips.controller');
+const { DriverScheduleQuery, DriverTripsController } = load('modules/driver/driver-trips.controller');
+const { addDriverServiceDays, driverServiceDate } = require(path.join(root, 'libs/api-contracts/src/driver-calendar.ts'));
 const { AdminGoogleAuth, GoogleCallbackInput } = load('modules/admin/admin-google-auth');
 const { AdminModule } = load('modules/admin/admin.module');
 const { AdminAuthController } = load('modules/admin/admin-auth.controller');
@@ -36,7 +37,7 @@ const { AdminCatalogController } = load('modules/admin/admin-catalog.controller'
 const { AdminAccountsController } = load('modules/admin/admin-accounts.controller');
 const { AdminAccountsService } = load('modules/admin/admin-accounts.service');
 const { AdministratorQuery, CreateAdministratorInput, UpdateAdministratorInput } = load('modules/admin/admin-accounts.dto');
-const { AdminDriversController } = load('modules/admin/admin-drivers.controller');
+const { AdminDriversController, CreateDriverInput } = load('modules/admin/admin-drivers.controller');
 const { AdminScopeQuery, AdminBookingsQuery } = load('modules/admin/admin.dto');
 const { ADMIN_ROLES } = load('modules/admin/admin.roles');
 const { RolesGuard, SessionGuard } = load('shared/http/security');
@@ -930,19 +931,61 @@ test('driver OTP looks up provisioned drivers only and never exchanges a custome
 test('driver trip reads use the session driver and return 404 after reassignment', async () => {
   const req = { principal: { id: '9', role: 'driver' } };
   const calls = [];
+  let assigned = true;
+  let bookings = [];
   const db = { transaction: (_isolation, work) => work(db), async query(sql, args) {
     calls.push({ sql, args });
     if (sql.includes('COUNT(*)')) return [{ total: '1' }];
-    if (sql.includes('LIMIT')) return [{ id: '21', confirmedPassengers: '0' }];
+    if (sql.includes('WHERE trip_id=?')) return bookings;
+    if (assigned) return [{ id: '21', confirmedPassengers: String(bookings.length), vehicleCapacity: null }];
     return [];
   } };
+  db.manager = db;
   const controller = new DriverTripsController(db);
   const list = await controller.list(req, { page: 1, pageSize: 20 });
-  assert.deepEqual(list.items, [{ id: '21', confirmedPassengers: 0 }]);
-  assert.deepEqual(list.total, 1);
+  assert.deepEqual(list.items, [{ id: '21', confirmedPassengers: 0, vehicleCapacity: null }]);
+  assert.equal(list.total, 1);
+  assert.deepEqual(calls[0].args, ['9', driverServiceDate()]);
+  assert.match(calls[0].sql, /t\.status<>'draft'.*t\.trip_date=\?/);
+  assert.match(calls[1].sql, /ORDER BY t\.trip_date,t\.departure_time,t\.id/);
+  const historyDate = addDriverServiceDays(driverServiceDate(), -30);
+  await controller.list(req, { date: historyDate, page: 2, pageSize: 10 });
+  assert.deepEqual(calls.at(-1).args, ['9', historyDate, 10, 10]);
+  assert.throws(() => controller.list(req, { date: '2000-01-01', page: 1, pageSize: 20 }), { status: 400 });
+
+  assert.deepEqual((await controller.manifest(req, '21')).bookings, []);
+  bookings = [{ bookingNumber: 'HL-123', passengerTotal: 1 }];
+  const manifest = await controller.manifest(req, '21');
+  assert.deepEqual(manifest.bookings, bookings);
+  assert.equal(manifest.trip.confirmedPassengers, 1);
+  assert.match(calls.at(-1).sql, /trip_id=\? AND status='confirmed'/);
+  assigned = false;
   await assert.rejects(() => controller.detail(req, '21'), { status: 404 });
-  assert(calls.every(({ sql, args }) => sql.includes('t.driver_id=?') && args[0] === '9'));
-  assert.deepEqual(calls.at(-1).args, ['9', '21']);
+  const before = calls.length;
+  await assert.rejects(() => controller.manifest(req, '21'), { status: 404 });
+  assert.equal(calls.length, before + 1, 'unassigned trip must never query booking rows');
+  assert(calls.filter(({ sql }) => sql.includes('shuttle_trips')).every(({ sql, args }) => sql.includes('t.driver_id=?') && args[0] === '9'));
+  assert.deepEqual(calls.at(-1).args, ['9', '21', historyDate]);
+});
+
+test('driver date filters accept calendar days and use Pacific midnight across offset changes', async () => {
+  const validate = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+  const metadata = { type: 'query', metatype: DriverScheduleQuery };
+  assert.equal((await validate.transform({ date: '2024-02-29' }, metadata)).date, '2024-02-29');
+  for (const date of ['2025-02-29', '2025-03-09T00:00:00Z', '2025-3-9']) {
+    await assert.rejects(() => validate.transform({ date }, metadata), { status: 400 });
+  }
+  const examples = {
+    '2025-03-09T07:59:59Z': '2025-03-08',
+    '2025-03-09T08:00:00Z': '2025-03-09',
+    '2025-03-10T06:59:59Z': '2025-03-09',
+    '2025-03-10T07:00:00Z': '2025-03-10',
+    '2025-11-03T07:59:59Z': '2025-11-02',
+    '2025-11-03T08:00:00Z': '2025-11-03',
+  };
+  for (const [instant, date] of Object.entries(examples)) assert.equal(driverServiceDate(new Date(instant)), date);
+  assert.equal(addDriverServiceDays('2025-03-09', 1), '2025-03-10');
+  assert.equal(addDriverServiceDays('2025-11-02', -1), '2025-11-01');
 });
 
 test('Google admin login only authenticates existing active admins and rotates the browser session', async () => {
@@ -1410,4 +1453,71 @@ test('assigning a vehicle below the number of reserved seats is rejected',async(
  const service=new CatalogService({transaction:async work=>work(tx)},repository);
  await assert.rejects(service.save(CatalogResource.Trips,{...tripInput,vehicle_id:'2'},'7'),error=>error.getStatus()===409);
  assert.equal(written,false);
+});
+
+
+function driverCreationFixture({ duplicatePhone = false, duplicateDriver = false, duplicateEmail = false, activeAdmin = true } = {}) {
+  const writes = [];
+  const tx = { query: async (sql, params) => {
+    if (sql.startsWith('SELECT id,role,is_active')) return [{ id: 1, role: 'super_admin', is_active: Number(activeAdmin) }];
+    if (sql.startsWith('SELECT id FROM shuttle_users')) return duplicateDriver || (duplicatePhone && params[2] !== params[3]) ? [{ id: 7 }] : [];
+    if (sql.startsWith('INSERT INTO shuttle_account_identities')) {
+      if (duplicateEmail) throw Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' });
+      writes.push({ sql, params }); return { insertId: 42 };
+    }
+    writes.push({ sql, params }); return {};
+  } };
+  return { controller: new AdminDriversController({ transaction: async fn => fn(tx) }), writes };
+}
+const driverActor = { principal: { id: '1', role: 'super_admin' } };
+const newDriver = { fullName: 'Jane Driver', email: 'jane@example.com', phone: '(250) 555-0123' };
+
+test('driver creation validates input and normalizes the phone for OTP access', async () => {
+  const input = await validate({ ...newDriver, fullName: ' Jane Driver ', email: 'JANE@example.com' }, CreateDriverInput);
+  const { controller, writes } = driverCreationFixture();
+  assert.deepEqual(await controller.create(driverActor, input), { id: '42', fullName: 'Jane Driver', phone: '+12505550123', active: true });
+  assert.deepEqual(writes[0].params, ['jane@example.com']);
+  assert.deepEqual(writes[1].params, [42, 'Jane Driver', 'jane@example.com', '+12505550123']);
+  assert(writes[1].sql.includes("'!phone-otp-only',1,1"));
+  for (const invalid of [{ ...newDriver, fullName: ' ' }, { ...newDriver, email: 'invalid' }, { ...newDriver, role: 'super_admin' }]) {
+    await assert.rejects(validate(invalid, CreateDriverInput));
+  }
+});
+
+test('driver creation requires an active superadmin and rejects unusable or duplicate contacts', async () => {
+  assert.deepEqual(Reflect.getMetadata('roles', AdminDriversController.prototype.create), ['super_admin']);
+  for (const [options, input, status] of [
+    [{ activeAdmin: false }, newDriver, 403],
+    [{ duplicatePhone: true }, newDriver, 409],
+    [{ duplicateEmail: true }, newDriver, 409],
+    [{}, { ...newDriver, phone: '+1' }, 400],
+  ]) {
+    const { controller, writes } = driverCreationFixture(options);
+    await assert.rejects(controller.create(driverActor, input), error => error.getStatus() === status);
+    assert.equal(writes.length, 0);
+  }
+});
+
+
+test('shared phone exception permits a customer contact but still rejects an existing driver', async () => {
+  const input = { ...newDriver, phone: '+91 95626 61412' };
+  const fixture = driverCreationFixture({ duplicatePhone: true });
+  const result = await fixture.controller.create(driverActor, input);
+  assert.equal(result.phone, '+919562661412');
+  const existingDriver = driverCreationFixture({ duplicateDriver: true });
+  await assert.rejects(existingDriver.controller.create(driverActor, input), error => error.getStatus() === 409);
+  assert.equal(existingDriver.writes.length, 0);
+});
+
+test('shared phone sign-in keeps customer and driver lookups separate', async () => {
+  const service = new AuthService({}, config, {});
+  const queries = [];
+  const tx = { query: async sql => {
+    queries.push(sql);
+    return sql.includes('FROM shuttle_users') ? [{ id: 10, role: 'customer' }] : [{ id: 20, role: 'driver' }];
+  } };
+  assert.equal((await service.findByContact(tx, 'phone', '+919562661412'))[0].role, 'customer');
+  assert.equal((await service.findByContact(tx, 'phone', '+919562661412', true))[0].role, 'driver');
+  assert.equal(queries.length, 2);
+  assert(!queries.some(sql => sql.includes('UNION')));
 });

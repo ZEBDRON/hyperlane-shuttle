@@ -148,6 +148,9 @@ export class AdminApi {
             return { ...trip, driver_id: trip.driver_id === '0' ? null : trip.driver_id, vehicle_id: trip.vehicle_id === '0' ? null : trip.vehicle_id } as T;
         }));
     }
+    createDriver(input: { fullName: string; email: string; phone: string }) {
+        return this.auth.write<Driver>('/admin/drivers', input, 'POST');
+    }
     drivers() { return this.all<Driver>('/drivers'); }
     exportBookings(query: Query = {}) { return this.all<Booking>('/bookings', query); }
     saveCatalog(resource: CatalogResource, body: Record<string, unknown>, id?: string) {

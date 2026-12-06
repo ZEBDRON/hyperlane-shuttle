@@ -7,10 +7,11 @@ import type { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { AdminApi, Booking, CatalogItem, CatalogResource, Dashboard, Driver, Journey, Location, LocationItem, PickupPoint, Query, Trip, Vehicle } from './admin-api';
 import { CatalogEditor } from './catalog-editor';
 import { TripImport } from './trip-import';
+import { DriverEditor } from './driver-editor';
 import { AdminAccounts } from './admin-accounts';
 type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
 @Component({
-    imports: [FormsModule, DatePipe, CatalogEditor, TripImport, AdminAccounts], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
+    imports: [FormsModule, DatePipe, CatalogEditor, TripImport, AdminAccounts, DriverEditor], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
 })
 export class App implements OnInit, OnDestroy {
     private auth = inject(AdminAuthClient);
@@ -39,6 +40,7 @@ export class App implements OnInit, OnDestroy {
     readonly resultTotal = signal(0);
     readonly tripResultTotal = signal(0);
     readonly editorOpen = signal(false);
+    readonly driverEditorOpen = signal(false);
     readonly tripImportOpen = signal(false);
     readonly editItem = signal<CatalogItem | null>(null);
     readonly pickupLocation = signal<Location | null>(null);
@@ -162,6 +164,7 @@ export class App implements OnInit, OnDestroy {
         this.closeDetail();
         this.editorOpen.set(false);
         this.tripImportOpen.set(false);
+        this.driverEditorOpen.set(false);
         this.profile.set(null);
         this.demo.set(false);
         this.bookings.set([]);
@@ -549,6 +552,18 @@ export class App implements OnInit, OnDestroy {
         if (this.view === 'Locations') this.selectLocations(resource === 'stops' ? 'stops' : 'locations');
         await this.refresh();
         this.notice.set(resource === 'locations' ? 'Location saved successfully.' : resource === 'stops' ? 'Pickup point saved successfully.' : 'Catalog changes saved successfully.');
+    }
+    openDriverEditor() {
+        if (this.isSuperAdmin && !this.demo() && !this.busy()) this.driverEditorOpen.set(true);
+    }
+    async driverCreated() {
+        this.driverEditorOpen.set(false);
+        if (!this.profile() || this.demo()) return;
+        const session = this.sessionVersion;
+        this.search = '';
+        this.status = '';
+        await this.refresh();
+        if (session === this.sessionVersion) this.notice.set('Driver created. They can now sign in using a phone verification code.');
     }
     async manageDriver(driver: Driver) {
         if (!this.isSuperAdmin || this.demo() || this.busy()) return;

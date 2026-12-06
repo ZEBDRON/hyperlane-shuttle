@@ -1,3 +1,5 @@
+export { DRIVER_HISTORY_DAYS, driverServiceDate, addDriverServiceDays } from './driver-calendar';
+
 export type Id = string;
 /** Integer CAD cents, never floating point dollars. */
 export type MoneyCents = number;
@@ -35,5 +37,10 @@ export interface DriverTrip {
   status: TripStatus;
   vehicleUnit: string | null;
   vehiclePlate: string | null;
+  vehicleCapacity: number | null;
   confirmedPassengers: number;
+}
+export interface DriverManifest {
+  trip: DriverTrip;
+  bookings: { bookingNumber: string; passengerTotal: number }[];
 }
