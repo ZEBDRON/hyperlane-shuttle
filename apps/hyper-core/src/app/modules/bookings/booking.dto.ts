@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional,
   IsString, Matches, Max, MaxLength, Min, ValidateNested,
@@ -78,7 +78,8 @@ export class RescheduleInput extends RevisionInput {
 
 export class StatusInput extends RevisionInput {
   @IsIn(['pending_confirmation','confirmed','rejected','cancelled','completed','no_show']) status: string;
-  @IsString() @Matches(nonBlank) @MaxLength(500) reason: string;
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() || undefined : value)
+  @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
 
 export class EditTravellerInput extends TravellerInput {

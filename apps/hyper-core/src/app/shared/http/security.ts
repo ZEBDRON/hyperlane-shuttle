@@ -8,6 +8,7 @@ declare module 'express-session' {
   interface SessionData {
     userId?: string;
     authVersion?: string;
+    adminExpiresAt?: number;
     csrfToken?: string;
     kioskActiveAt?: number;
     guestBookingIds?: string[];

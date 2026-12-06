@@ -136,11 +136,11 @@ export class AdminApi {
         })) }));
     }
     booking(id: string) { return this.get<Booking>('/bookings/' + encodeURIComponent(id)); }
-    updateBookingStatus(id: string, revision: number, status: string, reason: string) {
+    updateBookingStatus(id: string, revision: number, status: string, reason?: string) {
         return this.auth.write<{
             id: string;
             revision: number;
-        }>('/admin/bookings/' + encodeURIComponent(id) + '/status', { revision, status, reason }, 'PATCH');
+        }>('/admin/bookings/' + encodeURIComponent(id) + '/status', { revision, status, ...(reason?.trim() ? { reason: reason.trim() } : {}) }, 'PATCH');
     }
     catalog<T extends CatalogItem>(resource: CatalogResource, query: Query = {}) {
         return this.all<T>('/catalog/' + resource, query).then(rows => resource !== 'trips' ? rows : rows.map(row => {

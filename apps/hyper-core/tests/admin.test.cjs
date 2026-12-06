@@ -73,7 +73,7 @@ const account = { id: 12, role: 'super_admin', account_type: 'admin', full_name:
   is_active: 1, password_hash: hashSync(password, 4).replace(/^\$2b\$/, '$2y$'), revision: null };
 const request = () => {
   const calls = { regenerated: 0, saved: 0, destroyed: 0 };
-  const req = { ip: '127.0.0.1', session: { regenerate(done) { calls.regenerated++; done(); }, save(done) { calls.saved++; done(); }, destroy(done) { calls.destroyed++; done(); } } };
+  const req = { ip: '127.0.0.1', session: { cookie: new (require('express-session').Cookie)({ maxAge: 28800000 }), regenerate(done) { calls.regenerated++; done(); }, save(done) { calls.saved++; done(); }, destroy(done) { calls.destroyed++; done(); } } };
   return { req, calls };
 };
 function authFixture(user = account, attempts = 1, appEnv = 'development') {
@@ -1005,6 +1005,8 @@ test('Google admin login only authenticates existing active admins and rotates t
       assert.equal(calls.regenerated, 1);
       assert.equal(calls.saved, 1);
       assert.equal(req.session.userId, String(account.id));
+      assert.equal(req.session.cookie.originalMaxAge, 15 * 24 * 60 * 60 * 1000);
+      assert.equal(req.session.adminExpiresAt, req.session.cookie.expires.getTime());
       assert(result.csrfToken);
     } else {
       await assert.rejects(service.loginGoogleAdmin(req, 'admin@example.com'), error => error.getStatus() === 401);
@@ -1341,7 +1343,7 @@ test('guest customer creation reuses matching customers, rejects collisions and 
     assert(!queries.some(q=>/^UPDATE shuttle_(users|admins|drivers)/.test(q.sql)));
   }
 });
-test('guest booking retries reuse one idempotent result and reject changed payloads', async () => {
+test('development accepts Mailinator guest bookings and keeps retries idempotent', async () => {
   let command,reservations=0;
   const tx={query:async(sql,args)=>{
     if(sql.startsWith('INSERT INTO hyper_core_commands')){command??={request_hash:args[2],response:null};return {};}
@@ -1349,9 +1351,9 @@ test('guest booking retries reuse one idempotent result and reject changed paylo
     if(sql.startsWith('UPDATE hyper_core_commands')){command.response=args[0];return {};}
     assert.fail('Unexpected query '+sql);
   }};
-  const service=new BookingsService({transaction:async(_,work)=>work(tx)},{},{});
-  service.guestCustomer=async()=> '42';service.reserve=async(_,owner,actor,input,channel)=>{reservations++;assert.equal(owner,'42');assert.equal(actor,null);assert.equal(channel,'public');assert.equal(input.booker.email,'guest@example.invalid');return {id:'7',bookingNumber:'GUEST-7',paymentMethod:'card'};};
-  const input={booker:{name:' Guest ',email:'GUEST@example.invalid',phone:'+16045550123'},paymentMethod:'card'};
+  const service=new BookingsService({transaction:async(_,work)=>work(tx)},{get:key=>key==='appEnv'?'development':undefined},{});
+  service.guestCustomer=async()=> '42';service.reserve=async(_,owner,actor,input,channel)=>{reservations++;assert.equal(owner,'42');assert.equal(actor,null);assert.equal(channel,'public');assert.equal(input.booker.email,'guest@mailinator.com');return {id:'7',bookingNumber:'GUEST-7',paymentMethod:'card'};};
+  const input={booker:{name:' Guest ',email:'GUEST@MAILINATOR.COM',phone:'+16045550123'},paymentMethod:'card'};
   const first=await service.createGuest('session-hash','guest-key-00000001',input);
   const retry=await service.createGuest('session-hash','guest-key-00000001',input);
   assert.equal(first.id,retry.id);assert.equal(reservations,1);
@@ -1520,4 +1522,85 @@ test('shared phone sign-in keeps customer and driver lookups separate', async ()
   assert.equal((await service.findByContact(tx, 'phone', '+919562661412', true))[0].role, 'driver');
   assert.equal(queries.length, 2);
   assert(!queries.some(sql => sql.includes('UNION')));
+});
+
+
+test('trip sorting accepts only known columns and orders every page on the server', async () => {
+  const expected = { route: 'trip_from.name', departure: 't.trip_date', driver: 'trip_driver.full_name', vehicle: 'trip_vehicle.unit_number', bookings: 'booking_count', status: 'CAST(t.status AS CHAR)' };
+  for (const [sort, expression] of Object.entries(expected)) {
+    for (const order of ['asc', 'desc']) {
+      const query = await validate({ sort, order, page: '2' }, CatalogQuery);
+      const seen = [];
+      const repository = new CatalogRepository({ transaction: async (_, work) => work({ query: async sql => {
+        seen.push(sql); return sql.startsWith('SELECT COUNT(*) AS total') ? [{ total: 31 }] : [];
+      } }) });
+      await repository.list(CatalogResource.Trips, query, false);
+      assert(seen[1].includes(expression));
+      assert(seen[1].includes(`t.id ${order.toUpperCase()} LIMIT ? OFFSET ?`));
+      assert(seen[1].slice(seen[1].lastIndexOf('ORDER BY')).includes(`${order.toUpperCase()},`));
+    }
+  }
+  for (const input of [{ sort: 't.id; DROP TABLE shuttle_trips' }, { order: 'DESC;--' }]) {
+    await assert.rejects(validate(input, CatalogQuery));
+  }
+});
+
+
+test('admin session lasts 15 days in the cookie and MySQL store, then expires on the server', async () => {
+  const ttl = 15 * 24 * 60 * 60 * 1000;
+  const { req, calls } = request();
+  const service = new AuthService({ manager: { query: async sql => sql.includes('SELECT account_kind') ? [{ account_kind: 'admin' }] : [account] } }, config, {});
+  await service.startSession(req, account);
+  assert.equal(req.session.cookie.originalMaxAge, ttl);
+  assert(req.session.adminExpiresAt >= Date.now() + ttl - 1000);
+  assert.equal((await service.principal(req)).role, 'super_admin');
+
+  // Exercise the installed store without a database: cookie expiry overrides its 8-hour fallback.
+  const Store = require('express-mysql-session')(require('express-session'));
+  const store = Object.create(Store.prototype);
+  store.options = { expiration: 28800000, schema: { tableName: 'hyper_core_sessions', columnNames: { session_id: 'session_id', expires: 'expires', data: 'data' } } };
+  const writes = [];
+  store.query = async (sql, params) => { writes.push(params); return []; };
+  await store.set('admin-session', req.session);
+  await store.touch('admin-session', req.session);
+  assert.equal(writes[0][5], Math.round(req.session.adminExpiresAt / 1000));
+  assert.equal(writes[1][2], Math.round(req.session.adminExpiresAt / 1000));
+
+  req.session.adminExpiresAt = Date.now();
+  assert.equal(await service.principal(req), null);
+  assert.equal(calls.destroyed, 1);
+});
+
+test('customer and driver sessions retain their configured cookie lifetime', async () => {
+  for (const role of ['customer', 'driver']) {
+    const { req } = request();
+    const service = new AuthService({}, config, {});
+    await service.startSession(req, { ...account, role });
+    assert.equal(req.session.cookie.originalMaxAge, 28800000);
+    assert.equal(req.session.adminExpiresAt, undefined);
+  }
+});
+
+test('booking status reason is optional, trims provided text, and rejects invalid or oversized reasons', async () => {
+  for (const reason of [undefined, '', '   ']) {
+    const input = await validate({ revision: 2, status: 'completed', ...(reason !== undefined ? { reason } : {}) }, StatusInput);
+    assert.equal(input.reason, undefined);
+  }
+  assert.equal((await validate({ revision: 2, status: 'completed', reason: ' Reviewed ' }, StatusInput)).reason, 'Reviewed');
+  for (const reason of [42, 'x'.repeat(501)]) await assert.rejects(validate({ revision: 2, status: 'completed', reason }, StatusInput));
+});
+
+test('booking status updates without a reason write SQL NULL and retain the audit trail', async () => {
+  const writes = [];
+  const tx = { query: async (sql, args) => { writes.push({ sql, args }); return []; } };
+  const service = new BookingsService({}, config, { lockTrips: async () => {} });
+  service.mutate = async (_, id, revision, work) => {
+    await work(tx, { id, status: 'confirmed', trip_id: 1, payment_method: 'card', payment_status: 'paid', promo_code: null });
+    return { id, revision: revision + 1 };
+  };
+  await service.status({ id: '1', role: 'dispatcher' }, '2', { revision: 2, status: 'cancelled' });
+  assert.deepEqual(writes.find(row => row.sql.startsWith('UPDATE shuttle_bookings SET status=')).args, ['cancelled', null, '2']);
+  const audit = writes.find(row => row.sql.includes('hyper_core_booking_audit'));
+  assert(audit);
+  assert(audit.args.some(arg => typeof arg === 'string' && arg.includes('"reason":null')));
 });

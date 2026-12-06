@@ -80,3 +80,25 @@
 .trip-status-select { width: 140px; min-height: 38px; padding: 8px 28px 8px 10px; border: 1px solid var(--line); border-radius: 8px; background-color: #fff; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
 .trip-status-select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .trip-status-select:disabled { background-color: var(--bg); color: var(--muted); cursor: wait; }
+
+.trip-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+  i { font-size: 12px; opacity: .45; }
+  i.active { color: #0a65a8; opacity: 1; }
+  &:hover { color: #0a65a8; }
+  &:focus-visible { outline: 2px solid #0a65a8; outline-offset: 4px; border-radius: 3px; }
+}
+
+.booking-status-select { width: 180px; min-height: 38px; padding: 8px 28px 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.booking-status-select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.booking-status-select:disabled { opacity: .65; cursor: wait; }

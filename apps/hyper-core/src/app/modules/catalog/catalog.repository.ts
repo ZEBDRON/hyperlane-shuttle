@@ -72,7 +72,21 @@ export class CatalogRepository {
       }
     }
     const filter = where.join(' AND ');
-    const order = resource === CatalogResource.Trips ? 't.trip_date,t.departure_time,t.id' : resource === CatalogResource.Stops ? 'p.id' : 'id';
+    let order = resource === CatalogResource.Trips ? 't.trip_date,t.departure_time,t.id' : resource === CatalogResource.Stops ? 'p.id' : 'id';
+    if (resource === CatalogResource.Trips && !publicRead && query.sort) {
+      const sorts: Record<string, string[]> = {
+        route: ['trip_from.name', 'trip_to.name'],
+        departure: ['t.trip_date', 't.departure_time'],
+        driver: ["COALESCE(trip_driver.full_name,'Unassigned')"],
+        vehicle: ["COALESCE(trip_vehicle.unit_number,'Unassigned')"],
+        bookings: ['booking_count'],
+        status: ['CAST(t.status AS CHAR)'],
+      };
+      const direction = query.order === 'desc' ? 'DESC' : 'ASC';
+      const expressions = sorts[query.sort];
+      if (!expressions) throw new BadRequestException('Invalid trip sort column');
+      order = [...expressions, 't.id'].map(expression => `${expression} ${direction}`).join(',');
+    }
     // Keep staff assignments out of the public schedule.
     const selection = publicRead && resource === CatalogResource.Trips
       ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,estimated_departure_at'

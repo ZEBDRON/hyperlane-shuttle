@@ -15,6 +15,8 @@ Allowed roles: `super_admin`, `airport_admin`, `dispatcher`, `read_only`. Read-o
 
 The existing Hyper Core account-session cookie is intentionally reused. The namespace separates API ownership and authorization, not cookie storage. The admin client has no OTP or self-registration route. The existing customer login and booking routes remain compatible.
 
+Successful admin Google sign-in sets a persistent cookie valid for 15 days. The MySQL session store uses that cookie's expiry, and the server enforces a fixed 15-day deadline from sign-in. Activity does not extend that deadline. Logout, account deactivation, and role/access changes can end the session earlier. Customer and driver sessions continue to use `SESSION_TTL_SECONDS`. Existing admin sessions receive the longer lifetime on their next sign-in.
+
 ## Endpoints
 
 All endpoints below require an admin session except CSRF bootstrap and login. All writes use the existing global CSRF/origin middleware. Pagination accepts `page` (1–1000) and `pageSize` (1–100); reads return `{ items, total, page, pageSize }`.
@@ -30,7 +32,7 @@ All endpoints below require an admin session except CSRF bootstrap and login. Al
 | GET | `/dashboard` | Summary, status distribution, next 5 trips, next 6 bookings, missing assignments |
 | GET | `/bookings` | Paginated booking search including passenger names, contacts, dates and revision |
 | GET | `/bookings/:id` | Shuttle booking detail with passengers, departure and pickup/drop-off |
-| PATCH | `/bookings/:id/status` | Writers only; `{ revision, status, reason }` |
+| PATCH | `/bookings/:id/status` | Writers only; `{ revision, status, reason? }`; reason is optional (up to 500 characters) |
 | GET | `/catalog/:resource` | Admin catalog, including inactive records and staff assignments |
 | POST | `/catalog/:resource` | Writers only; existing resource-specific validated creation payload |
 | PUT | `/catalog/:resource/:id` | Writers only; existing resource-specific validated update payload |
@@ -68,7 +70,7 @@ Queries bind all values. Literal `%`, `_`, and quotes in a search are not SQL sy
 
 ### Writes and prerequisites
 
-Status changes delegate to `BookingsService.status`: revision checking, payment verification, allowed transitions, trip locks, seat capacity, audit entries and notifications are preserved. A stale revision returns HTTP 409. The client retries only a middleware `CSRF_INVALID` response, never a permission failure, conflict or generic failure.
+The Bookings table supports inline status changes; the review dialog also accepts an optional reason. Blank or omitted reasons are stored as NULL while retaining the status audit entry. Status changes delegate to `BookingsService.status`: revision checking, payment verification, allowed transitions, trip locks, seat capacity, audit entries and notifications are preserved. A stale revision returns HTTP 409. The client retries only a middleware `CSRF_INVALID` response, never a permission failure, conflict or generic failure.
 
 Use the existing deployed Hyper Core schema, including booking revisions, unified locations, sessions and authentication tables. This module creates no new tables or seed accounts. Authorized administrator creation inserts an identity and an administrator together, with an unusable password placeholder for Google-only access. Configure existing database/session settings, include `http://localhost:4201` in development `CORS_ORIGINS`. Booking writes are available by default and remain subject to authentication and authorization. Production origins must match the deployed admin app.
 

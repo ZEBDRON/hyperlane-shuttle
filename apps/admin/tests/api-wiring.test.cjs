@@ -150,7 +150,7 @@ test('trip table requests one server page of 15 with every active filter', async
   const { app, calls } = appFixture({ trips: async query => { calls.push(['trips', query]); return { items: [{ id: '31' }], total: 46 }; } });
   app.view = 'Trips'; app.page = 3; app.date = '2026-11-15'; app.cityFilter = '2'; app.status = 'open'; app.assignmentFilter = 'driver'; app.search = ' Kitimat ';
   await app.loadView();
-  assert.deepEqual(plain(calls[0]), ['trips', { trip_date: '2026-11-15', city_id: '2', status: 'open', assignment: 'driver', q: 'Kitimat', page: 3, pageSize: 15 }]);
+  assert.deepEqual(plain(calls[0]), ['trips', { trip_date: '2026-11-15', city_id: '2', sort: 'departure', order: 'asc', status: 'open', assignment: 'driver', q: 'Kitimat', page: 3, pageSize: 15 }]);
   assert.equal(app.visibleTrips.length, 1); assert.equal(app.tripsTotal, 46); assert.equal(app.pageCount, 4); assert.equal(app.rangeEnd, 45);
   app.filtersChanged(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls[1][1].page, 1); assert.equal(app.page, 1);
@@ -797,4 +797,56 @@ test('driver form prevents unauthorized writes and retains input after a failed 
   await form.save();
   assert.equal(calls, 1); assert.equal(form.fullName, 'Jane Driver');
   assert.match(form.error(), /could not be created/); assert.equal(form.busy(), false);
+});
+
+
+test('trip header sorting toggles direction, resets pagination and preserves filters', async () => {
+  const { app, calls } = appFixture({ trips: async query => { calls.push(['trips', query]); return { items: [], total: 0 }; } });
+  app.view = 'Trips'; app.page = 3; app.status = 'open'; app.search = 'Kitimat';
+  app.sortTrips('driver'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[0][1].sort, 'driver'); assert.equal(calls[0][1].order, 'asc');
+  assert.equal(calls[0][1].page, 1); assert.equal(calls[0][1].status, 'open'); assert.equal(calls[0][1].q, 'Kitimat');
+  app.sortTrips('driver'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[1][1].order, 'desc');
+  app.sortTrips('bookings'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[2][1].sort, 'bookings'); assert.equal(calls[2][1].order, 'asc');
+});
+
+test('review status changes allow an empty reason and API omits blank reasons', async () => {
+  const { app, calls } = appFixture();
+  app.selected.set(booking); app.nextStatus = 'completed'; app.reason = '   ';
+  await app.updateStatus();
+  assert.deepEqual(plain(calls.find(call => call[0] === 'status')), ['status', '2', 7, 'completed', null]);
+  const writes = [];
+  const { AdminApi } = load('admin-api.ts', {}, { write: async (...args) => writes.push(args) }, {});
+  for (const reason of [undefined, '', '   ']) await new AdminApi().updateBookingStatus('2', 7, 'completed', reason);
+  for (const write of writes) assert.deepEqual(plain(write), ['/admin/bookings/2/status', { revision: 7, status: 'completed' }, 'PATCH']);
+});
+
+test('inline booking status writes once with the revision and restores selection on failure', async () => {
+  let finish;
+  const writes = [];
+  const { app } = appFixture({ updateBookingStatus: (...args) => { writes.push(args); return new Promise(resolve => finish = resolve); } });
+  app.view = 'Bookings';
+  const select = { value: 'completed' };
+  const pending = app.changeBookingStatus(booking, { target: select });
+  assert.equal(select.value, 'confirmed'); assert.equal(app.bookingStatusSaving(), '2');
+  select.value = 'completed'; await app.changeBookingStatus(booking, { target: select });
+  assert.deepEqual(plain(writes), [['2', 7, 'completed']]);
+  finish(); await pending;
+  assert.equal(app.bookingStatusSaving(), null); assert.match(app.notice(), /HL-2/);
+  const failed = appFixture({ updateBookingStatus: async () => { throw new Error('conflict'); } }).app;
+  failed.view = 'Bookings'; select.value = 'cancelled';
+  await failed.changeBookingStatus(booking, { target: select });
+  assert.equal(select.value, booking.status); assert.equal(failed.busy(), false); assert.match(failed.error(), /could not be saved/);
+});
+
+test('inline booking status blocks read-only users, previews and invalid transitions', async () => {
+  const { app, calls } = appFixture(); app.view = 'Bookings';
+  app.profile.set({ ...profile, role: 'read_only' });
+  await app.changeBookingStatus(booking, { target: { value: 'completed' } });
+  app.profile.set(profile);
+  await app.changeBookingStatus(booking, { target: { value: 'pending_payment' } });
+  app.preview(); await app.changeBookingStatus(booking, { target: { value: 'completed' } });
+  assert.equal(calls.length, 0);
 });

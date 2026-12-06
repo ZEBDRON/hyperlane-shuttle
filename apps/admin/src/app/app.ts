@@ -9,6 +9,7 @@ import { CatalogEditor } from './catalog-editor';
 import { TripImport } from './trip-import';
 import { DriverEditor } from './driver-editor';
 import { AdminAccounts } from './admin-accounts';
+type TripSort = 'route' | 'departure' | 'driver' | 'vehicle' | 'bookings' | 'status';
 type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
 @Component({
     imports: [FormsModule, DatePipe, CatalogEditor, TripImport, AdminAccounts, DriverEditor], selector: 'app-root', templateUrl: './app.html', styleUrl: './app.scss',
@@ -23,6 +24,7 @@ export class App implements OnInit, OnDestroy {
     readonly checking = signal(true);
     readonly googleEnabled = signal(false);
     readonly busy = signal(false);
+    readonly bookingStatusSaving = signal<string | null>(null);
     readonly tripStatusSaving = signal<string | null>(null);
     readonly loading = signal(false);
     readonly error = signal('');
@@ -58,6 +60,33 @@ export class App implements OnInit, OnDestroy {
     date = '';
     page = 1;
     pageSize = 15;
+    tripSort: TripSort = 'departure';
+    tripSortOrder: 'asc' | 'desc' = 'asc';
+    readonly tripColumns: { key: TripSort; label: string }[] = [
+        { key: 'route', label: 'TRIP & ROUTE' }, { key: 'departure', label: 'DEPARTURE' },
+        { key: 'driver', label: 'DRIVER' }, { key: 'vehicle', label: 'VEHICLE' },
+        { key: 'bookings', label: 'BOOKINGS' }, { key: 'status', label: 'STATUS' },
+    ];
+    sortTrips(column: TripSort) {
+        this.tripSortOrder = this.tripSort === column && this.tripSortOrder === 'asc' ? 'desc' : 'asc';
+        this.tripSort = column;
+        this.filtersChanged();
+    }
+    private compareTrips(a: Trip, b: Trip) {
+        const value = (trip: Trip): string | number => {
+            switch (this.tripSort) {
+                case 'route': return this.tripName(trip);
+                case 'departure': return `${trip.trip_date} ${trip.departure_time || ''}`;
+                case 'driver': return this.driverName(trip.driver_id);
+                case 'vehicle': return this.vehicleName(trip.vehicle_id);
+                case 'bookings': return this.tripBookingCount(trip);
+                case 'status': return trip.status;
+            }
+        };
+        const left = value(a), right = value(b);
+        const comparison = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right));
+        return (comparison || Number(a.id) - Number(b.id)) * (this.tripSortOrder === 'asc' ? 1 : -1);
+    }
     mobileMenu = false;
     assignmentFilter = '';
     loadFailed = false;
@@ -280,7 +309,7 @@ export class App implements OnInit, OnDestroy {
             }
             else if (this.view === 'Trips') {
                 const result = await this.api.trips({ trip_date: this.date, city_id: this.cityFilter,
-                    status: this.status, assignment: this.assignmentFilter, q: this.search.trim(), page: this.page, pageSize: this.pageSize });
+                    sort: this.tripSort, order: this.tripSortOrder, status: this.status, assignment: this.assignmentFilter, q: this.search.trim(), page: this.page, pageSize: this.pageSize });
                 if (current()) {
                     this.trips.set(result.items);
                     this.tripResultTotal.set(result.total);
@@ -417,7 +446,7 @@ export class App implements OnInit, OnDestroy {
         return this.overview()?.summary.passengers ?? 0; return this.scopedBookings.filter(b => this.day(b.tripDate) === (this.date || this.today) && ['confirmed', 'pending_confirmation', 'completed'].includes(b.status)).reduce((sum, b) => sum + Number(b.passengerTotal), 0); }
     get filteredTrips() {
         const source = this.trips();
-        return source.filter(t => (!this.assignmentFilter || (['open', 'departed', 'completed'].includes(t.status) && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.cityFilter || (t.from_location_id === this.cityFilter || t.to_location_id === this.cityFilter)) && `${this.tripName(t)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => `${a.trip_date}${a.departure_time}`.localeCompare(`${b.trip_date}${b.departure_time}`));
+        return source.filter(t => (!this.assignmentFilter || (['open', 'departed', 'completed'].includes(t.status) && (this.assignmentFilter === 'driver' ? !t.driver_id : !t.vehicle_id))) && (!this.date || this.day(t.trip_date) === this.date) && (!this.status || t.status === this.status) && (!this.cityFilter || (t.from_location_id === this.cityFilter || t.to_location_id === this.cityFilter)) && `${this.tripName(t)} ${t.id} ${this.vehicleName(t.vehicle_id)} ${this.driverName(t.driver_id)}`.toLowerCase().includes(this.search.toLowerCase())).sort((a, b) => this.compareTrips(a, b));
     }
     get visibleTrips() { return this.demo() ? this.filteredTrips.slice((this.page - 1) * this.pageSize, this.page * this.pageSize) : this.trips(); }
     get tripsTotal() { return this.demo() ? this.filteredTrips.length : this.tripResultTotal(); }
@@ -466,19 +495,52 @@ export class App implements OnInit, OnDestroy {
         }
     }
     closeDetail() { this.detailDialog?.nativeElement.close(); this.selected.set(null); }
+    bookingStatusChoices(booking: Booking): string[] {
+        const next: Record<string, string[]> = {
+            pending_payment: ['pending_confirmation', 'confirmed', 'cancelled'],
+            pending_confirmation: ['confirmed', 'rejected', 'cancelled'],
+            confirmed: ['cancelled', 'completed', 'no_show'],
+            rejected: ['pending_confirmation'], cancelled: ['pending_confirmation'],
+            completed: [], no_show: [],
+        };
+        return [booking.status, ...(next[booking.status] || [])];
+    }
+    async changeBookingStatus(booking: Booking, event: Event) {
+        const select = event.target as HTMLSelectElement;
+        const status = select.value;
+        select.value = booking.status;
+        if (!this.canWrite || this.loading() || this.busy() || this.bookingStatusSaving() ||
+            status === booking.status || !this.bookingStatusChoices(booking).includes(status)) return;
+        const session = this.sessionVersion;
+        this.bookingStatusSaving.set(booking.id);
+        this.busy.set(true);
+        this.error.set(''); this.notice.set('');
+        try {
+            if (booking.revision === undefined) throw new Error('Reload the booking before changing its status.');
+            await this.api.updateBookingStatus(booking.id, booking.revision, status);
+            if (session !== this.sessionVersion) return;
+            await this.refresh();
+            if (session === this.sessionVersion) this.notice.set(`Status updated for ${booking.bookingNumber}${booking.bookerName?.trim() ? ' · ' + booking.bookerName.trim() : ''}.`);
+        } catch (error) {
+            if (session === this.sessionVersion) this.failure(error, 'Booking status could not be saved. Please refresh and try again.');
+        } finally {
+            this.bookingStatusSaving.set(null);
+            this.busy.set(false);
+        }
+    }
     async updateStatus() {
         const booking = this.selected();
-        if (!booking || !this.canWrite || this.busy() || !this.reason.trim() || !this.nextStatus)
+        if (!booking || !this.canWrite || this.busy() || !this.nextStatus)
             return;
         this.busy.set(true);
         this.error.set('');
         try {
             if (booking.revision === undefined)
                 throw new Error('Reload the booking before changing its status.');
-            await this.api.updateBookingStatus(booking.id, booking.revision, this.nextStatus, this.reason.trim());
+            await this.api.updateBookingStatus(booking.id, booking.revision, this.nextStatus, this.reason.trim() || undefined);
             this.closeDetail();
             await this.refresh();
-            this.notice.set('Booking status updated successfully.');
+            this.notice.set(`Status updated for ${booking.bookingNumber}${booking.bookerName?.trim() ? ' · ' + booking.bookerName.trim() : ''}.`);
         }
         catch (e) {
             this.failure(e, 'Status could not be updated. Check the transition and try again.');

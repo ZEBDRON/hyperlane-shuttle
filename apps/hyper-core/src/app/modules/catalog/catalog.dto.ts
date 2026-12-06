@@ -63,6 +63,8 @@ export class TripImportInput {
 }
 
 export class CatalogQuery extends PaginationDto {
+  @IsOptional() @IsIn(['route', 'departure', 'driver', 'vehicle', 'bookings', 'status']) sort?: string;
+  @IsOptional() @IsIn(['asc', 'desc']) order?: string;
   override pageSize = 15;
   @IsOptional() @IsIn(tripStatuses) status?: typeof tripStatuses[number];
   @IsOptional() @IsIn(['driver', 'vehicle']) assignment?: string;

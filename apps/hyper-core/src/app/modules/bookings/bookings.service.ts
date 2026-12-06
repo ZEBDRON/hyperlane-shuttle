@@ -332,12 +332,12 @@ export class BookingsService {
         }
       }
       await tx.query('UPDATE shuttle_bookings SET status=?,cancellation_reason=? WHERE id=?',
-        [next, usesPromo(next) ? null : input.reason, id]);
+        [next, usesPromo(next) ? null : input.reason?.trim() || null, id]);
       if (promo) await this.pricing.reconcilePromo(tx, promo);
       if (this.config.get<boolean>('notifications.enabled')) {
         await enqueue(tx, 'booking-notice', `booking-status:${id}:${input.revision + 1}`, { bookingId: id, status: next });
       }
-      await this.audit(tx, id, actor.id, 'status', { from: booking.status, to: next, reason: input.reason });
+      await this.audit(tx, id, actor.id, 'status', { from: booking.status, to: next, reason: input.reason?.trim() || null });
     });
   }
 
