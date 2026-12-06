@@ -925,6 +925,8 @@ test('driver OTP looks up provisioned drivers only and never exchanges a custome
   current = driver;
   const session = await auth.verifyOtp(req, { challengeId, code }, true);
   assert.equal(session.profile.role, 'driver');
+  assert.equal(req.session.cookie.originalMaxAge, 15 * 24 * 60 * 60 * 1000);
+  assert.equal(req.session.driverExpiresAt, req.session.cookie.expires.getTime());
   assert.equal(calls.regenerated, 1);
 });
 
@@ -1546,14 +1548,15 @@ test('trip sorting accepts only known columns and orders every page on the serve
 });
 
 
-test('admin session lasts 15 days in the cookie and MySQL store, then expires on the server', async () => {
+for (const [kind, role, expiryKey] of [['admin', 'super_admin', 'adminExpiresAt'], ['driver', 'driver', 'driverExpiresAt']]) {
+test(`${kind} session lasts 15 days in the cookie and MySQL store, then expires on the server`, async () => {
   const ttl = 15 * 24 * 60 * 60 * 1000;
   const { req, calls } = request();
-  const service = new AuthService({ manager: { query: async sql => sql.includes('SELECT account_kind') ? [{ account_kind: 'admin' }] : [account] } }, config, {});
-  await service.startSession(req, account);
+  const service = new AuthService({ manager: { query: async sql => sql.includes('SELECT account_kind') ? [{ account_kind: kind }] : [{ ...account, role }] } }, config, {});
+  await service.startSession(req, { ...account, role });
   assert.equal(req.session.cookie.originalMaxAge, ttl);
-  assert(req.session.adminExpiresAt >= Date.now() + ttl - 1000);
-  assert.equal((await service.principal(req)).role, 'super_admin');
+  assert(req.session[expiryKey] >= Date.now() + ttl - 1000);
+  assert.equal((await service.principal(req)).role, role);
 
   // Exercise the installed store without a database: cookie expiry overrides its 8-hour fallback.
   const Store = require('express-mysql-session')(require('express-session'));
@@ -1563,16 +1566,18 @@ test('admin session lasts 15 days in the cookie and MySQL store, then expires on
   store.query = async (sql, params) => { writes.push(params); return []; };
   await store.set('admin-session', req.session);
   await store.touch('admin-session', req.session);
-  assert.equal(writes[0][5], Math.round(req.session.adminExpiresAt / 1000));
-  assert.equal(writes[1][2], Math.round(req.session.adminExpiresAt / 1000));
+  assert.equal(writes[0][5], Math.round(req.session[expiryKey] / 1000));
+  assert.equal(writes[1][2], Math.round(req.session[expiryKey] / 1000));
 
-  req.session.adminExpiresAt = Date.now();
+  req.session[expiryKey] = Date.now();
   assert.equal(await service.principal(req), null);
   assert.equal(calls.destroyed, 1);
 });
 
-test('customer and driver sessions retain their configured cookie lifetime', async () => {
-  for (const role of ['customer', 'driver']) {
+}
+
+test('customer sessions retain their configured cookie lifetime', async () => {
+  for (const role of ['customer']) {
     const { req } = request();
     const service = new AuthService({}, config, {});
     await service.startSession(req, { ...account, role });

@@ -15,7 +15,7 @@ Allowed roles: `super_admin`, `airport_admin`, `dispatcher`, `read_only`. Read-o
 
 The existing Hyper Core account-session cookie is intentionally reused. The namespace separates API ownership and authorization, not cookie storage. The admin client has no OTP or self-registration route. The existing customer login and booking routes remain compatible.
 
-Successful admin Google sign-in sets a persistent cookie valid for 15 days. The MySQL session store uses that cookie's expiry, and the server enforces a fixed 15-day deadline from sign-in. Activity does not extend that deadline. Logout, account deactivation, and role/access changes can end the session earlier. Customer and driver sessions continue to use `SESSION_TTL_SECONDS`. Existing admin sessions receive the longer lifetime on their next sign-in.
+Successful admin Google sign-in sets a persistent cookie valid for 15 days. The MySQL session store uses that cookie's expiry, and the server enforces a fixed 15-day deadline from sign-in. Activity does not extend that deadline. Logout, account deactivation, and role/access changes can end the session earlier. Driver sessions also last 15 days; customer sessions continue to use `SESSION_TTL_SECONDS`. Existing admin sessions receive the longer lifetime on their next sign-in.
 
 ## Endpoints
 

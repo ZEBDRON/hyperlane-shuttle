@@ -2,7 +2,7 @@
 
 Run `npm run hyper-core:dev` and `npx nx serve driver` from the repository root, then open [localhost:4202](http://localhost:4202). Hyper Core must allow `http://localhost:4202` in `CORS_ORIGINS` and have Twilio SMS configured. The driver app uses the existing account session and CSRF flow.
 
-Drivers sign in with a six-digit SMS code. My trips opens on the current Pacific service date and includes published assignments with zero bookings. Drivers can pick an upcoming date or look back up to 30 calendar days. The calendar and departure times use `America/Vancouver` regardless of device timezone. Draft trips stay in Admin.
+Drivers sign in with a six-digit SMS code. Successful sign-in creates a persistent session lasting 15 days from sign-in, including across browser restarts. Activity does not extend this deadline; signing out, deactivation, or revoked access ends the session earlier. Existing sessions receive the longer lifetime on the next sign-in. My trips opens on the current Pacific service date and includes published assignments with zero bookings. Drivers can pick an upcoming date or look back up to 30 calendar days. The calendar and departure times use `America/Vancouver` regardless of device timezone. Draft trips stay in Admin.
 
 Signed-in drivers can open an assigned trip directly, view the vehicle and capacity, and see confirmed booking references and party sizes in the read-only manifest. The boarding window and attendance controls are tracked in [tasks.md](tasks.md).
 

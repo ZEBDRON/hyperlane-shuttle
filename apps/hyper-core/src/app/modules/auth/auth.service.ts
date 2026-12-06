@@ -23,7 +23,7 @@ type Account = {
 };
 
 const columns = ACCOUNT_COLUMNS;
-const adminSessionLifetimeMs = 15 * 24 * 60 * 60 * 1000;
+const staffSessionLifetimeMs = 15 * 24 * 60 * 60 * 1000;
 const sessionAccount = `SELECT ${columns}, HEX(a.revision) AS revision FROM (${ACCOUNT_SOURCE}) u
   LEFT JOIN hyper_core_auth_accounts a ON a.user_id=u.id`;
 const dummyHash = hash('dummy-login-placeholder', 12);
@@ -198,7 +198,8 @@ export class AuthService {
   async principal(request: Request) {
     const { userId, authVersion } = request.session;
     if (!userId || !authVersion) return null;
-    if (request.session.adminExpiresAt !== undefined && request.session.adminExpiresAt <= Date.now()) {
+    const expiresAt = request.session.adminExpiresAt ?? request.session.driverExpiresAt;
+    if (expiresAt !== undefined && expiresAt <= Date.now()) {
       await this.logout(request);
       return null;
     }
@@ -267,10 +268,13 @@ export class AuthService {
 
   private async startSession(request: Request, user: Account): Promise<AuthSession> {
     await new Promise<void>((resolve, reject) => request.session.regenerate(error => error ? reject(error) : resolve()));
-    if (accountKind(user.role) === 'admin') {
-      request.session.cookie.maxAge = adminSessionLifetimeMs;
+    const kind = accountKind(user.role);
+    if (kind === 'admin' || kind === 'driver') {
+      request.session.cookie.maxAge = staffSessionLifetimeMs;
       // Keep a fixed sign-in deadline even when express-session touches the store expiry.
-      request.session.adminExpiresAt = request.session.cookie.expires!.getTime();
+      const expiresAt = request.session.cookie.expires!.getTime();
+      if (kind === 'admin') request.session.adminExpiresAt = expiresAt;
+      else request.session.driverExpiresAt = expiresAt;
     }
     request.session.userId = String(user.id);
     request.session.authVersion = this.version(user);
