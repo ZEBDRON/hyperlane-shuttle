@@ -27,3 +27,7 @@ To revoke access, a superadmin calls `PUT /api/v1/admin/accounts/:id/active` wit
 | GET | `/driver/trips/:tripId` | Read an assigned published trip |
 | GET | `/driver/trips/:tripId/manifest` | Read the assigned trip and its confirmed booking references and party sizes |
 | POST | `/auth/logout` | End the account session |
+
+### Navigation location data
+
+After applying the catalog map migration, `GET /api/v1/driver/trips/:tripId/navigation` returns the assigned trip and confirmed bookings' pickup/drop-off names, Google Place IDs, or coordinate pins. Custom address snapshots take precedence over standard points. Missing pins stay explicit; the API never substitutes a city centre. Navigation buttons and route planning remain tracked in [tasks.md](tasks.md).

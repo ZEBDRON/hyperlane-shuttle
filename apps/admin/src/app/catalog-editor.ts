@@ -34,20 +34,33 @@ interface Field {
           } @else if (field.kind === 'textarea') {
             <textarea [id]="field.key" [name]="field.key" [(ngModel)]="values[field.key]" [maxlength]="field.max || 4096" [disabled]="busy()"></textarea>
           } @else if (field.key === 'name' && (resource() === 'locations' || resource() === 'airports' || resource() === 'cities')) {
-            <app-location-name-input (selectionPending)="placeSelecting.set($event)" [inputId]="field.key" [name]="field.key" [(ngModel)]="values[field.key]" [required]="!!field.required" [disabled]="busy()" [locationType]="resource() === 'cities' || values['type'] === 'city' ? 'city' : 'airport'" />
+            <app-location-name-input (mapSelected)="selectMap($event)" (selectionPending)="placeSelecting.set($event)" [inputId]="field.key" [name]="field.key" [(ngModel)]="values[field.key]" [required]="!!field.required" [disabled]="busy()" [locationType]="resource() === 'cities' || values['type'] === 'city' ? 'city' : 'airport'" />
           } @else {
             <input [id]="field.key" [name]="field.key" [type]="field.kind || 'text'" [(ngModel)]="values[field.key]" [required]="!!field.required" [attr.min]="field.min" [attr.max]="field.kind === 'number' ? field.max : null" [attr.step]="field.step || (field.kind === 'number' ? '1' : null)" [maxlength]="field.kind === 'number' ? 255 : field.max || 255" [pattern]="field.pattern || '.*'" [disabled]="busy() || !!field.locked">
           }
+        }
+        @if (needsMap) {
+          <fieldset class="map-location-fields"><legend>Map location *</legend>
+            @if (resource() === 'stops') {
+              <label for="stop-map-search">Find the exact pickup point</label>
+              <app-location-name-input inputId="stop-map-search" name="mapSearch" [(ngModel)]="mapSearch" locationType="point" [disabled]="busy()" (mapSelected)="selectMap($event)" (selectionPending)="placeSelecting.set($event)" />
+            }
+            @if (mapReady) { <p class="map-confirmed"><i class="pi pi-map-marker"></i> {{ mapPlaceId ? 'Google Maps location selected.' : 'Coordinate pin entered.' }} <a [href]="mapUrl" target="_blank" rel="noopener noreferrer">View on Google Maps</a></p> }
+            <p class="editor-help">For a specific entrance or independently known meeting pin, enter both coordinates below. This replaces the Google place selection.</p>
+            <label for="map-latitude">Latitude</label><input id="map-latitude" name="mapLatitude" type="number" step="any" min="-90" max="90" [(ngModel)]="mapLatitude" (ngModelChange)="coordinatesChanged()" [disabled]="busy()">
+            <label for="map-longitude">Longitude</label><input id="map-longitude" name="mapLongitude" type="number" step="any" min="-180" max="180" [(ngModel)]="mapLongitude" (ngModelChange)="coordinatesChanged()" [disabled]="busy()">
+            @if (!mapReady) { <p class="editor-help">Select a Google Maps suggestion or enter both coordinates before saving.</p> }
+          </fieldset>
         }
         @if (resource() !== 'trips') { <label class="checkbox-label"><input name="active" type="checkbox" [(ngModel)]="values['active']" [disabled]="busy()"> Active</label> }
         @if (resource() === 'stops') { <label class="checkbox-label"><input name="is_default" type="checkbox" [(ngModel)]="values['is_default']" [disabled]="busy()"> Default pickup point</label> }
 
         @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
-        <div class="editor-actions"><button type="button" class="button" [disabled]="busy()" (click)="close()">Cancel</button><button class="button primary" [disabled]="busy() || placeSelecting() || !form.valid || !allowed()">{{ busy() ? 'Saving…' : item() ? 'Save changes' : 'Create ' + singular }}</button></div>
+        <div class="editor-actions"><button type="button" class="button" [disabled]="busy()" (click)="close()">Cancel</button><button class="button primary" [disabled]="busy() || placeSelecting() || !form.valid || !allowed() || (needsMap && !mapReady)">{{ busy() ? 'Saving…' : item() ? 'Save changes' : 'Create ' + singular }}</button></div>
       </form>
     </dialog>
   `,
-    styles: [`:host{display:contents} dialog input:not([type=checkbox]){display:block;width:100%;padding:10px;font:inherit;font-size:12px;color:var(--ink,#0f172a);border:1px solid #a8b6c8;border-radius:6px}dialog form{border:0;margin:0}dialog .checkbox-label{display:flex;align-items:center;gap:8px}dialog .checkbox-label input{width:auto}dialog select:disabled{opacity:.7}dialog p{margin-top:14px}.editor-help{color:var(--muted,#526277);font-size:13px;line-height:1.6}.editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}`],
+    styles: [`:host{display:contents} dialog input:not([type=checkbox]){display:block;width:100%;padding:10px;font:inherit;font-size:12px;color:var(--ink,#0f172a);border:1px solid #a8b6c8;border-radius:6px}dialog form{border:0;margin:0}dialog .checkbox-label{display:flex;align-items:center;gap:8px}dialog .checkbox-label input{width:auto}dialog select:disabled{opacity:.7}dialog p{margin-top:14px}.editor-help{color:var(--muted,#526277);font-size:13px;line-height:1.6}.map-location-fields{margin:20px 0;padding:14px;border:1px solid #a8b6c8;border-radius:8px;min-width:0}.map-confirmed{font-size:13px;color:#063970}.editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}`],
 })
 export class CatalogEditor implements OnInit, AfterViewInit {
     private readonly api = inject(AdminApi);
@@ -68,6 +81,27 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     readonly error = signal('');
     readonly placeSelecting = signal(false);
     values: Values = {};
+    mapPlaceId = '';
+    mapSearch = '';
+    mapLatitude: number | null = null;
+    mapLongitude: number | null = null;
+    get needsMap() { return ['locations', 'airports', 'cities', 'stops'].includes(this.resource()); }
+    get mapReady() {
+        return !!this.mapPlaceId || (this.mapLatitude != null && this.mapLongitude != null &&
+            Number.isFinite(this.mapLatitude) && Number.isFinite(this.mapLongitude) &&
+            Math.abs(this.mapLatitude) <= 90 && Math.abs(this.mapLongitude) <= 180);
+    }
+    get mapUrl() {
+        const url = new URL('https://www.google.com/maps/search/');
+        url.search = new URLSearchParams({ api: '1', query: this.mapPlaceId ? String(this.values['name'] || this.mapSearch || 'Location') : `${this.mapLatitude},${this.mapLongitude}`, ...(this.mapPlaceId ? { query_place_id: this.mapPlaceId } : {}) }).toString();
+        return url.toString();
+    }
+    selectMap(map: { placeId: string } | null) {
+        this.mapPlaceId = map?.placeId || '';
+        this.mapLatitude = null; this.mapLongitude = null;
+    }
+    coordinatesChanged() { this.mapPlaceId = ''; }
+
     get singular() { return ({ locations: 'location', airports: 'airport', cities: 'city', stops: 'pickup point', vehicles: 'vehicle', trips: 'trip' })[this.resource()]; }
     private options(rows: {
         id: string;
@@ -109,6 +143,9 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     ngOnInit() {
         const item = this.item() as unknown as Record<string, string | number | boolean | null> | null;
         this.values = { active: true };
+        this.mapPlaceId = String(item?.['google_place_id'] || '');
+        this.mapLatitude = item?.['latitude'] != null ? Number(item['latitude']) : null;
+        this.mapLongitude = item?.['longitude'] != null ? Number(item['longitude']) : null;
         if (this.resource() === 'locations') this.values['type'] = this.defaultLocationType();
         if (this.resource() === 'stops') Object.assign(this.values, { point_type: this.pickupLocation()?.type || this.defaultLocationType(), owner_id: this.pickupLocation()?.id || '', is_default: false });
         if (this.resource() === 'vehicles') this.values['passenger_capacity'] = 1;
@@ -135,7 +172,9 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     }
     ngAfterViewInit() { this.dialog?.nativeElement.showModal(); }
     changed(key: string) {
-        if (key === 'point_type') this.values['owner_id'] = '';
+        if (key === 'type') this.selectMap(null);
+        if (key === 'point_type') { this.values['owner_id'] = ''; this.selectMap(null); this.mapSearch = ''; }
+        if (key === 'owner_id') { this.selectMap(null); this.mapSearch = ''; }
         if (key === 'from_location_id') {
             const locations = [...this.cities().map(row => ({ ...row, type: 'city' })), ...this.airports().map(row => ({ ...row, type: 'airport' }))];
             const from = locations.find(row => row.id === this.values['from_location_id']);
@@ -149,6 +188,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     async save() {
         if (!this.allowed() || this.busy() || this.placeSelecting())
             return;
+        if (this.needsMap && !this.mapReady) { this.error.set('Select a precise map location or enter valid latitude and longitude.'); return; }
         const payload: Record<string, unknown> = this.resource() === 'trips' ? { estimated_departure_at: null } : { active: !!this.values['active'] };
         for (const field of this.fields) {
             const value = this.values[field.key];
@@ -171,6 +211,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
             else if (value !== '' && value != null)
                 payload[field.key] = typeof value === 'string' ? value.trim() : value;
         }
+        if (this.needsMap) payload['map'] = this.mapPlaceId ? { placeId: this.mapPlaceId } : { latitude: this.mapLatitude, longitude: this.mapLongitude };
         if (this.resource() === 'stops')
             payload['is_default'] = !!this.values['is_default'];
         this.busy.set(true);

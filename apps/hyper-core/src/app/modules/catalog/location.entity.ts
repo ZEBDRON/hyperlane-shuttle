@@ -4,6 +4,9 @@ export const locationEntity = tableSchema('shuttle_locations', {
   id: { type: 'int', primary: true, generated: 'increment' },
   type: { type: 'enum', enum: ['airport', 'city'] },
   name: { type: 'varchar', length: 255 },
+  google_place_id: { type: 'varchar', length: 255, nullable: true },
+  latitude: { type: 'decimal', precision: 10, scale: 8, nullable: true },
+  longitude: { type: 'decimal', precision: 11, scale: 8, nullable: true },
   active: { type: 'tinyint', width: 1 },
   created_at: { type: 'timestamp', nullable: true },
 }, {

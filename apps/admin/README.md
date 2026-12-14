@@ -68,3 +68,13 @@ Choose **Import Excel** on Trips, then **Download template** for a workbook with
 Required columns: `from_location`, `to_location`, `trip_date` (`YYYY-MM-DD`), `departure_time` (`HH:mm`, 24-hour local service time), and `fare_cad` (CAD per passenger, up to two decimal places). Optional columns: `status` (`draft` by default, or `open`), `driver_id`, and `vehicle_id`. Use the names of an active city and airport for the endpoints. Location matching ignores capitalization and extra spaces; unknown or ambiguous names are rejected. Blank assignments stay unassigned. Do not add formulas or rename columns.
 
 Upload at most 500 trips / 2 MB. Review the preview and fix reported rows before selecting **Import trips**. The backend revalidates each trip, rejects matching route/date/time departures (including duplicates in the workbook), and commits the batch in one transaction. Failure rolls back every row. Import is restricted to admin writers and uses existing session/CSRF protection. After an uncertain network response, refresh Trips before retrying. Deploy both Admin and Hyper Core; no database migration is needed.
+
+## Precise map references
+
+Adding or editing a location/pickup point requires a precise map reference. Select a Google Maps suggestion (the durable Place ID is saved), or enter both latitude and longitude for an independently supplied meeting pin. A manual name alone cannot be saved. Existing records without map data must be located on their next edit; records with a saved reference retain it when reopened.
+
+For pickup points, use **Find the exact pickup point** rather than the parent city/airport. Review the **View on Google Maps** link before saving. Changing the selected address/search text or parent location clears the previous reference. Entering coordinates replaces a Google selection; selecting a Google place clears the coordinate pin.
+
+Before deploying these Admin/Hyper Core changes to an existing database, apply `apps/hyper-core/database/migrations/20261214-catalog-map-locations.sql`. Bootstrapping does not modify columns on existing databases. The migration adds nullable fields so existing IDs and bookings are retained. New airport default pickup points inherit the selected airport reference; edit the pickup point separately if the actual shuttle entrance differs. Later airport edits do not silently relocate existing pickup points.
+
+Google selections retain a Place ID, not a permanent copy of Google-returned coordinates/address details. Independently supplied pins retain numeric coordinates. Driver navigation can use the saved Place ID directly without resolving a city name or guessing a nearby place.

@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Query, Req, UseGuards } from '@nestjs/common';
-import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type DriverManifest, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
+import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type DriverNavigation, type DriverMapLocation, type DriverManifest, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
 import { IsDateString, IsOptional, Matches } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
 import { PaginationDto } from '../../shared/http/pagination.dto';
@@ -72,6 +72,41 @@ export class DriverTripsController {
       }
       await tx.query('UPDATE shuttle_trips SET estimated_departure_at=? WHERE id=? AND driver_id=?', [estimatedDepartureAt, id, driver]);
       return { estimatedDepartureAt };
+    });
+  }
+
+  @Get(':tripId/navigation')
+  navigation(@Req() req: AuthenticatedRequest, @Param('tripId') id: string): Promise<DriverNavigation> {
+    return this.db.transaction('REPEATABLE READ', async tx => {
+      // Resolve assignment before loading any passenger/booking location data.
+      const trip = await this.findTrip(tx, req.principal.id, id);
+      const selection = (side: 'pickup' | 'dropoff') => {
+        const address = side + '_address', point = side + '_point';
+        return [
+          `CASE WHEN b.${side}_address_id IS NOT NULL THEN CONCAT_WS(', ',${address}.address_line1,${address}.city,${address}.province,${address}.postal_code) ELSE ${point}.name END AS ${side}_name`,
+          ...['google_place_id', 'latitude', 'longitude'].map(column =>
+            `CASE WHEN b.${side}_address_id IS NOT NULL THEN ${address}.${column} ELSE ${point}.${column} END AS ${side}_${column}`),
+        ].join(',');
+      };
+      const rows = await tx.query(`SELECT CAST(b.id AS CHAR) AS bookingId,b.booking_number AS bookingNumber,
+        ${selection('pickup')},${selection('dropoff')}
+        FROM shuttle_bookings b
+        LEFT JOIN shuttle_pickup_points pickup_point ON pickup_point.id=b.pickup_point_id
+        LEFT JOIN shuttle_pickup_points dropoff_point ON dropoff_point.id=b.dropoff_point_id
+        LEFT JOIN shuttle_user_addresses pickup_address ON pickup_address.id=b.pickup_address_id
+        LEFT JOIN shuttle_user_addresses dropoff_address ON dropoff_address.id=b.dropoff_address_id
+        WHERE b.trip_id=? AND b.status='confirmed' ORDER BY b.id`, [trip.id]);
+      const location = (row: Record<string, unknown>, side: string): DriverMapLocation | null => {
+        if (!row[side + '_name']) return null;
+        return {
+          name: String(row[side + '_name']),
+          placeId: row[side + '_google_place_id'] ? String(row[side + '_google_place_id']) : null,
+          latitude: row[side + '_latitude'] == null ? null : Number(row[side + '_latitude']),
+          longitude: row[side + '_longitude'] == null ? null : Number(row[side + '_longitude']),
+        };
+      };
+      return { trip, bookings: rows.map(row => ({ bookingId: String(row.bookingId), bookingNumber: row.bookingNumber,
+        pickup: location(row, 'pickup'), dropoff: location(row, 'dropoff') })) };
     });
   }
 

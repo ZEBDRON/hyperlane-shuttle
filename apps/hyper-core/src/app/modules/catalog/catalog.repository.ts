@@ -13,10 +13,10 @@ export enum CatalogResource {
 }
 
 const tables: Record<CatalogResource, { name: string; columns: string }> = {
-  locations: { name: 'shuttle_locations', columns: 'id,type,name,active' },
-  airports: { name: 'shuttle_locations', columns: 'id,type,name,active' },
-  cities: { name: 'shuttle_locations', columns: 'id,type,name,active' },
-  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,name,is_default,active' },
+  locations: { name: 'shuttle_locations', columns: 'id,type,name,active,google_place_id,latitude,longitude' },
+  airports: { name: 'shuttle_locations', columns: 'id,type,name,active,google_place_id,latitude,longitude' },
+  cities: { name: 'shuttle_locations', columns: 'id,type,name,active,google_place_id,latitude,longitude' },
+  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,name,is_default,active,google_place_id,latitude,longitude' },
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
@@ -154,6 +154,7 @@ export class CatalogRepository {
     for (const [key, value] of Object.entries(result)) {
       if (value != null && (key === 'id' || key.endsWith('_id'))) result[key] = String(value);
       if (key === 'remaining_seats') result[key] = value == null ? null : Number(value);
+      if (key === 'latitude' || key === 'longitude') result[key] = value == null ? null : Number(value);
       if (key === 'booking_count') result[key] = Number(value);
       if (key === 'active' || key === 'is_default') result[key] = Number(value) === 1;
     }

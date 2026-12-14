@@ -392,7 +392,7 @@ test('stop edits map the selected owner', async () => {
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const stop = new CatalogEditor(); stop.resource.set('stops'); stop.allowed.set(true);
   stop.item.set({ id: '3', name: 'Village', point_type: 'city', location_id: '9', address: 'Main St', active: true, is_default: true });
-  stop.ngOnInit(); await stop.save();
+  stop.ngOnInit(); stop.selectMap({ placeId: 'test-place' }); await stop.save();
   assert.equal(writes[0][1].owner_id, '9'); assert.equal(writes[0][1].is_default, true);
   stop.changed('point_type'); assert.equal(stop.values.owner_id, '');
 });
@@ -498,15 +498,15 @@ test('unified location form creates an airport or city through the locations API
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   for (const type of ['airport', 'city']) {
     const editor = new CatalogEditor(); editor.resource.set('locations'); editor.defaultLocationType.set(type); editor.allowed.set(true); editor.ngOnInit();
-    editor.values.name = '  New ' + type + '  ';
+    editor.values.name = '  New ' + type + '  '; editor.selectMap({ placeId: 'test-place' });
     await editor.save();
-    assert.deepEqual(plain(writes.at(-1)), ['locations', { active: true, type, name: 'New ' + type }, null]);
+    assert.deepEqual(plain(writes.at(-1)), ['locations', { active: true, type, name: 'New ' + type, map: { placeId: 'test-place' } }, null]);
   }
   const editor = new CatalogEditor(); editor.resource.set('locations'); editor.allowed.set(true);
-  editor.item.set({ id: '3', type: 'city', name: 'Kitimat', active: false }); editor.ngOnInit();
+  editor.item.set({ id: '3', type: 'city', name: 'Kitimat', active: false, google_place_id: 'test-place' }); editor.ngOnInit();
   assert.equal(editor.fields.find(field => field.key === 'type').locked, true);
   await editor.save();
-  assert.deepEqual(plain(writes.at(-1)), ['locations', { active: false, type: 'city', name: 'Kitimat' }, '3']);
+  assert.deepEqual(plain(writes.at(-1)), ['locations', { active: false, type: 'city', name: 'Kitimat', map: { placeId: 'test-place' } }, '3']);
 });
 
 test('location directory combines types, filters availability and searches pickup owners', () => {
@@ -598,12 +598,12 @@ test('pickup editor submits only supported fields and ignores removed legacy add
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('stops'); editor.allowed.set(true);
-  editor.item.set({ id: '4', point_type: 'city', location_id: '9', name: 'Town centre', address: null, is_default: false, active: true });
+  editor.item.set({ id: '4', point_type: 'city', location_id: '9', name: 'Town centre', address: null, is_default: false, active: true, google_place_id: 'test-place' });
   editor.ngOnInit(); await editor.save();
-  assert.deepEqual(plain(writes[0]), ['stops', { active: true, name: 'Town centre', point_type: 'city', owner_id: '9', is_default: false }, '4']);
+  assert.deepEqual(plain(writes[0]), ['stops', { active: true, name: 'Town centre', point_type: 'city', owner_id: '9', is_default: false, map: { placeId: 'test-place' } }, '4']);
 });
 
-test('Google Places filters airports/cities worldwide and retrieves only the primary place name', async () => {
+test('Google Places resolves a durable precise place reference and supports point searches', async () => {
   const requests = [], fields = [];
   const library = {
     AutocompleteSessionToken: class {},
@@ -618,9 +618,12 @@ test('Google Places filters airports/cities worldwide and retrieves only the pri
   assert.equal(requests[0].includedRegionCodes, undefined);
   assert.equal(requests[0].region, 'ca');
   assert(requests.every(request => request.sessionToken === token));
-  const name = await places.name({ mainText: { text: 'Prince Rupert' }, toPlace: () => ({ displayName: 'Prince Rupert, BC, Canada', fetchFields: async options => fields.push(options) }) });
-  assert.equal(name, 'Prince Rupert');
-  assert.deepEqual(plain(fields), [{ fields: ['displayName'] }]);
+  await places.search('Hotel', 'point', token);
+  assert.equal(requests[2].includedPrimaryTypes, undefined);
+  const selection = await places.selection({ placeId: 'city-place', mainText: { text: 'Prince Rupert' }, toPlace: () => ({ displayName: 'Prince Rupert, BC, Canada', location: { lat: () => 54.315, lng: () => -130.32 }, fetchFields: async options => fields.push(options) }) });
+  assert.deepEqual(plain(selection), { name: 'Prince Rupert', placeId: 'city-place' });
+  assert.deepEqual(plain(fields), [{ fields: ['displayName', 'location'] }]);
+  await assert.rejects(places.selection({ placeId: 'no-pin', toPlace: () => ({ fetchFields: async () => {} }) }), /precise map location/);
 });
 
 test('location autocomplete ignores stale searches, selects the name and starts a new billing session', async () => {
@@ -628,7 +631,7 @@ test('location autocomplete ignores stale searches, selects the name and starts 
   const entered = new Promise(resolve => started = resolve);
   let tokens = 0;
   const prediction = { placeId: 'new', mainText: { text: 'Prince Rupert' } };
-  const places = { configured: true, session: async () => ({ id: ++tokens }), search: query => query === 'Old' ? new Promise(resolve => { first = resolve; started(); }) : Promise.resolve([prediction]), name: async () => 'Prince Rupert' };
+  const places = { configured: true, session: async () => ({ id: ++tokens }), search: query => query === 'Old' ? new Promise(resolve => { first = resolve; started(); }) : Promise.resolve([prediction]), selection: async () => ({ name: 'Prince Rupert', placeId: 'new' }) };
   const { LocationNameInput } = load('location-name-input.ts', places);
   const input = new LocationNameInput(); const changed = []; input.registerOnChange(value => changed.push(value));
   input.typed('Old'); clearTimeout(input.timer); const old = input.search('Old', input.version);
@@ -644,13 +647,13 @@ test('location autocomplete ignores stale searches, selects the name and starts 
 
 test('manual entry remains usable during place search failures and old selections cannot replace later edits', async () => {
   let finish;
-  const places = { configured: true, session: async () => ({}), search: async () => { throw new Error('quota'); }, name: () => new Promise(resolve => finish = resolve) };
+  const places = { configured: true, session: async () => ({}), search: async () => { throw new Error('quota'); }, selection: () => new Promise(resolve => finish = resolve) };
   const { LocationNameInput } = load('location-name-input.ts', places);
   const input = new LocationNameInput(); const changed = []; input.registerOnChange(value => changed.push(value));
   input.typed('Kitimat'); clearTimeout(input.timer); await input.search('Kitimat', input.version);
   assert.match(input.message(), /manually/); assert.equal(changed.at(-1), 'Kitimat');
   const selection = input.choose({ placeId: 'old' });
-  input.typed('Custom town'); clearTimeout(input.timer); finish('Old selection'); await selection;
+  input.typed('Custom town'); clearTimeout(input.timer); finish({ name: 'Old selection', placeId: 'old' }); await selection;
   assert.equal(input.value, 'Custom town'); assert.equal(changed.at(-1), 'Custom town');
   input.ngOnDestroy();
 });
@@ -660,7 +663,7 @@ test('catalog save waits for a selected Google place name to finish loading', as
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('locations'); editor.allowed.set(true); editor.ngOnInit(); editor.values.name = 'Prince';
   editor.placeSelecting.set(true); await editor.save(); assert.equal(writes.length, 0);
-  editor.values.name = 'Prince Rupert'; editor.placeSelecting.set(false); await editor.save();
+  editor.values.name = 'Prince Rupert'; editor.selectMap({ placeId: 'test-place' }); editor.placeSelecting.set(false); await editor.save();
   assert.equal(writes[0][1].name, 'Prince Rupert');
 });
 
@@ -738,8 +741,8 @@ test('pickup points can be created directly from either a city or an airport row
     const writes = [];
     const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
     const editor = new CatalogEditor(); editor.resource.set('stops'); editor.allowed.set(true); editor.pickupLocation.set(app.pickupLocation()); editor.ngOnInit();
-    editor.values.name = 'Meeting point'; await editor.save();
-    assert.deepEqual(plain(writes[0][1]), { active: true, name: 'Meeting point', point_type: type, owner_id: location.id, is_default: false });
+    editor.values.name = 'Meeting point'; editor.selectMap({ placeId: 'test-place' }); await editor.save();
+    assert.deepEqual(plain(writes[0][1]), { active: true, name: 'Meeting point', point_type: type, owner_id: location.id, is_default: false, map: { placeId: 'test-place' } });
   }
 });
 
@@ -849,4 +852,42 @@ test('inline booking status blocks read-only users, previews and invalid transit
   await app.changeBookingStatus(booking, { target: { value: 'pending_payment' } });
   app.preview(); await app.changeBookingStatus(booking, { target: { value: 'completed' } });
   assert.equal(calls.length, 0);
+});
+
+
+test('catalog saves require a map selection and preserve it when editing an existing place', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor(); editor.resource.set('locations'); editor.allowed.set(true); editor.ngOnInit();
+  editor.values.name = 'Kitimat'; await editor.save();
+  assert.equal(writes.length, 0); assert.match(editor.error(), /precise map location/);
+  editor.selectMap({ placeId: 'kitimat-place' }); await editor.save();
+  assert.deepEqual(plain(writes[0][1].map), { placeId: 'kitimat-place' });
+  editor.item.set({ id: '9', name: 'Kitimat', type: 'city', active: true, google_place_id: 'kitimat-place' });
+  editor.ngOnInit(); await editor.save();
+  assert.deepEqual(plain(writes[1][1].map), { placeId: 'kitimat-place' });
+  editor.selectMap(null); await editor.save(); assert.equal(writes.length, 2);
+});
+
+test('independent coordinates replace Google references and require both valid values', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor(); editor.resource.set('stops'); editor.allowed.set(true); editor.ngOnInit();
+  Object.assign(editor.values, { name: 'Hotel entrance', owner_id: '9', point_type: 'city' });
+  editor.selectMap({ placeId: 'hotel-place' }); editor.mapLatitude = 54.05; editor.coordinatesChanged();
+  await editor.save(); assert.equal(writes.length, 0);
+  editor.mapLongitude = -128.65; await editor.save();
+  assert.deepEqual(plain(writes[0][1].map), { latitude: 54.05, longitude: -128.65 });
+  editor.mapLatitude = 91; await editor.save(); assert.equal(writes.length, 1);
+  editor.changed('owner_id'); assert.equal(editor.mapReady, false);
+});
+
+test('autocomplete emits a place reference and invalidates it when the name is edited', async () => {
+  const { LocationNameInput } = load('location-name-input.ts', { configured: false, selection: async () => ({ name: 'Airport', placeId: 'airport-place' }) });
+  const field = new LocationNameInput(); const references = [];
+  field.mapSelected.emit = value => references.push(plain(value));
+  await field.choose({ placeId: 'airport-place' });
+  assert.deepEqual(references[0], { placeId: 'airport-place' });
+  field.typed('Another airport'); field.ngOnDestroy();
+  assert.equal(references.at(-1), null);
 });

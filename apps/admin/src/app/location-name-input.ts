@@ -24,16 +24,17 @@ import { GooglePlaces, PlacePrediction, placeSearchMessage } from './google-plac
           <li class="attribution" role="presentation"><span translate="no">Google Maps</span></li>
         </ul>
       }
-      <small [id]="inputId() + '-help'" class="help" role="status">{{ message() || (loading() ? 'Searching Google Maps…' : selected() ? 'Place name selected from Google Maps.' : 'Select a suggestion to fill only the place name, or enter it manually.') }}</small>
+      <small [id]="inputId() + '-help'" class="help" role="status">{{ message() || (loading() ? 'Searching Google Maps…' : selected() ? 'Google Maps location selected.' : 'Select a suggestion to save its precise Google Maps reference.') }}</small>
     `,
     styles: [`:host{display:block}input{width:100%;padding:10px;font:inherit;font-size:13px;border:1px solid #a8b6c8;border-radius:6px;color:var(--ink,#0f172a)}input:focus-visible{outline:2px solid var(--primary,#063970);outline-offset:2px}ul{list-style:none;padding:4px;margin:6px 0;border:1px solid #a8b6c8;border-radius:8px;background:#fff;max-height:240px;overflow:auto}li[role=option]{padding:10px;cursor:pointer;border-radius:5px}li[role=option]:hover,.highlighted{background:var(--accent-soft,#eaf2fb)}strong,small{display:block}strong{font-size:13px}small{color:var(--muted,#526277);font-size:12px;line-height:1.5}.help{margin-top:6px}.attribution{padding:8px 10px;text-align:right;font-family:Roboto,sans-serif;font-weight:400;color:#5e5e5e;font-size:12px;white-space:nowrap}`],
 })
 export class LocationNameInput implements ControlValueAccessor, OnChanges, OnDestroy {
     private readonly places = inject(GooglePlaces);
     readonly inputId = input('location-name');
-    readonly locationType = input<LocationType>('city');
+    readonly locationType = input<LocationType | 'point'>('city');
     readonly suggestions = signal<PlacePrediction[]>([]);
     readonly loading = signal(false);
+    readonly mapSelected = output<{ placeId: string } | null>();
     readonly selectionPending = output<boolean>();
     readonly selected = signal(false);
     readonly message = signal('');
@@ -54,6 +55,7 @@ export class LocationNameInput implements ControlValueAccessor, OnChanges, OnDes
     private cancel() { this.version++; clearTimeout(this.timer); this.suggestions.set([]); this.activeIndex = -1; this.loading.set(false); this.selectionPending.emit(false); }
     typed(value: string) {
         if (this.disabled) return;
+        this.mapSelected.emit(null);
         this.cancel(); this.value = value; this.changed(value); this.selected.set(false); this.message.set('');
         if (value.trim().length < 2) { this.token = undefined; return; }
         if (!this.places.configured) { this.message.set(placeSearchMessage({ code: 'MISSING_KEY' })); return; }
@@ -83,10 +85,11 @@ export class LocationNameInput implements ControlValueAccessor, OnChanges, OnDes
         this.selectionPending.emit(true);
         this.loading.set(true);
         try {
-            const name = await this.places.name(prediction);
+            const selection = await this.places.selection(prediction);
+            const name = selection.name;
             if (version !== this.version) return;
             if (!name || name.length > 255) { this.message.set('Please enter a location name with 1–255 characters.'); return; }
-            this.value = name; this.changed(name); this.touched(); this.selected.set(true); this.message.set('');
+            this.value = name; this.changed(name); this.mapSelected.emit({ placeId: selection.placeId }); this.touched(); this.selected.set(true); this.message.set('');
         } catch (error) {
             if (version === this.version) this.message.set(placeSearchMessage(error));
         } finally {

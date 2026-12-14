@@ -1,4 +1,5 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { MapLocationInput } from './map-location.dto';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaginationDto } from '../../shared/http/pagination.dto';
 import { Transform, Type } from 'class-transformer';
 
@@ -13,6 +14,7 @@ class ActiveInput {
 }
 
 class NamedInput extends ActiveInput {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => MapLocationInput) map?: MapLocationInput;
   @IsString() @Matches(/\S/) @MaxLength(255) name: string;
 }
 

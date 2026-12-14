@@ -518,12 +518,12 @@ test('custom stops charge the advertised $20 in either city and direction', asyn
   }
 });
 
-test('location writes accept only the name and reject removed metadata', async () => {
+test('location writes include precise map reference and reject removed metadata', async () => {
   const { service, writes } = tripFixture();
-  await service.save(CatalogResource.Airports, { name: 'Terrace Airport', active: true });
-  assert.deepEqual(writes[0].values, { type: 'airport', name: 'Terrace Airport', active: 1 });
-  await service.save(CatalogResource.Cities, { name: 'Kitimat', active: true });
-  assert.deepEqual(writes[2].values, { type: 'city', name: 'Kitimat', active: 1 });
+  await service.save(CatalogResource.Airports, { name: 'Terrace Airport', active: true, map: { placeId: 'test-place' } });
+  assert.deepEqual(writes[0].values, { type: 'airport', name: 'Terrace Airport', active: 1, google_place_id: 'test-place', latitude: null, longitude: null });
+  await service.save(CatalogResource.Cities, { name: 'Kitimat', active: true, map: { placeId: 'test-place' } });
+  assert.deepEqual(writes[2].values, { type: 'city', name: 'Kitimat', active: 1, google_place_id: 'test-place', latitude: null, longitude: null });
   for (const resource of [CatalogResource.Airports, CatalogResource.Cities]) {
     for (const metadata of [{ code: 'YXT' }, { region_name: 'BC' }, { airport_id: '1' }]) {
       await assert.rejects(service.save(resource, { name: 'Test', active: true, ...metadata }), e => e.getStatus() === 400);
@@ -549,10 +549,10 @@ test('kiosk eligibility derives airport and city endpoints from trips without ai
 
 test('unified locations preserve type, reject airport associations and create an airport pickup point', async () => {
   const { service, writes } = tripFixture();
-  await service.save(CatalogResource.Locations, { type: 'airport', name: 'Terrace', active: true });
+  await service.save(CatalogResource.Locations, { type: 'airport', name: 'Terrace', active: true, map: { placeId: 'test-place' } });
   assert.equal(writes[0].resource, 'locations');
-  assert.deepEqual(writes[1].values, { location_id: '7', name: 'Terrace', is_default: 1, active: 1 });
-  await service.save(CatalogResource.Locations, { type: 'city', name: 'Kitimat', active: true });
+  assert.deepEqual(writes[1].values, { location_id: '7', name: 'Terrace', is_default: 1, active: 1, google_place_id: 'test-place', latitude: null, longitude: null });
+  await service.save(CatalogResource.Locations, { type: 'city', name: 'Kitimat', active: true, map: { placeId: 'test-place' } });
   assert.equal(writes.length, 3);
   await assert.rejects(service.save(CatalogResource.Locations, { type: 'airport', name: 'Terrace', airport_id: '7', active: true }), e => e.getStatus() === 400);
   await assert.rejects(service.save(CatalogResource.Locations, { type: 'village', name: 'Test', active: true }), e => e.getStatus() === 400);
@@ -1169,7 +1169,7 @@ test('Google admin login distinguishes unprovisioned and inactive accounts witho
 
 test('pickup point writes use stop names and reject the removed address field', async () => {
   const { service, writes } = tripFixture();
-  const point = { point_type: 'city', owner_id: '9', name: 'Kitimat Hotel', is_default: false, active: true };
+  const point = { point_type: 'city', owner_id: '9', name: 'Kitimat Hotel', is_default: false, active: true, map: { placeId: 'test-place' } };
   await service.save(CatalogResource.Stops, point);
   assert.equal(writes[0].values.name, 'Kitimat Hotel');
   assert.equal(writes[0].values.location_id, '9');
@@ -1191,7 +1191,7 @@ test('stop catalog derives type through its parent and never references removed 
   assert(queries.some(({sql})=>sql.includes('stop_location.type AS point_type')));
   assert(queries.at(-1).sql.endsWith('FOR UPDATE'));
   const {service,writes}=tripFixture();
-  await service.save(CatalogResource.Stops,{point_type:'city',owner_id:'9',name:'Hotel',is_default:false,active:true});
+  await service.save(CatalogResource.Stops,{point_type:'city',owner_id:'9',name:'Hotel',is_default:false,active:true,map:{placeId:'test-place'}});
   for(const key of ['point_type','city_id','user_address_id']) assert.equal(key in writes[0].values,false);
 });
 
@@ -1639,4 +1639,56 @@ test('booking status updates without a reason write SQL NULL and retain the audi
   const audit = writes.find(row => row.sql.includes('hyper_core_booking_audit'));
   assert(audit);
   assert(audit.args.some(arg => typeof arg === 'string' && arg.includes('"reason":null')));
+});
+
+
+test('location and pickup writes require map data, retain existing references and replace obsolete pins', async () => {
+  for (const resource of [CatalogResource.Locations, CatalogResource.Airports, CatalogResource.Cities, CatalogResource.Stops]) {
+    const saved = new Map(); const writes = [];
+    const repository = {
+      find: async (_, kind, id) => saved.get(kind + ':' + id) || ([CatalogResource.Locations, CatalogResource.Cities].includes(kind) && id === '9' ? { id: '9', type: 'city' } : undefined),
+      write: async (_, kind, values, id = '42') => { saved.set(kind + ':' + id, { id, ...values }); writes.push(values); return id; },
+      present: row => row,
+    };
+    const service = new CatalogService({ transaction: work => work({}) }, repository);
+    const input = resource === CatalogResource.Stops ? { name: 'Entrance', active: true, owner_id: '9', point_type: 'city', is_default: false }
+      : { name: 'Place', active: true, ...(resource === CatalogResource.Locations ? { type: 'city' } : {}) };
+    await assert.rejects(service.save(resource, input), error => error.getStatus() === 400);
+    for (const map of [{}, { latitude: 50 }, { latitude: 91, longitude: 1 }, { latitude: 1, longitude: -181 }, { placeId: 'pin', latitude: 50, longitude: 10 }, { placeId: 12 }]) {
+      await assert.rejects(service.save(resource, { ...input, map }), error => error.getStatus() === 400);
+    }
+    await service.save(resource, { ...input, map: { placeId: 'precise-place' } });
+    assert.equal(writes[0].google_place_id, 'precise-place');
+    assert.equal(writes[0].latitude, null);
+    await service.save(resource, input, '42'); // An unchanged saved reference survives a metadata-only update.
+    assert.equal(writes.at(-1).google_place_id, 'precise-place');
+    await service.save(resource, { ...input, map: { latitude: 0, longitude: 0 } }, '42');
+    assert.equal(writes.at(-1).google_place_id, null);
+    assert.equal(writes.at(-1).latitude, 0); assert.equal(writes.at(-1).longitude, 0);
+    await service.save(resource, { ...input, map: { placeId: 'new-place' } }, '42');
+    assert.equal(writes.at(-1).latitude, null); assert.equal(writes.at(-1).longitude, null);
+  }
+});
+
+test('driver navigation resolves confirmed booking stops and custom snapshots after assignment validation', async () => {
+  let assigned = true; const seen = [];
+  const tx = { query: async (sql, params) => {
+    seen.push({ sql, params });
+    if (sql.startsWith('SELECT CAST(b.id AS CHAR)')) return [{ bookingId: '8', bookingNumber: 'HC8', pickup_name: 'Hotel entrance', pickup_google_place_id: 'hotel-place', pickup_latitude: null, pickup_longitude: null,
+      dropoff_name: 'Custom address', dropoff_google_place_id: null, dropoff_latitude: '54.05000000', dropoff_longitude: '-128.65000000' }];
+    return assigned ? [{ id: '42', confirmedPassengers: '1' }] : [];
+  } };
+  const controller = new DriverTripsController({ transaction: (_, work) => work(tx) });
+  const req = { principal: { id: '9', role: 'driver' } };
+  const result = await controller.navigation(req, '42');
+  assert.deepEqual(result.bookings, [{ bookingId: '8', bookingNumber: 'HC8',
+    pickup: { name: 'Hotel entrance', placeId: 'hotel-place', latitude: null, longitude: null },
+    dropoff: { name: 'Custom address', placeId: null, latitude: 54.05, longitude: -128.65 } }]);
+  assert(seen[0].sql.includes('t.driver_id=?')); assert.equal(seen[0].params[0], '9');
+  assert(seen[1].sql.includes("b.status='confirmed'"));
+  assert(seen[1].sql.includes('CASE WHEN b.pickup_address_id IS NOT NULL'));
+  assert(!seen[1].sql.includes('shuttle_locations')); // Never replace a missing meeting pin with a city centre.
+  assigned = false; const before = seen.length;
+  await assert.rejects(controller.navigation(req, '42'), error => error.getStatus() === 404);
+  assert.equal(seen.length, before + 1);
 });

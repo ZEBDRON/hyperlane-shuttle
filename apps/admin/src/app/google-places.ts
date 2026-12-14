@@ -6,12 +6,12 @@ export interface PlacePrediction {
     placeId: string;
     mainText?: { text: string };
     secondaryText?: { text: string };
-    toPlace(): { displayName?: string; fetchFields(options: { fields: string[] }): Promise<unknown> };
+    toPlace(): { displayName?: string; location?: { lat(): number; lng(): number }; fetchFields(options: { fields: string[] }): Promise<unknown> };
 }
 interface PlacesLibrary {
     AutocompleteSessionToken: new () => object;
     AutocompleteSuggestion: {
-        fetchAutocompleteSuggestions(request: { input: string; sessionToken: object; includedPrimaryTypes: string[]; language: string; region: string }): Promise<{ suggestions: { placePrediction?: PlacePrediction }[] }>;
+        fetchAutocompleteSuggestions(request: { input: string; sessionToken: object; includedPrimaryTypes?: string[]; language: string; region: string }): Promise<{ suggestions: { placePrediction?: PlacePrediction }[] }>;
     };
 }
 type MapsWindow = Window & {
@@ -80,18 +80,20 @@ export class GooglePlaces {
         return libraryPromise;
     }
     async session() { const places = await this.load(); return new places.AutocompleteSessionToken(); }
-    async search(input: string, type: LocationType, sessionToken: object): Promise<PlacePrediction[]> {
+    async search(input: string, type: LocationType | 'point', sessionToken: object): Promise<PlacePrediction[]> {
         const places = await this.load();
         const { suggestions } = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-            input, sessionToken, includedPrimaryTypes: type === 'airport' ? ['airport'] : ['(cities)'],
+            input, sessionToken, ...(type === 'point' ? {} : { includedPrimaryTypes: type === 'airport' ? ['airport'] : ['(cities)'] }),
             language: 'en', region: 'ca',
         });
         return suggestions.flatMap(suggestion => suggestion.placePrediction ? [suggestion.placePrediction] : []);
     }
-    async name(prediction: PlacePrediction): Promise<string> {
-        // Complete the autocomplete billing session with only the name field.
+    async selection(prediction: PlacePrediction): Promise<{ name: string; placeId: string }> {
         const place = prediction.toPlace();
-        await place.fetchFields({ fields: ['displayName'] });
-        return (prediction.mainText?.text || place.displayName || '').trim();
+        await place.fetchFields({ fields: ['displayName', 'location'] });
+        const latitude = place.location?.lat(), longitude = place.location?.lng();
+        if (!prediction.placeId || !Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('Google did not return a precise map location.');
+        // Coordinates are used transiently to validate selection; retain the durable Place ID only.
+        return { name: (prediction.mainText?.text || place.displayName || '').trim(), placeId: prediction.placeId };
     }
 }

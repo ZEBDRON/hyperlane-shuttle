@@ -69,10 +69,29 @@ export class CatalogService {
       if (!id && (resource === CatalogResource.Airports || (resource === CatalogResource.Locations && values.type === 'airport'))) {
         await this.repository.write(tx, CatalogResource.Stops, {
           location_id: savedId, name: values.name, is_default: 1, active: values.active,
+          google_place_id: values.google_place_id, latitude: values.latitude, longitude: values.longitude,
         });
       }
       return this.repository.present(await this.repository.find(tx, resource, savedId));
     });
+  }
+
+  private async mapColumns(tx: EntityManager, resource: CatalogResource, input: LocationInput | AirportInput | CityInput | StopInput, id?: string) {
+    const map = input.map;
+    if (map == null) {
+      const existing = id ? await this.repository.find(tx, resource, id) : undefined;
+      if (existing?.google_place_id || (existing?.latitude != null && existing?.longitude != null)) {
+        return { google_place_id: existing.google_place_id ?? null, latitude: existing.latitude ?? null, longitude: existing.longitude ?? null };
+      }
+      throw new BadRequestException('Select a precise Google Maps location or enter a latitude and longitude before saving.');
+    }
+    const placeId = map.placeId?.trim();
+    const coordinates = map.latitude != null && map.longitude != null;
+    if ((!placeId && !coordinates) || (placeId && (map.latitude != null || map.longitude != null))) {
+      throw new BadRequestException('Choose a Google place OR enter both latitude and longitude for an independent meeting pin.');
+    }
+    // Persist the exempt Place ID, not Google-sourced coordinates/address content.
+    return { google_place_id: placeId || null, latitude: coordinates ? map.latitude : null, longitude: coordinates ? map.longitude : null };
   }
 
   private async requireLocation(tx: EntityManager, type: LocationType, id: string) {
@@ -83,28 +102,29 @@ export class CatalogService {
 
   private async toColumns(
     tx: EntityManager, resource: CatalogResource, input: LocationInput | AirportInput | CityInput | StopInput | VehicleInput | TripInput, id?: string, requireActive = false,
-  ) {
+  ): Promise<Record<string, string | number | boolean | null>> {
     const active = 'active' in input && input.active ? 1 : 0;
     switch (resource) {
       case CatalogResource.Locations: {
         const { type, name } = input as LocationInput;
         const existing = id ? await this.repository.find(tx, resource, id) : undefined;
         if (existing && existing.type !== type) throw new ConflictException('Location type cannot change');
-        return { type, name, active };
+        return { type, name, active, ...await this.mapColumns(tx, resource, input as LocationInput, id) };
       }
       case CatalogResource.Airports: {
         const { name } = input as AirportInput;
-        return { type: 'airport', name, active };
+        return { type: 'airport', name, active, ...await this.mapColumns(tx, resource, input as AirportInput, id) };
       }
       case CatalogResource.Cities: {
         const { name } = input as CityInput;
-        return { type: 'city', name, active };
+        return { type: 'city', name, active, ...await this.mapColumns(tx, resource, input as CityInput, id) };
       }
       case CatalogResource.Stops: {
         const { point_type, owner_id, name, is_default } = input as StopInput;
         await this.requireLocation(tx, point_type, owner_id);
         return {
           name, is_default: is_default ? 1 : 0, active,
+          ...await this.mapColumns(tx, resource, input as StopInput, id),
           location_id: owner_id,
         };
       }

@@ -74,13 +74,18 @@ export interface Vehicle {
     colour: string | null;
     description: string | null;
 }
-export interface Location {
+export interface MapReference {
+    google_place_id?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+}
+export interface Location extends MapReference {
     id: string;
     type: LocationType;
     name: string;
     active: boolean;
 }
-export interface PickupPoint {
+export interface PickupPoint extends MapReference {
     id: string;
     location_id: string;
     point_type: LocationType;

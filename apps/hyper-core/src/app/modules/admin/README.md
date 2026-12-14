@@ -93,3 +93,16 @@ Trip forms and payloads use only `from_location_id` and `to_location_id`. The ba
 Admin Google sign-in is described in the [Hyper Core setup guide](../../../../README.md#admin-google-sign-in). It uses existing active admin accounts and permissions, with Google as the sole sign-in method. Enable it through backend OAuth configuration; no admin registration or schema migration is added.
 
 Administrator mutations lock the directory in ID order and recheck the acting superadmin in the transaction. The last active superadmin cannot be demoted or deactivated, and self role/access changes are blocked. Existing customer/driver identities cannot be converted into administrators. Duplicate administrator emails are rejected; orphan admin identity records can be completed without changing their account kind. Role/activation changes rotate the authentication revision so existing sessions are rejected. Creation sends no invitation or notification.
+
+## Location/pickup map data
+
+Apply `database/migrations/20261214-catalog-map-locations.sql` to existing databases before deployment. `schema.sql` includes the new fields for fresh installations.
+
+Catalog location, airport/city alias, and pickup-point writes accept a nested `map`:
+
+- Google selection: `{ "map": { "placeId": "GOOGLE_PLACE_ID" } }`.
+- Independent meeting pin: `{ "map": { "latitude": 54.05, "longitude": -128.65 } }`.
+
+The two representations are exclusive. Coordinates must be paired numeric values in valid ranges. New entries and legacy records without map data reject saves until a map reference is supplied. An update omitting `map` preserves an existing saved reference; a supplied reference replaces the previous one and clears obsolete fields. Catalog reads return `google_place_id`, `latitude`, and `longitude` (nullable). Google Place IDs are retained without caching Google coordinates/address content indefinitely. A city's reference does not serve as a fallback pickup location.
+
+`GET /api/v1/driver/trips/:tripId/navigation` exposes confirmed bookings' resolved pickup/drop-off references only after validating the current driver assignment and trip visibility. The response contains `{ trip, bookings: [{ bookingId, bookingNumber, pickup, dropoff }] }`; each location is `{ name, placeId, latitude, longitude }` or null. Booking-linked custom addresses take precedence over standard points; missing stops are not replaced with the parent city/airport. This prepares navigation data for the Driver UI; it does not implement routing, stop sequencing, or location corrections.

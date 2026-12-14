@@ -44,3 +44,20 @@ export interface DriverManifest {
   trip: DriverTrip;
   bookings: { bookingNumber: string; passengerTotal: number }[];
 }
+
+/** Precise navigation reference. A city reference is context, never a fallback passenger stop. */
+export interface DriverMapLocation {
+  name: string;
+  placeId: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+export interface DriverNavigation {
+  trip: DriverTrip;
+  bookings: {
+    bookingId: Id;
+    bookingNumber: string;
+    pickup: DriverMapLocation | null;
+    dropoff: DriverMapLocation | null;
+  }[];
+}
