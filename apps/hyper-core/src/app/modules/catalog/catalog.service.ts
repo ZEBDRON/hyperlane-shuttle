@@ -69,7 +69,9 @@ export class CatalogService {
       if (!id && (resource === CatalogResource.Airports || (resource === CatalogResource.Locations && values.type === 'airport'))) {
         await this.repository.write(tx, CatalogResource.Stops, {
           location_id: savedId, name: values.name, is_default: 1, active: values.active,
-          google_place_id: values.google_place_id, latitude: values.latitude, longitude: values.longitude,
+          google_place_id: values.google_place_id,
+          latitude: values.google_place_id ? null : values.latitude,
+          longitude: values.google_place_id ? null : values.longitude,
         });
       }
       return this.repository.present(await this.repository.find(tx, resource, savedId));
@@ -78,20 +80,37 @@ export class CatalogService {
 
   private async mapColumns(tx: EntityManager, resource: CatalogResource, input: LocationInput | AirportInput | CityInput | StopInput, id?: string) {
     const map = input.map;
-    if (map == null) {
+    const isLocation = resource !== CatalogResource.Stops;
+    const placeId = map?.placeId?.trim() || null;
+    const latitude = map?.latitude;
+    const longitude = map?.longitude;
+    const hasCoordinates = latitude != null && longitude != null;
+    if (!map || (isLocation && placeId && latitude == null && longitude == null && id)) {
       const existing = id ? await this.repository.find(tx, resource, id) : undefined;
-      if (existing?.google_place_id || (existing?.latitude != null && existing?.longitude != null)) {
-        return { google_place_id: existing.google_place_id ?? null, latitude: existing.latitude ?? null, longitude: existing.longitude ?? null };
+      const hasSavedReference = existing?.google_place_id || (existing?.latitude != null && existing?.longitude != null);
+      if (hasSavedReference && (!map || existing.google_place_id === placeId)) {
+        return {
+          google_place_id: existing.google_place_id ?? null,
+          latitude: existing.latitude ?? null,
+          longitude: existing.longitude ?? null,
+          ...(isLocation ? { google_coordinates_expires_at: existing.google_coordinates_expires_at ?? null } : {}),
+        };
       }
-      throw new BadRequestException('Select a precise Google Maps location or enter a latitude and longitude before saving.');
+      if (!map) throw new BadRequestException('Select a precise Google Maps location or enter a latitude and longitude before saving.');
     }
-    const placeId = map.placeId?.trim();
-    const coordinates = map.latitude != null && map.longitude != null;
-    if ((!placeId && !coordinates) || (placeId && (map.latitude != null || map.longitude != null))) {
-      throw new BadRequestException('Choose a Google place OR enter both latitude and longitude for an independent meeting pin.');
+    if ((latitude != null) !== (longitude != null) || (!placeId && !hasCoordinates) || (!isLocation && placeId && hasCoordinates)) {
+      throw new BadRequestException('Enter both latitude and longitude for a pin, or select a Google Maps place.');
     }
-    // Persist the exempt Place ID, not Google-sourced coordinates/address content.
-    return { google_place_id: placeId || null, latitude: coordinates ? map.latitude : null, longitude: coordinates ? map.longitude : null };
+    // Allow a day for scheduled cleanup before the Google coordinate cache reaches 30 days.
+    const expiresAt = placeId && hasCoordinates
+      ? new Date(Date.now() + 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 23).replace('T', ' ')
+      : null;
+    return {
+      google_place_id: placeId,
+      latitude: latitude == null ? null : Number(latitude.toFixed(8)),
+      longitude: longitude == null ? null : Number(longitude.toFixed(8)),
+      ...(isLocation ? { google_coordinates_expires_at: expiresAt } : {}),
+    };
   }
 
   private async requireLocation(tx: EntityManager, type: LocationType, id: string) {
@@ -120,10 +139,12 @@ export class CatalogService {
         return { type: 'city', name, active, ...await this.mapColumns(tx, resource, input as CityInput, id) };
       }
       case CatalogResource.Stops: {
-        const { point_type, owner_id, name, is_default } = input as StopInput;
+        const { point_type, owner_id, name, is_default, street_address, meeting_instructions } = input as StopInput;
         await this.requireLocation(tx, point_type, owner_id);
         return {
           name, is_default: is_default ? 1 : 0, active,
+          ...(street_address !== undefined ? { street_address: street_address?.trim() || null } : {}),
+          ...(meeting_instructions !== undefined ? { meeting_instructions: meeting_instructions?.trim() || null } : {}),
           ...await this.mapColumns(tx, resource, input as StopInput, id),
           location_id: owner_id,
         };

@@ -4,7 +4,7 @@ import { PaginationDto } from '../../shared/http/pagination.dto';
 import { type AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
 import {
   AttendanceInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
-  QuoteInput, RescheduleInput, StatusInput, SavedPassengerInput, bookingId,
+  PassengerTransportInput, QuoteInput, RescheduleInput, StatusInput, SavedPassengerInput, bookingId,
 } from './booking.dto';
 import { BookingsService } from './bookings.service';
 
@@ -57,6 +57,11 @@ export class PassengerWriteController {
   @HttpCode(200)
   attendance(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() input: AttendanceInput) {
     return this.bookings.attendance(request.principal, id, input);
+  }
+
+  @Patch(':id/transport')
+  transport(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() input: PassengerTransportInput) {
+    return this.bookings.transport(request.principal, id, input);
   }
 }
 

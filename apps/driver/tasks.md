@@ -110,9 +110,9 @@ Build navigation around the locations already selected during booking. A driver 
 
 - [ ] Add a mobile stop list to the trip detail, with pickup/drop-off labels, full location, meeting instructions, grouped passenger names, party sizes, and tap-to-call actions.
 - [ ] Make selecting a stop expand its details without changing the booking. Clearly label Navigate to pickup and Navigate to drop-off actions.
-- [ ] Build Google Maps URLs using the standard URL API, `api=1`, `travelmode=driving`, and `dir_action=navigate`. Supply the destination and, when available, its Place ID. Use verified coordinates or the full address as appropriate.
-- [ ] Omit the origin for current-location navigation. Let Google Maps obtain device location; do not require the driver web app to collect GPS for basic navigation.
-- [ ] Open the Maps app where supported and fall back to the browser. Handle route-preview behavior, unavailable navigation, and missing destination information without claiming navigation has started.
+- [x] Build Google Maps URLs with `api=1`, `travelmode=driving`, and `dir_action=navigate` for a saved Place ID or coordinate pair. Use a Maps search for address-only stops.
+- [x] Leave the origin unset so Google Maps can use the device’s current location.
+- [x] Use a universal link that opens the Maps app where supported and falls back to the browser. Google Maps controls route preview. Offer a dispatch link when destination data is unavailable.
 - [ ] Navigate one stop at a time instead of relying on a long multi-waypoint URL. Keep passenger names, phone numbers, and booking references out of Maps URLs.
 - [ ] On return to the driver app, refresh assignment, bookings, and progress. Opening Maps or returning from it must never automatically mark attendance, pickup, or drop-off complete.
 

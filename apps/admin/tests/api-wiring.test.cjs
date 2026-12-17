@@ -394,6 +394,11 @@ test('stop edits map the selected owner', async () => {
   stop.item.set({ id: '3', name: 'Village', point_type: 'city', location_id: '9', address: 'Main St', active: true, is_default: true });
   stop.ngOnInit(); stop.selectMap({ placeId: 'test-place' }); await stop.save();
   assert.equal(writes[0][1].owner_id, '9'); assert.equal(writes[0][1].is_default, true);
+  stop.values.street_address = ' 100 Main Street ';
+  stop.values.meeting_instructions = ' Meet in the lobby ';
+  await stop.save();
+  assert.equal(writes[1][1].street_address, '100 Main Street');
+  assert.equal(writes[1][1].meeting_instructions, 'Meet in the lobby');
   stop.changed('point_type'); assert.equal(stop.values.owner_id, '');
 });
 
@@ -621,7 +626,7 @@ test('Google Places resolves a durable precise place reference and supports poin
   await places.search('Hotel', 'point', token);
   assert.equal(requests[2].includedPrimaryTypes, undefined);
   const selection = await places.selection({ placeId: 'city-place', mainText: { text: 'Prince Rupert' }, toPlace: () => ({ displayName: 'Prince Rupert, BC, Canada', location: { lat: () => 54.315, lng: () => -130.32 }, fetchFields: async options => fields.push(options) }) });
-  assert.deepEqual(plain(selection), { name: 'Prince Rupert', placeId: 'city-place' });
+  assert.deepEqual(plain(selection), { name: 'Prince Rupert', placeId: 'city-place', latitude: 54.315, longitude: -130.32 });
   assert.deepEqual(plain(fields), [{ fields: ['displayName', 'location'] }]);
   await assert.rejects(places.selection({ placeId: 'no-pin', toPlace: () => ({ fetchFields: async () => {} }) }), /precise map location/);
 });
@@ -883,11 +888,54 @@ test('independent coordinates replace Google references and require both valid v
 });
 
 test('autocomplete emits a place reference and invalidates it when the name is edited', async () => {
-  const { LocationNameInput } = load('location-name-input.ts', { configured: false, selection: async () => ({ name: 'Airport', placeId: 'airport-place' }) });
+  const { LocationNameInput } = load('location-name-input.ts', { configured: false, selection: async () => ({ name: 'Airport', placeId: 'airport-place', latitude: 54.46, longitude: -128.58 }) });
   const field = new LocationNameInput(); const references = [];
   field.mapSelected.emit = value => references.push(plain(value));
   await field.choose({ placeId: 'airport-place' });
-  assert.deepEqual(references[0], { placeId: 'airport-place' });
+  assert.deepEqual(references[0], { placeId: 'airport-place', latitude: 54.46, longitude: -128.58 });
   field.typed('Another airport'); field.ngOnDestroy();
   assert.equal(references.at(-1), null);
+});
+
+
+test('pickup place selection autofills coordinates while saving the durable Google reference', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
+  const editor = new CatalogEditor(); editor.resource.set('stops'); editor.allowed.set(true); editor.ngOnInit();
+  Object.assign(editor.values, { name: 'Hotel entrance', point_type: 'city', owner_id: '9' });
+  editor.selectMap({ placeId: 'hotel-place', latitude: 54.05, longitude: -128.65 });
+  assert.equal(editor.mapLatitude, 54.05); assert.equal(editor.mapLongitude, -128.65);
+  await editor.save();
+  assert.deepEqual(plain(writes[0][1].map), { placeId: 'hotel-place' });
+  editor.useManualPin();
+  assert.equal(editor.coordinatesEditing, true);
+  assert.equal(editor.mapPlaceId, 'hotel-place'); assert.equal(editor.mapLatitude, 54.05); assert.equal(editor.mapLongitude, -128.65);
+  assert.equal(editor.mapReady, true);
+  editor.mapLatitude = 54.06; editor.coordinatesChanged(); await editor.save();
+  assert.deepEqual(plain(writes[1][1].map), { latitude: 54.06, longitude: -128.65 });
+});
+
+
+test('reopening a Google-selected location restores and saves both coordinates with the Place ID', async () => {
+  const writes = [];
+  const { CatalogEditor } = load('catalog-editor.ts', {
+    saveCatalog: async (...args) => writes.push(args),
+    coordinates: async id => {
+      assert.equal(id, 'city-place');
+      return { latitude: 54.05, longitude: -128.65 };
+    },
+  });
+  const editor = new CatalogEditor();
+  editor.resource.set('locations');
+  editor.allowed.set(true);
+  editor.item.set({ id: '9', name: 'Kitimat', type: 'city', active: true, google_place_id: 'city-place' });
+  editor.ngOnInit();
+  editor.ngAfterViewInit();
+  await new Promise(resolve => setImmediate(resolve));
+  editor.useManualPin();
+  assert.equal(editor.mapLatitude, 54.05);
+  assert.equal(editor.mapLongitude, -128.65);
+  assert.equal(editor.mapPlaceId, 'city-place');
+  await editor.save();
+  assert.deepEqual(plain(writes[0][1].map), { placeId: 'city-place', latitude: 54.05, longitude: -128.65 });
 });

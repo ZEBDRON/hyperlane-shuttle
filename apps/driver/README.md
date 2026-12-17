@@ -4,7 +4,7 @@ Run `npm run hyper-core:dev` and `npx nx serve driver` from the repository root,
 
 Drivers sign in with a six-digit SMS code. Successful sign-in creates a persistent session lasting 15 days from sign-in, including across browser restarts. Activity does not extend this deadline; signing out, deactivation, or revoked access ends the session earlier. Existing sessions receive the longer lifetime on the next sign-in. My trips opens on the current Pacific service date and includes published assignments with zero bookings. Drivers can pick an upcoming date or look back up to 30 calendar days. The calendar and departure times use `America/Vancouver` regardless of device timezone. Draft trips stay in Admin.
 
-Signed-in drivers can open an assigned trip directly, view the vehicle and capacity, and see confirmed booking references and party sizes in the read-only manifest. The boarding window and attendance controls are tracked in [tasks.md](tasks.md).
+Signed-in drivers can open an assigned trip directly, view the vehicle and capacity, and see the confirmed passengers grouped by their booked pickup and drop-off stops. Drivers can record passenger progress on open and departed trips. See [tasks.md](tasks.md) for the remaining driver work.
 
 ## Provision a driver
 
@@ -30,4 +30,10 @@ To revoke access, a superadmin calls `PUT /api/v1/admin/accounts/:id/active` wit
 
 ### Navigation location data
 
-After applying the catalog map migration, `GET /api/v1/driver/trips/:tripId/navigation` returns the assigned trip and confirmed bookings' pickup/drop-off names, Google Place IDs, or coordinate pins. Custom address snapshots take precedence over standard points. Missing pins stay explicit; the API never substitutes a city centre. Navigation buttons and route planning remain tracked in [tasks.md](tasks.md).
+For existing databases, apply `20261214-catalog-map-locations.sql` and `20261214-driver-stop-progress.sql` before deploying Hyper Core. In Admin, use the pickup-point editor to enter the street address and meeting instructions for a named stop.
+
+The trip screen groups confirmed bookings by their booked stops. Pickups come before drop-offs, with shared stops grouped in booking order within each leg.
+
+The Navigate links use [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) and require no API key. They request driving navigation to the saved Place ID or meeting pin. Google Maps uses the device’s location when available and may show a route preview. The link opens the Maps app where supported and falls back to the browser. Address-only stops open a Maps search. Stops without an address or map reference offer a dispatch link.
+
+`GET /api/v1/driver/trips/:tripId/navigation` returns the assigned trip's confirmed parties, passenger contacts and transport progress. `PATCH /api/v1/passengers/:id/transport` records pickup or drop-off with the booking revision and trip ID. Pickup uses the existing check-in status, and drop-off records a separate timestamp and audit entry.

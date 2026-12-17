@@ -32,6 +32,8 @@ export class StopInput extends NamedInput {
   @IsIn(locationTypes) point_type: LocationType;
   @Matches(id) owner_id: string;
   @IsBoolean() is_default: boolean;
+  @IsOptional() @IsString() @MaxLength(255) street_address?: string | null;
+  @IsOptional() @IsString() @MaxLength(500) meeting_instructions?: string | null;
 }
 
 export class VehicleInput extends ActiveInput {

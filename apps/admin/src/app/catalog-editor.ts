@@ -1,8 +1,9 @@
+import { GooglePlaces } from './google-places';
 import { AfterViewInit, OnInit, Component, ElementRef, ViewChild, inject, input, output, signal } from '@angular/core';
 import { LocationNameInput } from './location-name-input';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { AdminApi, CatalogItem, CatalogResource, Driver, Location, Vehicle } from './admin-api';
+import { AdminApi, CatalogItem, CatalogResource, Driver, Location, PickupPoint, Vehicle } from './admin-api';
 type Values = Record<string, string | number | boolean>;
 interface Field {
     key: string;
@@ -46,24 +47,62 @@ interface Field {
               <app-location-name-input inputId="stop-map-search" name="mapSearch" [(ngModel)]="mapSearch" locationType="point" [disabled]="busy()" (mapSelected)="selectMap($event)" (selectionPending)="placeSelecting.set($event)" />
             }
             @if (mapReady) { <p class="map-confirmed"><i class="pi pi-map-marker"></i> {{ mapPlaceId ? 'Google Maps location selected.' : 'Coordinate pin entered.' }} <a [href]="mapUrl" target="_blank" rel="noopener noreferrer">View on Google Maps</a></p> }
-            <p class="editor-help">For a specific entrance or independently known meeting pin, enter both coordinates below. This replaces the Google place selection.</p>
-            <label for="map-latitude">Latitude</label><input id="map-latitude" name="mapLatitude" type="number" step="any" min="-90" max="90" [(ngModel)]="mapLatitude" (ngModelChange)="coordinatesChanged()" [disabled]="busy()">
-            <label for="map-longitude">Longitude</label><input id="map-longitude" name="mapLongitude" type="number" step="any" min="-180" max="180" [(ngModel)]="mapLongitude" (ngModelChange)="coordinatesChanged()" [disabled]="busy()">
+            <p class="editor-help">{{ mapPlaceId && !coordinatesEditing ? 'Coordinates from Google Maps are locked to prevent accidental changes.' : 'Adjust the coordinates below to set the meeting pin.' }}</p>
+            <label for="map-latitude">Latitude</label><input id="map-latitude" name="mapLatitude" type="number" step="any" min="-90" max="90" [(ngModel)]="mapLatitude" (ngModelChange)="coordinatesChanged()" [readonly]="!!mapPlaceId && !coordinatesEditing" [disabled]="busy()">
+            <label for="map-longitude">Longitude</label><input id="map-longitude" name="mapLongitude" type="number" step="any" min="-180" max="180" [(ngModel)]="mapLongitude" (ngModelChange)="coordinatesChanged()" [readonly]="!!mapPlaceId && !coordinatesEditing" [disabled]="busy()">
+            @if (mapPlaceId && !coordinatesEditing) { <button type="button" class="button manual-pin-button" [disabled]="busy() || placeSelecting()" (click)="useManualPin()"><i class="pi pi-pencil" aria-hidden="true"></i> Edit coordinates</button> }
+            @if (loadingCoordinates()) { <p class="editor-help" role="status">Loading coordinates…</p> }
+            @if (mapPlaceId && coordinatesUnavailable()) { <p class="editor-help" role="status">Coordinates could not be loaded. Select the place again or enter a pin.</p> }
             @if (!mapReady) { <p class="editor-help">Select a Google Maps suggestion or enter both coordinates before saving.</p> }
           </fieldset>
         }
         @if (resource() !== 'trips') { <label class="checkbox-label"><input name="active" type="checkbox" [(ngModel)]="values['active']" [disabled]="busy()"> Active</label> }
-        @if (resource() === 'stops') { <label class="checkbox-label"><input name="is_default" type="checkbox" [(ngModel)]="values['is_default']" [disabled]="busy()"> Default pickup point</label> }
+        @if (resource() === 'stops') {
+          <label for="stop-street-address">Stop address</label><input id="stop-street-address" name="street_address" maxlength="255" [(ngModel)]="values['street_address']" [disabled]="busy()">
+          <label for="stop-meeting-instructions">Meeting instructions</label><input id="stop-meeting-instructions" name="meeting_instructions" maxlength="500" [(ngModel)]="values['meeting_instructions']" [disabled]="busy()">
+          <label class="checkbox-label"><input name="is_default" type="checkbox" [(ngModel)]="values['is_default']" [disabled]="busy()"> Default pickup point</label>
+        }
 
         @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
-        <div class="editor-actions"><button type="button" class="button" [disabled]="busy()" (click)="close()">Cancel</button><button class="button primary" [disabled]="busy() || placeSelecting() || !form.valid || !allowed() || (needsMap && !mapReady)">{{ busy() ? 'Saving…' : item() ? 'Save changes' : 'Create ' + singular }}</button></div>
+        <div class="editor-actions"><button type="button" class="button" [disabled]="busy()" (click)="close()">Cancel</button><button class="button primary" [disabled]="busy() || placeSelecting() || loadingCoordinates() || !form.valid || !allowed() || (needsMap && !mapReady)">{{ busy() ? 'Saving…' : item() ? 'Save changes' : 'Create ' + singular }}</button></div>
       </form>
     </dialog>
   `,
-    styles: [`:host{display:contents} dialog input:not([type=checkbox]){display:block;width:100%;padding:10px;font:inherit;font-size:12px;color:var(--ink,#0f172a);border:1px solid #a8b6c8;border-radius:6px}dialog form{border:0;margin:0}dialog .checkbox-label{display:flex;align-items:center;gap:8px}dialog .checkbox-label input{width:auto}dialog select:disabled{opacity:.7}dialog p{margin-top:14px}.editor-help{color:var(--muted,#526277);font-size:13px;line-height:1.6}.map-location-fields{margin:20px 0;padding:14px;border:1px solid #a8b6c8;border-radius:8px;min-width:0}.map-confirmed{font-size:13px;color:#063970}.editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}`],
+    styles: [`
+      :host { display: contents; }
+      .editor-dialog { padding: 28px; }
+      .editor-dialog form { border: 0; margin: 20px 0 0; }
+      .editor-dialog label { display: block; margin: 18px 0 8px; font-size: 13px; }
+      .editor-dialog input:not([type=checkbox]), .editor-dialog select, .editor-dialog textarea {
+        display: block; box-sizing: border-box; width: 100%; min-height: 44px;
+        padding: 12px; font: inherit; font-size: 13px; color: var(--ink,#0f172a);
+        border: 1px solid #a8b6c8; border-radius: 8px;
+      }
+      .editor-dialog input[readonly] { background: #f1f5f9; color: var(--muted,#526277); cursor: default; appearance: textfield; }
+      .editor-dialog input[readonly]::-webkit-inner-spin-button, .editor-dialog input[readonly]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+      #map-latitude, #map-longitude { appearance: textfield; }
+      #map-latitude::-webkit-inner-spin-button, #map-latitude::-webkit-outer-spin-button, #map-longitude::-webkit-inner-spin-button, #map-longitude::-webkit-outer-spin-button { appearance: none; margin: 0; }
+      .manual-pin-button { margin-top: 14px; }
+      .editor-dialog .checkbox-label { display: flex; align-items: center; gap: 10px; margin: 18px 0; }
+      .editor-dialog .checkbox-label input { width: auto; margin: 0; }
+      .editor-dialog select:disabled { opacity: .7; }
+      .editor-help { margin: 12px 0 0; color: var(--muted,#526277); font-size: 13px; line-height: 1.6; }
+      .map-location-fields { margin: 24px 0; padding: 8px 16px 18px; border: 1px solid #a8b6c8; border-radius: 8px; min-width: 0; }
+      .map-location-fields legend { padding: 0 6px; font-size: 13px; }
+      .map-location-fields > label:first-of-type { margin-top: 10px; }
+      .editor-dialog .map-confirmed { margin: 14px 0 0; font-size: 13px; color: #063970; }
+      .editor-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding-top: 20px; margin-top: 24px; border-top: 1px solid var(--line,#e2e8f0); }
+      .editor-dialog .editor-actions .button { width: auto; min-height: 44px; margin: 0; padding: 12px 18px; }
+      @media (max-width: 540px) {
+        .editor-dialog { padding: 20px; }
+        .map-location-fields { padding: 8px 12px 16px; }
+        .editor-dialog .editor-actions .button { flex: 1; }
+      }
+    `],
 })
 export class CatalogEditor implements OnInit, AfterViewInit {
     private readonly api = inject(AdminApi);
+    private readonly places = inject(GooglePlaces);
     @ViewChild('dialog')
     dialog?: ElementRef<HTMLDialogElement>;
     readonly resource = input.required<CatalogResource>();
@@ -80,12 +119,17 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     readonly busy = signal(false);
     readonly error = signal('');
     readonly placeSelecting = signal(false);
+    readonly coordinatesUnavailable = signal(false);
+    readonly loadingCoordinates = signal(false);
     values: Values = {};
     mapPlaceId = '';
     mapSearch = '';
+    coordinatesEditing = false;
+    private freshGoogleCoordinates = false;
     mapLatitude: number | null = null;
     mapLongitude: number | null = null;
-    get needsMap() { return ['locations', 'airports', 'cities', 'stops'].includes(this.resource()); }
+    get isNetworkLocation() { return ['locations', 'airports', 'cities'].includes(this.resource()); }
+    get needsMap() { return this.isNetworkLocation || this.resource() === 'stops'; }
     get mapReady() {
         return !!this.mapPlaceId || (this.mapLatitude != null && this.mapLongitude != null &&
             Number.isFinite(this.mapLatitude) && Number.isFinite(this.mapLongitude) &&
@@ -96,11 +140,22 @@ export class CatalogEditor implements OnInit, AfterViewInit {
         url.search = new URLSearchParams({ api: '1', query: this.mapPlaceId ? String(this.values['name'] || this.mapSearch || 'Location') : `${this.mapLatitude},${this.mapLongitude}`, ...(this.mapPlaceId ? { query_place_id: this.mapPlaceId } : {}) }).toString();
         return url.toString();
     }
-    selectMap(map: { placeId: string } | null) {
+    selectMap(map: { placeId: string; latitude?: number; longitude?: number } | null) {
+        this.coordinatesEditing = false;
+        this.coordinatesUnavailable.set(false);
         this.mapPlaceId = map?.placeId || '';
-        this.mapLatitude = null; this.mapLongitude = null;
+        this.mapLatitude = map?.latitude ?? null; this.mapLongitude = map?.longitude ?? null;
+        this.freshGoogleCoordinates = this.mapLatitude != null && this.mapLongitude != null;
     }
-    coordinatesChanged() { this.mapPlaceId = ''; }
+    useManualPin() {
+        this.coordinatesEditing = true;
+        this.coordinatesUnavailable.set(false);
+        this.error.set('');
+    }
+    coordinatesChanged() {
+        this.mapPlaceId = '';
+        this.freshGoogleCoordinates = false;
+    }
 
     get singular() { return ({ locations: 'location', airports: 'airport', cities: 'city', stops: 'pickup point', vehicles: 'vehicle', trips: 'trip' })[this.resource()]; }
     private options(rows: {
@@ -143,6 +198,8 @@ export class CatalogEditor implements OnInit, AfterViewInit {
     ngOnInit() {
         const item = this.item() as unknown as Record<string, string | number | boolean | null> | null;
         this.values = { active: true };
+        this.freshGoogleCoordinates = false;
+        this.coordinatesEditing = false;
         this.mapPlaceId = String(item?.['google_place_id'] || '');
         this.mapLatitude = item?.['latitude'] != null ? Number(item['latitude']) : null;
         this.mapLongitude = item?.['longitude'] != null ? Number(item['longitude']) : null;
@@ -161,6 +218,8 @@ export class CatalogEditor implements OnInit, AfterViewInit {
             if (this.resource() === 'stops') {
                 this.values['is_default'] = !!item['is_default'];
                 this.values['owner_id'] = String(item['location_id'] || '');
+                this.values['street_address'] = item['street_address'] ?? '';
+                this.values['meeting_instructions'] = item['meeting_instructions'] ?? '';
             }
             if (this.resource() === 'trips') {
                 this.values['fare_dollars'] = Number(item['fare_cents'] || 0) / 100;
@@ -169,8 +228,28 @@ export class CatalogEditor implements OnInit, AfterViewInit {
                 this.values['estimated_departure_at'] = String(item['estimated_departure_at'] || '').replace(' ', 'T').slice(0, 16);
             }
         }
+        if (this.needsMap && this.mapPlaceId && (this.mapLatitude == null || this.mapLongitude == null)) {
+            void this.restoreCoordinates(this.mapPlaceId);
+        }
     }
     ngAfterViewInit() { this.dialog?.nativeElement.showModal(); }
+    private async restoreCoordinates(placeId: string) {
+        this.loadingCoordinates.set(true);
+        try {
+            const { latitude, longitude } = await this.places.coordinates(placeId);
+            if (this.mapPlaceId === placeId && !this.coordinatesEditing && this.mapLatitude == null && this.mapLongitude == null) {
+                this.mapLatitude = latitude;
+                this.mapLongitude = longitude;
+                this.freshGoogleCoordinates = true;
+            }
+        } catch {
+            if (this.mapPlaceId === placeId && !this.coordinatesEditing && this.mapLatitude == null && this.mapLongitude == null) {
+                this.coordinatesUnavailable.set(true);
+            }
+        } finally {
+            this.loadingCoordinates.set(false);
+        }
+    }
     changed(key: string) {
         if (key === 'type') this.selectMap(null);
         if (key === 'point_type') { this.values['owner_id'] = ''; this.selectMap(null); this.mapSearch = ''; }
@@ -186,7 +265,7 @@ export class CatalogEditor implements OnInit, AfterViewInit {
         this.close(); }
     close() { this.dialog?.nativeElement.close(); this.closed.emit(); }
     async save() {
-        if (!this.allowed() || this.busy() || this.placeSelecting())
+        if (!this.allowed() || this.busy() || this.placeSelecting() || this.loadingCoordinates())
             return;
         if (this.needsMap && !this.mapReady) { this.error.set('Select a precise map location or enter valid latitude and longitude.'); return; }
         const payload: Record<string, unknown> = this.resource() === 'trips' ? { estimated_departure_at: null } : { active: !!this.values['active'] };
@@ -211,9 +290,24 @@ export class CatalogEditor implements OnInit, AfterViewInit {
             else if (value !== '' && value != null)
                 payload[field.key] = typeof value === 'string' ? value.trim() : value;
         }
-        if (this.needsMap) payload['map'] = this.mapPlaceId ? { placeId: this.mapPlaceId } : { latitude: this.mapLatitude, longitude: this.mapLongitude };
-        if (this.resource() === 'stops')
+        if (this.needsMap) {
+            const coordinates = { latitude: this.mapLatitude, longitude: this.mapLongitude };
+            if (!this.mapPlaceId) {
+                payload['map'] = coordinates;
+            } else if (this.isNetworkLocation && this.freshGoogleCoordinates) {
+                payload['map'] = { placeId: this.mapPlaceId, ...coordinates };
+            } else {
+                payload['map'] = { placeId: this.mapPlaceId };
+            }
+        }
+        if (this.resource() === 'stops') {
             payload['is_default'] = !!this.values['is_default'];
+            const existing = this.item() as PickupPoint | null;
+            for (const key of ['street_address', 'meeting_instructions'] as const) {
+                const value = String(this.values[key] ?? '').trim() || null;
+                if (value !== (existing?.[key] ?? null)) payload[key] = value;
+            }
+        }
         this.busy.set(true);
         this.error.set('');
         try {

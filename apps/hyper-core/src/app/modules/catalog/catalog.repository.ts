@@ -12,11 +12,16 @@ export enum CatalogResource {
   Trips = 'trips',
 }
 
+const locationColumns = ['id', 'type', 'name', 'active', 'google_place_id', 'google_coordinates_expires_at',
+  ...['latitude', 'longitude'].map(column =>
+    `CASE WHEN google_coordinates_expires_at <= UTC_TIMESTAMP(3) THEN NULL ELSE ${column} END AS ${column}`),
+].join(',');
+
 const tables: Record<CatalogResource, { name: string; columns: string }> = {
-  locations: { name: 'shuttle_locations', columns: 'id,type,name,active,google_place_id,latitude,longitude' },
-  airports: { name: 'shuttle_locations', columns: 'id,type,name,active,google_place_id,latitude,longitude' },
-  cities: { name: 'shuttle_locations', columns: 'id,type,name,active,google_place_id,latitude,longitude' },
-  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,name,is_default,active,google_place_id,latitude,longitude' },
+  locations: { name: 'shuttle_locations', columns: locationColumns },
+  airports: { name: 'shuttle_locations', columns: locationColumns },
+  cities: { name: 'shuttle_locations', columns: locationColumns },
+  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,name,is_default,active,google_place_id,latitude,longitude,street_address,meeting_instructions' },
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
@@ -90,7 +95,9 @@ export class CatalogRepository {
     // Keep staff assignments out of the public schedule.
     const selection = publicRead && resource === CatalogResource.Trips
       ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,estimated_departure_at'
-      : columns;
+      : publicRead && resource === CatalogResource.Stops
+        ? 'id,location_id,name,is_default,active,google_place_id,latitude,longitude'
+        : columns;
     const staffJoins = !publicRead ? 'LEFT JOIN shuttle_drivers trip_driver ON trip_driver.id=t.driver_id LEFT JOIN shuttle_vehicles trip_vehicle ON trip_vehicle.id=t.vehicle_id' : '';
     const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins} ${staffJoins}` : resource === CatalogResource.Stops ? `${name} p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id` : name;
     let projectedSelection = resource === CatalogResource.Trips ? this.tripSelection(selection) : resource === CatalogResource.Stops ? this.stopSelection(selection) : selection;
@@ -151,6 +158,7 @@ export class CatalogRepository {
 
   present(row: CatalogRow) {
     const result: CatalogRow = { ...row };
+    delete result.google_coordinates_expires_at;
     for (const [key, value] of Object.entries(result)) {
       if (value != null && (key === 'id' || key.endsWith('_id'))) result[key] = String(value);
       if (key === 'remaining_seats') result[key] = value == null ? null : Number(value);

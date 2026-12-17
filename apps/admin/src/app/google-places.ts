@@ -2,13 +2,20 @@ import { Injectable } from '@angular/core';
 import { environment } from '../environments/environment';
 import type { LocationType } from './admin-api';
 
+interface GooglePlace {
+    displayName?: string;
+    location?: { lat(): number; lng(): number };
+    fetchFields(options: { fields: string[] }): Promise<unknown>;
+}
+
 export interface PlacePrediction {
     placeId: string;
     mainText?: { text: string };
     secondaryText?: { text: string };
-    toPlace(): { displayName?: string; location?: { lat(): number; lng(): number }; fetchFields(options: { fields: string[] }): Promise<unknown> };
+    toPlace(): GooglePlace;
 }
 interface PlacesLibrary {
+    Place: new (options: { id: string }) => GooglePlace;
     AutocompleteSessionToken: new () => object;
     AutocompleteSuggestion: {
         fetchAutocompleteSuggestions(request: { input: string; sessionToken: object; includedPrimaryTypes?: string[]; language: string; region: string }): Promise<{ suggestions: { placePrediction?: PlacePrediction }[] }>;
@@ -88,12 +95,28 @@ export class GooglePlaces {
         });
         return suggestions.flatMap(suggestion => suggestion.placePrediction ? [suggestion.placePrediction] : []);
     }
-    async selection(prediction: PlacePrediction): Promise<{ name: string; placeId: string }> {
+    async selection(prediction: PlacePrediction): Promise<{ name: string; placeId: string; latitude: number; longitude: number }> {
         const place = prediction.toPlace();
         await place.fetchFields({ fields: ['displayName', 'location'] });
-        const latitude = place.location?.lat(), longitude = place.location?.lng();
-        if (!prediction.placeId || !Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('Google did not return a precise map location.');
-        // Coordinates are used transiently to validate selection; retain the durable Place ID only.
-        return { name: (prediction.mainText?.text || place.displayName || '').trim(), placeId: prediction.placeId };
+        if (!prediction.placeId) throw new Error('Google did not return a place reference.');
+        return {
+            name: (prediction.mainText?.text || place.displayName || '').trim(),
+            placeId: prediction.placeId,
+            ...this.readCoordinates(place),
+        };
+    }
+    async coordinates(placeId: string) {
+        const { Place } = await this.load();
+        const place = new Place({ id: placeId });
+        await place.fetchFields({ fields: ['location'] });
+        return this.readCoordinates(place);
+    }
+    private readCoordinates(place: GooglePlace) {
+        const latitude = place.location?.lat();
+        const longitude = place.location?.lng();
+        if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+            throw new Error('Google did not return a precise map location.');
+        }
+        return { latitude, longitude };
     }
 }

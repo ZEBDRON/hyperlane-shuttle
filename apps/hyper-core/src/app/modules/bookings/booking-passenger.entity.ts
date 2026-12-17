@@ -10,6 +10,7 @@ export const bookingPassengerEntity = tableSchema('shuttle_booking_passengers', 
   checkin_status: { type: 'enum', enum: ['pending','checked_in','no_show','cancelled'] },
   checked_by_driver_id: { type: 'int', nullable: true },
   checked_at: { type: 'datetime', nullable: true },
+  dropped_off_at: { type: 'datetime', nullable: true },
   created_at: { type: 'timestamp', nullable: true },
 }, {
   indices: [

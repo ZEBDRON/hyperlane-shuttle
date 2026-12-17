@@ -4,6 +4,8 @@ export const pickupPointEntity = tableSchema('shuttle_pickup_points', {
   id: { type: 'int', primary: true, generated: 'increment' },
   location_id: { type: 'int' },
   name: { type: 'varchar', length: 255 },
+  street_address: { type: 'varchar', length: 255, nullable: true },
+  meeting_instructions: { type: 'varchar', length: 500, nullable: true },
   google_place_id: { type: 'varchar', length: 255, nullable: true },
   latitude: { type: 'decimal', precision: 10, scale: 8, nullable: true },
   longitude: { type: 'decimal', precision: 11, scale: 8, nullable: true },

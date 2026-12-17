@@ -84,14 +84,9 @@
         }
         <div><dt>Confirmed passengers</dt><dd>{{ selected.confirmedPassengers }}</dd></div>
       </dl>
-      @if (details.bookings.length) {
-        <ul class="manifest-list" aria-label="Booking references">
-          @for (booking of details.bookings; track booking.bookingNumber) {
-            <li><strong>{{ booking.bookingNumber }}</strong><span>{{ booking.passengerTotal }} {{ booking.passengerTotal === 1 ? 'passenger' : 'passengers' }}</span></li>
-          }
-        </ul>
-      }
     </section>
+    <app-driver-stop-list [navigation]="details" [busy]="loading() || savingProgress() || savingDeparture()"
+      [error]="progressError()" (progress)="saveProgress($event)" />
   } @else if (schedule(); as trips) {
     @if (trips.items.length) {
       <ul class="trip-list">

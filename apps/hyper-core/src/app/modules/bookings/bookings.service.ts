@@ -12,7 +12,7 @@ import { enqueue, idempotent } from '../../shared/database/commands';
 import { assertTransition } from '../../shared/database/transitions';
 import {
   AttendanceInput, BookerInput, CancelBookingInput, CreateBookingInput, EditBookingInput, EditTravellerInput,
-  QuoteInput, RescheduleInput, StatusInput, bookingId,
+  PassengerTransportInput, QuoteInput, RescheduleInput, StatusInput, bookingId,
 } from './booking.dto';
 import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
 import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
@@ -374,9 +374,37 @@ export class BookingsService {
       const regular = passenger.checkin_status === 'pending' && ['checked_in', 'no_show'].includes(input.status);
       if (!regular && (!dispatch || !input.reason)) throw new ForbiddenException('Attendance corrections require dispatch and a reason');
       await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status=?,checked_by_driver_id=?,
-        checked_at=IF(?='pending',NULL,UTC_TIMESTAMP()) WHERE id=? AND booking_id=?`,
+        checked_at=IF(?='pending',NULL,UTC_TIMESTAMP()),dropped_off_at=NULL WHERE id=? AND booking_id=?`,
       [input.status, dispatch || input.status === 'pending' ? null : actor.id, input.status, passengerId, booking.id]);
       await this.audit(tx, String(booking.id), actor.id, 'attendance', { passengerId, from: passenger.checkin_status, to: input.status, reason: input.reason });
+    });
+  }
+
+  transport(actor: AccountProfile, passengerId: string, input: PassengerTransportInput) {
+    if (actor.role !== 'driver') throw new ForbiddenException();
+    return this.passengerMutation(actor, passengerId, input.revision, true, async (tx, booking) => {
+      if (String(booking.trip_id) !== input.tripId || booking.status !== BookingStatus.Confirmed) {
+        throw new ConflictException('This passenger is no longer on the confirmed trip manifest');
+      }
+      // mutate already holds the trip row lock and checked the current assignment.
+      const [trip] = await tx.query('SELECT status FROM shuttle_trips WHERE id=?', [booking.trip_id]);
+      if (!['open', 'departed'].includes(trip?.status)) throw new ConflictException('Passenger progress can only be recorded on an open or departed trip');
+      const [passenger] = await tx.query(
+        'SELECT checkin_status,dropped_off_at FROM shuttle_booking_passengers WHERE id=? AND booking_id=? FOR UPDATE',
+        [passengerId, booking.id],
+      );
+      if (!passenger) throw new NotFoundException('Passenger not found');
+      if (input.action === 'pickup') {
+        if (passenger.checkin_status !== 'pending') throw new ConflictException('This passenger’s pickup has already been resolved');
+        await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status='checked_in',checked_by_driver_id=?,
+          checked_at=UTC_TIMESTAMP() WHERE id=? AND booking_id=?`, [actor.id, passengerId, booking.id]);
+      } else {
+        if (passenger.checkin_status !== 'checked_in' || passenger.dropped_off_at) {
+          throw new ConflictException('Only a picked-up passenger awaiting drop-off can be dropped off');
+        }
+        await tx.query('UPDATE shuttle_booking_passengers SET dropped_off_at=UTC_TIMESTAMP() WHERE id=? AND booking_id=?', [passengerId, booking.id]);
+      }
+      await this.audit(tx, String(booking.id), actor.id, 'transport', { passengerId, tripId: input.tripId, action: input.action });
     });
   }
 

@@ -7,6 +7,7 @@ export const locationEntity = tableSchema('shuttle_locations', {
   google_place_id: { type: 'varchar', length: 255, nullable: true },
   latitude: { type: 'decimal', precision: 10, scale: 8, nullable: true },
   longitude: { type: 'decimal', precision: 11, scale: 8, nullable: true },
+  google_coordinates_expires_at: { type: 'datetime', precision: 3, nullable: true },
   active: { type: 'tinyint', width: 1 },
   created_at: { type: 'timestamp', nullable: true },
 }, {

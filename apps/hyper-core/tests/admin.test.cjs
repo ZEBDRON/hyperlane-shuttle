@@ -521,9 +521,9 @@ test('custom stops charge the advertised $20 in either city and direction', asyn
 test('location writes include precise map reference and reject removed metadata', async () => {
   const { service, writes } = tripFixture();
   await service.save(CatalogResource.Airports, { name: 'Terrace Airport', active: true, map: { placeId: 'test-place' } });
-  assert.deepEqual(writes[0].values, { type: 'airport', name: 'Terrace Airport', active: 1, google_place_id: 'test-place', latitude: null, longitude: null });
+  assert.deepEqual(writes[0].values, { type: 'airport', name: 'Terrace Airport', active: 1, google_place_id: 'test-place', latitude: null, longitude: null, google_coordinates_expires_at: null });
   await service.save(CatalogResource.Cities, { name: 'Kitimat', active: true, map: { placeId: 'test-place' } });
-  assert.deepEqual(writes[2].values, { type: 'city', name: 'Kitimat', active: 1, google_place_id: 'test-place', latitude: null, longitude: null });
+  assert.deepEqual(writes[2].values, { type: 'city', name: 'Kitimat', active: 1, google_place_id: 'test-place', latitude: null, longitude: null, google_coordinates_expires_at: null });
   for (const resource of [CatalogResource.Airports, CatalogResource.Cities]) {
     for (const metadata of [{ code: 'YXT' }, { region_name: 'BC' }, { airport_id: '1' }]) {
       await assert.rejects(service.save(resource, { name: 'Test', active: true, ...metadata }), e => e.getStatus() === 400);
@@ -1654,7 +1654,7 @@ test('location and pickup writes require map data, retain existing references an
     const input = resource === CatalogResource.Stops ? { name: 'Entrance', active: true, owner_id: '9', point_type: 'city', is_default: false }
       : { name: 'Place', active: true, ...(resource === CatalogResource.Locations ? { type: 'city' } : {}) };
     await assert.rejects(service.save(resource, input), error => error.getStatus() === 400);
-    for (const map of [{}, { latitude: 50 }, { latitude: 91, longitude: 1 }, { latitude: 1, longitude: -181 }, { placeId: 'pin', latitude: 50, longitude: 10 }, { placeId: 12 }]) {
+    for (const map of [{}, { latitude: 50 }, { latitude: 91, longitude: 1 }, { latitude: 1, longitude: -181 }, { placeId: 'pin', latitude: 50 }, { placeId: 12 }]) {
       await assert.rejects(service.save(resource, { ...input, map }), error => error.getStatus() === 400);
     }
     await service.save(resource, { ...input, map: { placeId: 'precise-place' } });
@@ -1662,9 +1662,22 @@ test('location and pickup writes require map data, retain existing references an
     assert.equal(writes[0].latitude, null);
     await service.save(resource, input, '42'); // An unchanged saved reference survives a metadata-only update.
     assert.equal(writes.at(-1).google_place_id, 'precise-place');
-    await service.save(resource, { ...input, map: { latitude: 0, longitude: 0 } }, '42');
+    const googleMap = { placeId: 'precise-place', latitude: 54.05, longitude: -128.65 };
+    if (resource === CatalogResource.Stops) {
+      await assert.rejects(service.save(resource, { ...input, map: googleMap }, '42'), { status: 400 });
+    } else {
+      await service.save(resource, { ...input, map: googleMap }, '42');
+      const expiry = writes.at(-1).google_coordinates_expires_at;
+      assert(expiry);
+      assert.equal(writes.at(-1).latitude, 54.05);
+      assert.equal(writes.at(-1).longitude, -128.65);
+      await service.save(resource, { ...input, map: { placeId: 'precise-place' } }, '42');
+      assert.equal(writes.at(-1).google_coordinates_expires_at, expiry);
+      assert.equal(writes.at(-1).latitude, 54.05);
+    }
+    await service.save(resource, { ...input, map: { latitude: 1e-8, longitude: -128.6535612345678 } }, '42');
     assert.equal(writes.at(-1).google_place_id, null);
-    assert.equal(writes.at(-1).latitude, 0); assert.equal(writes.at(-1).longitude, 0);
+    assert.equal(writes.at(-1).latitude, 1e-8); assert.equal(writes.at(-1).longitude, -128.65356123);
     await service.save(resource, { ...input, map: { placeId: 'new-place' } }, '42');
     assert.equal(writes.at(-1).latitude, null); assert.equal(writes.at(-1).longitude, null);
   }
@@ -1674,16 +1687,24 @@ test('driver navigation resolves confirmed booking stops and custom snapshots af
   let assigned = true; const seen = [];
   const tx = { query: async (sql, params) => {
     seen.push({ sql, params });
-    if (sql.startsWith('SELECT CAST(b.id AS CHAR)')) return [{ bookingId: '8', bookingNumber: 'HC8', pickup_name: 'Hotel entrance', pickup_google_place_id: 'hotel-place', pickup_latitude: null, pickup_longitude: null,
-      dropoff_name: 'Custom address', dropoff_google_place_id: null, dropoff_latitude: '54.05000000', dropoff_longitude: '-128.65000000' }];
+    if (sql.startsWith('SELECT CAST(b.id AS CHAR)')) return [{ bookingId: '8', bookingNumber: 'HC8', passengerTotal: 1, revision: 3,
+      pickup_name: 'Hotel entrance', pickup_point_id: 7, pickup_address: '100 Main Street', pickup_instructions: 'Meet in the lobby',
+      pickup_google_place_id: 'hotel-place', pickup_latitude: null, pickup_longitude: null,
+      dropoff_name: 'Custom address', dropoff_address: '25 Oak St, Kitimat, BC', dropoff_google_place_id: null,
+      dropoff_latitude: '54.05000000', dropoff_longitude: '-128.65000000' }];
+    if (sql.includes('FROM shuttle_booking_passengers p')) return [{
+      id: '23', bookingId: '8', name: 'Test Passenger', phone: '+12505550123', status: 'checked_in', droppedOff: 0,
+    }];
     return assigned ? [{ id: '42', confirmedPassengers: '1' }] : [];
   } };
   const controller = new DriverTripsController({ transaction: (_, work) => work(tx) });
   const req = { principal: { id: '9', role: 'driver' } };
   const result = await controller.navigation(req, '42');
-  assert.deepEqual(result.bookings, [{ bookingId: '8', bookingNumber: 'HC8',
-    pickup: { name: 'Hotel entrance', placeId: 'hotel-place', latitude: null, longitude: null },
-    dropoff: { name: 'Custom address', placeId: null, latitude: 54.05, longitude: -128.65 } }]);
+  assert.deepEqual(result.bookings, [{ bookingId: '8', bookingNumber: 'HC8', passengerTotal: 1, revision: 3,
+    passengers: [{ id: '23', name: 'Test Passenger', phone: '+12505550123', status: 'checked_in', droppedOff: false }],
+    pickup: { key: 'point:7', name: 'Hotel entrance', address: '100 Main Street', meetingInstructions: 'Meet in the lobby', placeId: 'hotel-place', latitude: null, longitude: null },
+    dropoff: { key: JSON.stringify(['address', '25 oak st, kitimat, bc', null, 54.05, -128.65]), name: 'Custom address',
+      address: '25 Oak St, Kitimat, BC', meetingInstructions: null, placeId: null, latitude: 54.05, longitude: -128.65 } }]);
   assert(seen[0].sql.includes('t.driver_id=?')); assert.equal(seen[0].params[0], '9');
   assert(seen[1].sql.includes("b.status='confirmed'"));
   assert(seen[1].sql.includes('CASE WHEN b.pickup_address_id IS NOT NULL'));
@@ -1691,4 +1712,40 @@ test('driver navigation resolves confirmed booking stops and custom snapshots af
   assigned = false; const before = seen.length;
   await assert.rejects(controller.navigation(req, '42'), error => error.getStatus() === 404);
   assert.equal(seen.length, before + 1);
+});
+
+test('driver progress requires current assignment, matching revision and pickup before drop-off', async () => {
+  const actor = { id: '9', role: 'driver' };
+  const booking = { id: 8, trip_id: 42, status: 'confirmed', hyper_core_revision: 3 };
+  const passenger = { checkin_status: 'pending', dropped_off_at: null };
+  const audit = [];
+  let assigned = '9';
+  let tripStatus = 'open';
+  const tx = { query: async (sql, args) => {
+    if (sql.includes('FROM shuttle_bookings')) return [booking];
+    if (sql.startsWith('SELECT driver_id')) return [{ driver_id: assigned }];
+    if (sql.startsWith('SELECT status')) return [{ status: tripStatus }];
+    if (sql.startsWith('SELECT checkin_status')) return [passenger];
+    if (sql.includes("SET checkin_status='checked_in'")) passenger.checkin_status = 'checked_in';
+    if (sql.includes('SET dropped_off_at=UTC_TIMESTAMP()')) passenger.dropped_off_at = '2030-11-15 08:15:00';
+    if (sql.includes('SET hyper_core_revision=')) booking.hyper_core_revision++;
+    if (sql.includes('INSERT INTO hyper_core_booking_audit')) audit.push(JSON.parse(args[3]));
+    return [];
+  } };
+  const db = { query: async () => [{ booking_id: 8 }], transaction: (_, work) => work(tx) };
+  const service = new BookingsService(db, config, {});
+  const input = { tripId: '42', revision: 3 };
+  await assert.rejects(service.transport(actor, '23', { ...input, action: 'dropoff' }), { status: 409 });
+  await service.transport(actor, '23', { ...input, action: 'pickup' });
+  await assert.rejects(service.transport(actor, '23', { ...input, action: 'pickup' }), { status: 409 });
+  assigned = '10';
+  await assert.rejects(service.transport(actor, '23', { ...input, revision: 4, action: 'dropoff' }), { status: 404 });
+  assigned = '9';
+  tripStatus = 'cancelled';
+  await assert.rejects(service.transport(actor, '23', { ...input, revision: 4, action: 'dropoff' }), { status: 409 });
+  tripStatus = 'departed';
+  await service.transport(actor, '23', { ...input, revision: 4, action: 'dropoff' });
+  assert.equal(passenger.checkin_status, 'checked_in');
+  assert.ok(passenger.dropped_off_at);
+  assert.deepEqual(audit.map(item => item.action), ['pickup', 'dropoff']);
 });

@@ -90,6 +90,8 @@ export interface PickupPoint extends MapReference {
     location_id: string;
     point_type: LocationType;
     name: string;
+    street_address?: string | null;
+    meeting_instructions?: string | null;
     is_default: boolean;
     active: boolean;
 }

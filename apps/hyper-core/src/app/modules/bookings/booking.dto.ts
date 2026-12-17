@@ -91,6 +91,11 @@ export class AttendanceInput extends RevisionInput {
   @IsOptional() @IsString() @Matches(nonBlank) @MaxLength(500) reason?: string;
 }
 
+export class PassengerTransportInput extends RevisionInput {
+  @IsIn(['pickup', 'dropoff']) action: 'pickup' | 'dropoff';
+  @Matches(bookingId) tripId: string;
+}
+
 export class KioskCheckoutInput extends CreateBookingInput {
   @IsIn([true]) termsAgreed: true;
 }

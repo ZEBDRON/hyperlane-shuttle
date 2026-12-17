@@ -34,7 +34,7 @@ export class LocationNameInput implements ControlValueAccessor, OnChanges, OnDes
     readonly locationType = input<LocationType | 'point'>('city');
     readonly suggestions = signal<PlacePrediction[]>([]);
     readonly loading = signal(false);
-    readonly mapSelected = output<{ placeId: string } | null>();
+    readonly mapSelected = output<{ placeId: string; latitude?: number; longitude?: number } | null>();
     readonly selectionPending = output<boolean>();
     readonly selected = signal(false);
     readonly message = signal('');
@@ -89,7 +89,7 @@ export class LocationNameInput implements ControlValueAccessor, OnChanges, OnDes
             const name = selection.name;
             if (version !== this.version) return;
             if (!name || name.length > 255) { this.message.set('Please enter a location name with 1–255 characters.'); return; }
-            this.value = name; this.changed(name); this.mapSelected.emit({ placeId: selection.placeId }); this.touched(); this.selected.set(true); this.message.set('');
+            this.value = name; this.changed(name); this.mapSelected.emit({ placeId: selection.placeId, latitude: selection.latitude, longitude: selection.longitude }); this.touched(); this.selected.set(true); this.message.set('');
         } catch (error) {
             if (version === this.version) this.message.set(placeSearchMessage(error));
         } finally {

@@ -3,14 +3,15 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, HostListener, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
-import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type AccountProfile, type DriverManifest, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
+import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type AccountProfile, type DriverNavigation, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
 import { ShuttleAuthClient } from '@hyperlane-shuttle/shuttle-auth/client';
 import { combineLatest, firstValueFrom } from 'rxjs';
 import { DriverSession } from './driver-session';
+import { DriverStopList, type DriverProgress } from './driver-stop-list';
 
 @Component({
   selector: 'app-driver-workspace',
-  imports: [RouterLink, RouterLinkActive, DatePipe, TitleCasePipe],
+  imports: [RouterLink, RouterLinkActive, DatePipe, TitleCasePipe, DriverStopList],
   templateUrl: './driver-workspace.html',
   styleUrl: './driver-workspace.scss',
 })
@@ -26,7 +27,9 @@ export class DriverWorkspace implements OnInit {
 
   protected readonly showProfile = this.route.snapshot.data['profile'] === true;
   protected readonly tripId = signal<string | null>(null);
-  protected readonly manifest = signal<DriverManifest | null>(null);
+  protected readonly manifest = signal<DriverNavigation | null>(null);
+  protected readonly savingProgress = signal(false);
+  protected readonly progressError = signal('');
   protected readonly editingDeparture = signal(false);
   protected readonly savingDeparture = signal(false);
   protected readonly departureError = signal('');
@@ -50,6 +53,8 @@ export class DriverWorkspace implements OnInit {
       this.requestedDate.set(date && this.validDate(date) ? date : null);
       this.tripId.set(params.get('tripId'));
       this.manifest.set(null);
+      this.savingProgress.set(false);
+      this.progressError.set('');
       this.editingDeparture.set(false);
       this.savingDeparture.set(false);
       this.departureError.set('');
@@ -63,7 +68,8 @@ export class DriverWorkspace implements OnInit {
 
   @HostListener('document:visibilitychange')
   protected refreshVisible() {
-    if (document.visibilityState === 'visible' && !this.loading() && !this.signingOut() && !this.savingDeparture()) {
+    if (document.visibilityState === 'visible' && !this.loading() && !this.signingOut() &&
+        !this.savingDeparture() && !this.savingProgress()) {
       void this.load(this.schedule()?.page, true);
     }
   }
@@ -91,7 +97,7 @@ export class DriverWorkspace implements OnInit {
         }
         this.profile.set(profile);
       } else if (tripId) {
-        const manifest = await this.get<DriverManifest>('/driver/trips/' + encodeURIComponent(tripId) + '/manifest');
+        const manifest = await this.get<DriverNavigation>('/driver/trips/' + encodeURIComponent(tripId) + '/navigation');
         if (!current()) return;
         this.manifest.set(manifest);
         if (manifest.trip.status !== 'open' || !manifest.trip.departureTime) this.editingDeparture.set(false);
@@ -118,7 +124,7 @@ export class DriverWorkspace implements OnInit {
 
   protected async saveDeparture(estimatedDepartureAt: string) {
     const details = this.manifest();
-    if (!details || this.loading() || this.savingDeparture()) return;
+    if (!details || this.loading() || this.savingDeparture() || this.savingProgress()) return;
     const { trip } = details;
     const version = this.loadVersion;
     const current = () => version === this.loadVersion && !this.destroyRef.destroyed;
@@ -153,6 +159,29 @@ export class DriverWorkspace implements OnInit {
       this.departureError.set('Could not update the estimated departure. Please try again.');
     } finally {
       if (current()) this.savingDeparture.set(false);
+    }
+  }
+
+  protected async saveProgress({ passengerId, revision, action }: DriverProgress) {
+    const tripId = this.tripId();
+    if (!tripId || !this.manifest() || this.loading() || this.savingProgress() || this.savingDeparture()) return;
+    const version = this.loadVersion;
+    this.savingProgress.set(true);
+    this.progressError.set('');
+    try {
+      await this.auth.write('/passengers/' + encodeURIComponent(passengerId) + '/transport', { tripId, revision, action }, 'PATCH');
+    } catch (error) {
+      if (version !== this.loadVersion || this.destroyRef.destroyed) return;
+      if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
+        await this.expireSession();
+        return;
+      }
+      this.progressError.set('The update could not be confirmed. Check the refreshed stop before trying again.');
+    } finally {
+      if (version === this.loadVersion && !this.destroyRef.destroyed) {
+        await this.load();
+        if (version + 1 === this.loadVersion && !this.destroyRef.destroyed) this.savingProgress.set(false);
+      }
     }
   }
 

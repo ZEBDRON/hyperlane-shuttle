@@ -48,15 +48,29 @@ export interface DriverManifest {
 /** Precise navigation reference. A city reference is context, never a fallback passenger stop. */
 export interface DriverMapLocation {
   name: string;
+  key: string;
+  address: string | null;
+  meetingInstructions: string | null;
   placeId: string | null;
   latitude: number | null;
   longitude: number | null;
+}
+export type DriverPassengerAction = 'pickup' | 'dropoff';
+export interface DriverPassenger {
+  id: Id;
+  name: string;
+  phone: string | null;
+  status: 'pending' | 'checked_in' | 'no_show' | 'cancelled';
+  droppedOff: boolean;
 }
 export interface DriverNavigation {
   trip: DriverTrip;
   bookings: {
     bookingId: Id;
     bookingNumber: string;
+    passengerTotal: number;
+    revision: number;
+    passengers: DriverPassenger[];
     pickup: DriverMapLocation | null;
     dropoff: DriverMapLocation | null;
   }[];
