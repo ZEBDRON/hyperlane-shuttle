@@ -30,10 +30,6 @@ export class DriverWorkspace implements OnInit {
   protected readonly manifest = signal<DriverNavigation | null>(null);
   protected readonly savingProgress = signal(false);
   protected readonly progressError = signal('');
-  protected readonly editingDeparture = signal(false);
-  protected readonly savingDeparture = signal(false);
-  protected readonly departureError = signal('');
-  protected readonly departureSaved = signal(false);
   protected readonly today = signal(driverServiceDate());
   protected readonly oldestDate = computed(() => addDriverServiceDays(this.today(), -DRIVER_HISTORY_DAYS));
   protected readonly selectedDate = computed(() => {
@@ -55,10 +51,6 @@ export class DriverWorkspace implements OnInit {
       this.manifest.set(null);
       this.savingProgress.set(false);
       this.progressError.set('');
-      this.editingDeparture.set(false);
-      this.savingDeparture.set(false);
-      this.departureError.set('');
-      this.departureSaved.set(false);
       this.schedule.set(null);
       void this.load();
     });
@@ -69,7 +61,7 @@ export class DriverWorkspace implements OnInit {
   @HostListener('document:visibilitychange')
   protected refreshVisible() {
     if (document.visibilityState === 'visible' && !this.loading() && !this.signingOut() &&
-        !this.savingDeparture() && !this.savingProgress()) {
+        !this.savingProgress()) {
       void this.load(this.schedule()?.page, true);
     }
   }
@@ -100,7 +92,6 @@ export class DriverWorkspace implements OnInit {
         const manifest = await this.get<DriverNavigation>('/driver/trips/' + encodeURIComponent(tripId) + '/navigation');
         if (!current()) return;
         this.manifest.set(manifest);
-        if (manifest.trip.status !== 'open' || !manifest.trip.departureTime) this.editingDeparture.set(false);
       } else {
         const schedule = await this.get<Page<DriverTrip>>('/driver/trips', { date, page });
         if (!current()) return;
@@ -122,49 +113,9 @@ export class DriverWorkspace implements OnInit {
     }
   }
 
-  protected async saveDeparture(estimatedDepartureAt: string) {
-    const details = this.manifest();
-    if (!details || this.loading() || this.savingDeparture() || this.savingProgress()) return;
-    const { trip } = details;
-    const version = this.loadVersion;
-    const current = () => version === this.loadVersion && !this.destroyRef.destroyed;
-    this.savingDeparture.set(true);
-    this.departureError.set('');
-    this.departureSaved.set(false);
-    try {
-      const updated = await this.auth.write<Pick<DriverTrip, 'estimatedDepartureAt'>>(
-        '/driver/trips/' + encodeURIComponent(trip.id) + '/estimated-departure', { estimatedDepartureAt }, 'PATCH',
-      );
-      if (!current()) return;
-      this.manifest.set({ ...details, trip: { ...trip, ...updated } });
-      this.editingDeparture.set(false);
-      this.departureSaved.set(true);
-    } catch (error) {
-      if (!current()) return;
-      if (error instanceof HttpErrorResponse) {
-        if (error.status === 401 || error.status === 403) {
-          await this.expireSession();
-          return;
-        }
-        if (error.status === 404) {
-          this.savingDeparture.set(false);
-          await this.load();
-          return;
-        }
-        if ((error.status === 400 || error.status === 409) && typeof error.error?.message === 'string') {
-          this.departureError.set(error.error.message);
-          return;
-        }
-      }
-      this.departureError.set('Could not update the estimated departure. Please try again.');
-    } finally {
-      if (current()) this.savingDeparture.set(false);
-    }
-  }
-
   protected async saveProgress({ passengerId, revision, action }: DriverProgress) {
     const tripId = this.tripId();
-    if (!tripId || !this.manifest() || this.loading() || this.savingProgress() || this.savingDeparture()) return;
+    if (!tripId || !this.manifest() || this.loading() || this.savingProgress()) return;
     const version = this.loadVersion;
     this.savingProgress.set(true);
     this.progressError.set('');

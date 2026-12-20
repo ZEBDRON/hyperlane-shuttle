@@ -48,36 +48,7 @@
       <dl>
         <div><dt>Service date</dt><dd>{{ (selected.tripDate + 'T00:00:00Z') | date:'EEEE, MMMM d, y':'UTC' }}</dd></div>
         <div><dt>Scheduled departure</dt><dd>{{ selected.departureTime ? (('2000-01-01T' + selected.departureTime + 'Z') | date:'h:mm a':'UTC') : 'To be arranged' }}</dd></div>
-        <div>
-          <dt>Estimated departure</dt>
-          <dd class="departure-value">
-            <span>{{ selected.estimatedDepartureAt ? ((selected.estimatedDepartureAt.replace(' ', 'T') + 'Z') | date:'MMM d, h:mm a':'UTC') : 'Not set' }}</span>
-            @if (selected.status === 'open' && selected.departureTime) {
-              @if (editingDeparture()) {
-                <form class="departure-form" (submit)="$event.preventDefault(); saveDeparture(estimate.value)">
-                  <label for="departure-estimate">New estimate</label>
-                  <input #estimate id="departure-estimate" type="datetime-local" required
-                    [value]="selected.estimatedDepartureAt?.replace(' ', 'T')?.slice(0, 16) ?? (selected.tripDate + 'T' + selected.departureTime.slice(0, 5))"
-                    [min]="selected.tripDate + 'T' + selected.departureTime.slice(0, 5)" [readOnly]="savingDeparture()">
-                  <div class="departure-actions">
-                    <button type="submit" class="date-step departure-save" [disabled]="loading() || savingDeparture()">
-                      {{ savingDeparture() ? 'Saving…' : 'Save estimate' }}
-                    </button>
-                    <button type="button" class="text-button" [disabled]="savingDeparture()"
-                      (click)="editingDeparture.set(false); departureError.set('')">Cancel</button>
-                  </div>
-                </form>
-              } @else {
-                <button type="button" class="text-button departure-edit" aria-label="Edit estimated departure"
-                  title="Edit estimated departure" (click)="editingDeparture.set(true); departureSaved.set(false)">
-                  <i class="pi pi-pencil" aria-hidden="true"></i>
-                </button>
-              }
-            }
-            @if (departureError()) { <p class="feedback error" role="alert">{{ departureError() }}</p> }
-            @if (departureSaved()) { <p class="feedback notice" role="status">Estimated departure updated.</p> }
-          </dd>
-        </div>
+        <div><dt>Estimated departure</dt><dd>{{ selected.estimatedDepartureAt ? ((selected.estimatedDepartureAt.replace(' ', 'T') + 'Z') | date:'MMM d, h:mm a':'UTC') : 'Not set' }}</dd></div>
         <div><dt>Vehicle</dt><dd>{{ selected.vehicleUnit || 'Awaiting assignment' }} @if (selected.vehiclePlate) { · {{ selected.vehiclePlate }} }</dd></div>
         @if (selected.vehicleCapacity !== null) {
           <div><dt>Vehicle capacity</dt><dd>{{ selected.vehicleCapacity }} passengers</dd></div>
@@ -85,7 +56,7 @@
         <div><dt>Confirmed passengers</dt><dd>{{ selected.confirmedPassengers }}</dd></div>
       </dl>
     </section>
-    <app-driver-stop-list [navigation]="details" [busy]="loading() || savingProgress() || savingDeparture()"
+    <app-driver-stop-list [navigation]="details" [busy]="loading() || savingProgress()"
       [error]="progressError()" (progress)="saveProgress($event)" />
   } @else if (schedule(); as trips) {
     @if (trips.items.length) {

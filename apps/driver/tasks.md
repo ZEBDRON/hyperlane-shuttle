@@ -68,7 +68,7 @@ Build navigation around the locations already selected during booking. A driver 
 | 3 | Google map preview, route travel estimates, and optional suggested stop ordering | Phase 2 and enabled Google Maps Platform services |
 
 - [ ] Keep each phase independently usable. Phase 1 launches Google Maps for navigation; it does not require an embedded map or route optimization.
-- [ ] Preserve the existing estimated-departure editing workflow. Route ETA and the driver's trip departure estimate are separate values; do not overwrite one with the other.
+- [x] Show the estimated trip departure as read-only in the Driver app. Authorized Admin users edit it. Route ETA is a separate value.
 - [ ] Keep stored service dates and times consistent with existing `America/Vancouver` handling. Do not add timezone labels to passenger or driver screens.
 
 ## 8. Location data and Admin setup
