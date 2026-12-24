@@ -30,7 +30,8 @@ export class ReceiptsController {
     const receipt = await this.receipt(req, id);
     const doc = new PDFDocument({ size: 'LETTER', margin: 0, info: { Title: receipt.title } });
     drawReceipt(doc, receipt, join(__dirname, 'assets/receipt-logo.png'));
-    response.attachment('shuttle-receipt.pdf').type('application/pdf');
+    const name = (receipt.passengerName ?? '').replace(/[\s\p{Cc}<>:"/\\|?*]+/gu, '-').replace(/^[.-]+|[.-]+$/g, '');
+    response.attachment(`${name || 'receipt'}-${receipt.bookingId}.pdf`).type('application/pdf');
     doc.on('error', error => response.destroy(error));
     doc.pipe(response);
     doc.end();
@@ -54,6 +55,7 @@ export class ReceiptsController {
     ];
     return {
       title: 'Shuttle payment receipt', lines,
+      bookingId: booking.id,
       bookingNumber: String(booking.bookingNumber), passengerName: booking.bookerName,
       phone: booking.bookerPhone, email: booking.bookerEmail,
       from: booking.fromName, to: booking.toName,
