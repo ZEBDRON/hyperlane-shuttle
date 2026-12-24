@@ -329,7 +329,9 @@ export class BookingPage implements OnInit {
         if (this.selectingAddress()) return;
         this.trip.controls.date.updateValueAndValidity();
         this.trip.markAllAsTouched();
-        if (!this.selectedLocations || this.trip.invalid || !this.departure) {
+        const departure = this.departure;
+        if (!this.selectedLocations || this.trip.invalid || !departure) {
+          if (!departure) this.toast.warning('No trip selected.');
           this.focusInvalid();
           return;
         }

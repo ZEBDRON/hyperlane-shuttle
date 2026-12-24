@@ -108,8 +108,8 @@
                       </div>
                       @if (booking.tripDate) {
                         <p class="booking-departure"><i class="pi pi-calendar" aria-hidden="true"></i>
-                          <strong>{{ booking.tripDate | date:'MMM d, y':'UTC' }}</strong>
-                          @if (booking.departureTime) { <span>{{ (booking.tripDate + 'T' + booking.departureTime) | date:'h:mm a':'UTC' }}</span> }
+                          <strong>{{ (booking.tripDate + 'T00:00:00Z') | date:'MMM d, y':'UTC' }}</strong>
+                          @if (booking.departureTime) { <span>{{ (booking.tripDate + 'T' + booking.departureTime + 'Z') | date:'h:mm a':'UTC' }}</span> }
                         </p>
                       }
                       <div class="booking-card-meta">
