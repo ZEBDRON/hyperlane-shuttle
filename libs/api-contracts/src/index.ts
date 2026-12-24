@@ -49,6 +49,7 @@ export interface DriverManifest {
 export interface DriverMapLocation {
   name: string;
   key: string;
+  isAirport?: boolean;
   address: string | null;
   meetingInstructions: string | null;
   placeId: string | null;
@@ -60,6 +61,7 @@ export type DriverPassengerProgress = DriverPassengerAction | 'no_show';
 export interface DriverPassenger {
   id: Id;
   name: string;
+  phone?: string | null;
   canCall: boolean;
   callAttempted: boolean;
   status: 'pending' | 'checked_in' | 'no_show' | 'cancelled';

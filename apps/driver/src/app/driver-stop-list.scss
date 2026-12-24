@@ -7,6 +7,17 @@ h2 { font-size: 1.2rem; }
 h3 { margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
 .next-label { margin-inline-start: .35rem; color: var(--teal); font-size: .8rem; }
 .stop-fallback { display: flex; flex-wrap: wrap; gap: .3rem .65rem; margin-top: .4rem; font-size: .85rem; }
+.airport-passengers {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+  background: var(--surface);
+  color: inherit;
+}
+.airport-passengers::backdrop { background: rgb(0 0 0 / 40%); }
+.dialog-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .passengers { display: grid; gap: .4rem; }
 .passenger {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
@@ -19,7 +30,7 @@ h3 { margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
 .ticket, .status { color: var(--muted); font-size: .8rem; }
 .status { font-weight: 700; }
 .boarded .status { color: #24643a; }
-.no-show .status, .no-show-action { color: #8b430f; }
+.no-show .status { color: #8b430f; }
 .passenger-actions { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
 .navigate, .action, .call {
   display: inline-flex; align-items: center; justify-content: center; gap: .3rem; min-height: 44px;
@@ -27,4 +38,5 @@ h3 { margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
 }
 .navigate { background: var(--teal); color: white; text-decoration: none; }
 .action, .call { border: 1px solid var(--line); background: var(--surface); }
-.call { min-width: 44px; color: var(--teal); }
+.call { min-width: 44px; color: var(--teal); text-decoration: none; }
+.call:disabled { color: var(--muted); }

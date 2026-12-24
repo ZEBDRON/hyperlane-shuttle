@@ -1,5 +1,6 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, output } from '@angular/core';
-import type { DriverNavigation, DriverPassengerProgress } from '@hyperlane-shuttle/api-contracts';
+import type { DriverNavigation, DriverPassenger, DriverPassengerProgress } from '@hyperlane-shuttle/api-contracts';
 import { groupDriverStops, mapsDirections, stopResolved } from './driver-stops';
 
 export type DriverPassengerRequest = { passengerId: string; action: 'call' } |
@@ -7,6 +8,7 @@ export type DriverPassengerRequest = { passengerId: string; action: 'call' } |
 
 @Component({
   selector: 'app-driver-stop-list',
+  imports: [NgTemplateOutlet],
   templateUrl: './driver-stop-list.html',
   styleUrl: './driver-stop-list.scss',
 })
@@ -26,9 +28,22 @@ export class DriverStopList {
   protected readonly next = computed(() => this.canRecord() ? this.stops().find(stop => !stop.complete) : undefined);
   private swipe: { pointerId: number; row: EventTarget | null; x: number; y: number } | null = null;
 
+  protected recordedStatus(passenger: DriverPassenger): DriverPassengerProgress | '' {
+    if (passenger.status === 'no_show') return 'no_show';
+    if (passenger.droppedOff) return 'dropoff';
+    return passenger.status === 'checked_in' ? 'pickup' : '';
+  }
+
+  protected choosePassengerStatus(select: HTMLSelectElement, passenger: DriverPassenger, revision: number) {
+    const action = select.value;
+    select.value = this.recordedStatus(passenger);
+    if (action !== 'pickup' && action !== 'dropoff' && action !== 'no_show') return;
+    this.submit({ passengerId: passenger.id, revision, action });
+  }
+
   protected beginSwipe(event: PointerEvent, canBoard: boolean) {
     if (!canBoard || this.busy() || !event.isPrimary || event.pointerType === 'mouse' ||
-        (event.target instanceof Element && event.target.closest('button, a'))) return;
+        (event.target instanceof Element && event.target.closest('button, a, select'))) return;
     this.swipe = { pointerId: event.pointerId, row: event.currentTarget, x: event.clientX, y: event.clientY };
   }
 

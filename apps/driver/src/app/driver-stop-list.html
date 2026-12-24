@@ -16,61 +16,99 @@
             }
           </div>
         }
-        <ul class="passengers">
-          @for (party of stop.parties; track party.bookingId) {
-            @if (party.passengers.length !== party.passengerTotal) {
-              <li class="feedback error">{{ party.bookingNumber }} · Passenger records are incomplete. Contact dispatch.</li>
+        @if (stop.action === 'dropoff' || stop.location?.isAirport) {
+          <div class="stop-fallback">
+            @if (stop.directions?.precise) {
+              <a class="navigate" [href]="stop.directions.url" target="_blank" rel="noopener noreferrer">
+                <i class="pi pi-directions" aria-hidden="true"></i> Map
+              </a>
+            } @else {
+              <a class="action" href="tel:+12509224620">Call dispatch for directions</a>
             }
-            @for (passenger of party.passengers; track passenger.id) {
-              @let canBoard = canRecord() && stop.action === 'pickup' && passenger.status === 'pending';
-              <li class="passenger" [class.swipeable]="canBoard" [class.boarded]="passenger.status === 'checked_in'"
-                [class.no-show]="passenger.status === 'no_show'"
-                (pointerdown)="beginSwipe($event, canBoard)"
-                (pointerup)="finishSwipe($event, canBoard, passenger.id, party.revision)"
-                (pointercancel)="cancelSwipe($event)">
-                <div class="passenger-details">
-                  <strong>{{ passenger.name }}</strong>
-                  <span class="ticket">Ticket {{ party.bookingNumber }}</span>
-                  @if (passenger.status === 'no_show') {
-                    <span class="status">No-show</span>
-                  } @else if (passenger.status === 'cancelled') {
-                    <span class="status">Cancelled</span>
-                  } @else if (passenger.droppedOff) {
-                    <span class="status">Dropped off</span>
-                  } @else if (passenger.status === 'checked_in') {
-                    <span class="status">Boarded</span>
-                  }
+            @if (stop.action === 'pickup') {
+              <button class="action" type="button" (click)="airportPassengers.showModal()">Passengers</button>
+              <dialog #airportPassengers class="airport-passengers" [attr.aria-label]="stop.location?.name + ' passengers'">
+                <div class="dialog-header">
+                  <h3>{{ stop.location?.name }} · Pickup</h3>
+                  <button class="action" type="button" (click)="airportPassengers.close()" autofocus>Close</button>
                 </div>
-                <div class="passenger-actions">
-                  @if (canBoard && passenger.canCall) {
-                    <button class="call" type="button" [disabled]="busy()" [attr.aria-label]="'Call ' + passenger.name"
-                      (click)="submit({ passengerId: passenger.id, action: 'call' })">
-                      <i class="pi pi-phone" aria-hidden="true"></i>
-                    </button>
-                  }
-                  @if (stop.directions?.precise) {
-                    <a class="navigate" [href]="stop.directions.url" target="_blank" rel="noopener noreferrer">
-                      <i class="pi pi-directions" aria-hidden="true"></i> Navigate
-                    </a>
-                  } @else {
-                    <a class="action" href="tel:+12509224620">Call dispatch for directions</a>
-                  }
-                  @if (canBoard) {
-                    <button class="action" type="button" [disabled]="busy()"
-                      (click)="submit({ passengerId: passenger.id, revision: party.revision, action: 'pickup' })">Board</button>
-                    @if (passenger.callAttempted) {
-                      <button class="action no-show-action" type="button" [disabled]="busy()"
-                        (click)="submit({ passengerId: passenger.id, revision: party.revision, action: 'no_show' })">Mark no-show</button>
+                @if (error()) { <p class="feedback error" role="alert">{{ error() }}</p> }
+                @if (notice()) { <p class="feedback notice" role="status">{{ notice() }}</p> }
+                <ng-container [ngTemplateOutlet]="passengerList" />
+              </dialog>
+            }
+          </div>
+        } @else if (stop.action === 'pickup') {
+          <ng-container [ngTemplateOutlet]="passengerList" />
+        }
+        <ng-template #passengerList>
+          <ul class="passengers">
+            @for (party of stop.parties; track party.bookingId) {
+              @if (party.passengers.length !== party.passengerTotal) {
+                <li class="feedback error">{{ party.bookingNumber }} · Passenger records are incomplete. Contact dispatch.</li>
+              }
+              @for (passenger of party.passengers; track passenger.id) {
+                @let canBoard = canRecord() && passenger.status === 'pending';
+                @let canDropOff = canRecord() && passenger.status === 'checked_in' && !passenger.droppedOff;
+                @let savedStatus = recordedStatus(passenger);
+                <li class="passenger" [class.swipeable]="canBoard" [class.boarded]="passenger.status === 'checked_in'"
+                  [class.no-show]="passenger.status === 'no_show'"
+                  (pointerdown)="beginSwipe($event, canBoard)"
+                  (pointerup)="finishSwipe($event, canBoard, passenger.id, party.revision)"
+                  (pointercancel)="cancelSwipe($event)">
+                  <div class="passenger-details">
+                    <strong>{{ passenger.name }}</strong>
+                    <span class="ticket">Ticket {{ party.bookingNumber }}</span>
+                    @if (passenger.status === 'no_show') {
+                      <span class="status">No-show</span>
+                    } @else if (passenger.status === 'cancelled') {
+                      <span class="status">Cancelled</span>
+                    } @else if (passenger.droppedOff) {
+                      <span class="status">Dropped off</span>
+                    } @else if (passenger.status === 'checked_in') {
+                      <span class="status">Boarded</span>
                     }
-                  } @else if (canRecord() && stop.action === 'dropoff' && passenger.status === 'checked_in' && !passenger.droppedOff) {
-                    <button class="action" type="button" [disabled]="busy()"
-                      (click)="submit({ passengerId: passenger.id, revision: party.revision, action: 'dropoff' })">Mark dropped off</button>
-                  }
-                </div>
-              </li>
+                  </div>
+                  <div class="passenger-actions">
+                    @if (canBoard && passenger.canCall) {
+                      <button class="call" type="button" [disabled]="busy()" [attr.aria-label]="'Call ' + passenger.name"
+                        [attr.title]="passenger.phone"
+                        (click)="submit({ passengerId: passenger.id, action: 'call' })">
+                        <i class="pi pi-phone" aria-hidden="true"></i>
+                      </button>
+                    } @else if (passenger.phone) {
+                      <a class="call" [href]="'tel:' + passenger.phone" [attr.title]="passenger.phone"
+                        [attr.aria-label]="'Call ' + passenger.name + ' at ' + passenger.phone">
+                        <i class="pi pi-phone" aria-hidden="true"></i>
+                      </a>
+                    } @else {
+                      <button class="call" type="button" disabled aria-label="Passenger phone unavailable" title="Passenger phone unavailable">
+                        <i class="pi pi-phone" aria-hidden="true"></i>
+                      </button>
+                    }
+                    @if (!stop.location?.isAirport) {
+                      @if (stop.directions?.precise) {
+                        <a class="navigate" [href]="stop.directions.url" target="_blank" rel="noopener noreferrer">
+                          <i class="pi pi-directions" aria-hidden="true"></i> Map
+                        </a>
+                      } @else {
+                        <a class="action" href="tel:+12509224620">Call dispatch for directions</a>
+                      }
+                    }
+                    <select #passengerStatus class="action" [attr.aria-label]="'Status for ' + passenger.name"
+                      [disabled]="busy() || (!canBoard && !canDropOff)"
+                      (change)="choosePassengerStatus(passengerStatus, passenger, party.revision)">
+                      <option value="" disabled [selected]="savedStatus === ''">Status</option>
+                      <option value="pickup" [selected]="savedStatus === 'pickup'" [disabled]="!canBoard">Boarded</option>
+                      <option value="dropoff" [selected]="savedStatus === 'dropoff'" [disabled]="!canDropOff">Dropped off</option>
+                      <option value="no_show" [selected]="savedStatus === 'no_show'" [disabled]="!canBoard || !passenger.callAttempted">No-show</option>
+                    </select>
+                  </div>
+                </li>
+              }
             }
-          }
-        </ul>
+          </ul>
+        </ng-template>
       </li>
     } @empty {
       <li class="muted">No stops are booked for this trip.</li>

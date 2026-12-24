@@ -6,6 +6,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { PaginationDto } from '../../shared/http/pagination.dto';
 import { type AuthenticatedRequest, Roles, RolesGuard, SessionGuard } from '../../shared/http/security';
 import { tripLocationJoins } from '../catalog/trip-location-projection';
+import { PassengerStatus } from '../bookings/booking-passenger.entity';
 
 export class DriverScheduleQuery extends PaginationDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) date?: string;
@@ -59,6 +60,7 @@ export class DriverTripsController {
           `CASE WHEN b.${side}_address_id IS NOT NULL THEN ${address}.address_line1 ELSE ${point}.name END AS ${side}_name`,
           `CASE WHEN b.${side}_address_id IS NOT NULL THEN ${fullAddress} ELSE ${point}.street_address END AS ${side}_address`,
           `CASE WHEN b.${side}_address_id IS NULL THEN ${point}.id END AS ${side}_point_id`,
+          `CASE WHEN b.${side}_address_id IS NULL THEN ${side}_location.type END AS ${side}_location_type`,
           `CASE WHEN b.${side}_address_id IS NULL THEN ${point}.meeting_instructions END AS ${side}_instructions`,
           ...['google_place_id', 'latitude', 'longitude'].map(column =>
             `CASE WHEN b.${side}_address_id IS NOT NULL THEN ${address}.${column} ELSE ${point}.${column} END AS ${side}_${column}`),
@@ -70,6 +72,8 @@ export class DriverTripsController {
         FROM shuttle_bookings b
         LEFT JOIN shuttle_pickup_points pickup_point ON pickup_point.id=b.pickup_point_id
         LEFT JOIN shuttle_pickup_points dropoff_point ON dropoff_point.id=b.dropoff_point_id
+        LEFT JOIN shuttle_locations pickup_location ON pickup_location.id=pickup_point.location_id
+        LEFT JOIN shuttle_locations dropoff_location ON dropoff_location.id=dropoff_point.location_id
         LEFT JOIN shuttle_user_addresses pickup_address ON pickup_address.id=b.pickup_address_id AND pickup_address.user_id=b.user_id
         LEFT JOIN shuttle_user_addresses dropoff_address ON dropoff_address.id=b.dropoff_address_id AND dropoff_address.user_id=b.user_id
         WHERE b.trip_id=? AND b.status='confirmed' ORDER BY b.id`, [trip.id]);
@@ -77,18 +81,20 @@ export class DriverTripsController {
       if (rows.length) {
         const callingEnabled = !!this.config.get('driverVoice') && req.principal.phoneVerified;
         const passengers = await tx.query(`SELECT CAST(p.id AS CHAR) AS id,CAST(p.booking_id AS CHAR) AS bookingId,
-          p.full_name AS name,NULLIF(TRIM(p.phone),'') IS NOT NULL AS hasPhone,
-          p.checkin_status AS status,p.dropped_off_at IS NOT NULL AS droppedOff,
+          p.full_name AS name,NULLIF(TRIM(p.phone),'') AS phone,
+          p.checkin_status AS status,
           EXISTS (SELECT 1 FROM hyper_core_booking_audit a WHERE a.booking_id=b.id AND a.actor_id=?
             AND a.action='driver_call_requested' AND JSON_VALUE(a.details,'$.passengerId')=CAST(p.id AS CHAR)
             AND JSON_VALUE(a.details,'$.tripId')=CAST(b.trip_id AS CHAR)) AS callAttempted
           FROM shuttle_booking_passengers p JOIN shuttle_bookings b ON b.id=p.booking_id
           WHERE b.trip_id=? AND b.status='confirmed' ORDER BY p.id`, [req.principal.id, trip.id]);
-        for (const { bookingId, id, name, hasPhone, status, droppedOff, callAttempted } of passengers) {
+        for (const { bookingId, id, name, phone, status, callAttempted } of passengers) {
           if (!passengersByBooking.has(bookingId)) passengersByBooking.set(bookingId, []);
-          passengersByBooking.get(bookingId)!.push({ id, name, status,
-            canCall: callingEnabled && status === 'pending' && Number(hasPhone) === 1,
-            callAttempted: Number(callAttempted) === 1, droppedOff: Number(droppedOff) === 1 });
+          const droppedOff = status === PassengerStatus.DroppedOff;
+          passengersByBooking.get(bookingId)!.push({ id, name, phone,
+            status: droppedOff || status === PassengerStatus.Boarded ? 'checked_in' : status,
+            canCall: callingEnabled && status === PassengerStatus.Pending && !!phone,
+            callAttempted: Number(callAttempted) === 1, droppedOff });
         }
       }
       const location = (row: Record<string, unknown>, side: string): DriverMapLocation | null => {
@@ -102,6 +108,7 @@ export class DriverTripsController {
           : JSON.stringify(['address', address?.trim().toLowerCase().replace(/\s+/g, ' '), placeId, latitude, longitude]);
         return {
           key, name: String(row[side + '_name']), address, placeId, latitude, longitude,
+          isAirport: row[side + '_location_type'] === 'airport',
           meetingInstructions: row[side + '_instructions'] ? String(row[side + '_instructions']) : null,
         };
       };

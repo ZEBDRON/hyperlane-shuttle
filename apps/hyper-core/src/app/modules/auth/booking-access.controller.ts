@@ -4,6 +4,7 @@ import { tripLocationJoins, tripLocationProjection as locations } from '../catal
 import { AccountProfile } from '@hyperlane-shuttle/api-contracts';
 import { PaginationDto } from '../../shared/http/pagination.dto';
 import { type AuthenticatedRequest, SessionGuard } from '../../shared/http/security';
+import { PassengerStatus } from '../bookings/booking-passenger.entity';
 
 const from = `FROM shuttle_bookings b JOIN shuttle_trips t ON t.id=b.trip_id ${tripLocationJoins}`;
 const fields = `b.id,b.booking_number AS bookingNumber,'shuttle' AS serviceMode,CAST(${locations.city_id} AS CHAR) AS cityId,${locations.direction} AS direction,trip_from.type AS from_type,CAST(t.from_location_id AS CHAR) AS from_location_id,trip_to.type AS to_type,CAST(t.to_location_id AS CHAR) AS to_location_id,CAST(b.trip_id AS CHAR) AS tripId,b.status,b.passenger_total AS passengerTotal,t.trip_date AS tripDate,t.departure_time AS departureTime`;
@@ -74,7 +75,9 @@ export class BookingAccess {
         WHERE (b.id=? OR b.booking_number=?) AND ${condition} ORDER BY b.id=? DESC LIMIT 1`,
       [/^[1-9]\d{0,9}$/.test(id) ? id : null,id,...params,/^[1-9]\d{0,9}$/.test(id) ? id : null]);
       if (!booking) throw new NotFoundException('Booking not found');
-      const passengers = await tx.query(`SELECT id,full_name AS fullName,phone,email,checkin_status AS checkInStatus
+      const passengers = await tx.query(`SELECT id,full_name AS fullName,phone,email,
+        CASE WHEN checkin_status IN ('${PassengerStatus.Boarded}', '${PassengerStatus.DroppedOff}')
+          THEN 'checked_in' ELSE checkin_status END AS checkInStatus
         FROM shuttle_booking_passengers WHERE booking_id=? ORDER BY id`, [booking.id]);
       for (const key of ['id','pickupPointId','dropoffPointId']) {
         if (booking[key] != null) booking[key] = String(booking[key]);

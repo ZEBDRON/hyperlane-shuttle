@@ -344,7 +344,7 @@ CREATE TABLE `shuttle_booking_passengers` (
   `phone` varchar(50) DEFAULT NULL,
   `email` varchar(255) DEFAULT NULL,
   `notes` text DEFAULT NULL,
-  `checkin_status` enum('pending','checked_in','no_show','cancelled') NOT NULL DEFAULT 'pending',
+  `checkin_status` enum('pending','boarded','dropped_off','no_show','cancelled') NOT NULL DEFAULT 'pending',
   `checked_by_driver_id` int(11) DEFAULT NULL,
   `checked_at` datetime DEFAULT NULL,
   `dropped_off_at` datetime DEFAULT NULL,

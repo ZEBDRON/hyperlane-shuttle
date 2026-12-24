@@ -15,6 +15,7 @@ import {
   PassengerTransportInput, QuoteInput, RescheduleInput, StatusInput, bookingId,
 } from './booking.dto';
 import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
+import { PassengerStatus } from './booking-passenger.entity';
 import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
 import type { Configuration } from '../../shared/configuration/configuration';
 
@@ -182,7 +183,7 @@ export class BookingsService {
       money(quote.customFeeCents), money(quote.subtotalCents), money(quote.discountCents), money(quote.totalCents), quote.promoCode]);
     const id = String(inserted.insertId);
     for (const traveller of travellers) {
-      await tx.query("INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,email,checkin_status) VALUES (?,?,?,?,'pending')",
+      await tx.query(`INSERT INTO shuttle_booking_passengers (booking_id,full_name,phone,email,checkin_status) VALUES (?,?,?,?,'${PassengerStatus.Pending}')`,
         [id, traveller.fullName, traveller.phone, traveller.email]);
     }
     const payment = await tx.query('INSERT INTO shuttle_payments (booking_id,method,amount,status,reference) VALUES (?,?,?,?,?)',
@@ -371,14 +372,18 @@ export class BookingsService {
       if (!dispatch && String(trip?.driver_id) !== actor.id) throw new NotFoundException('Passenger not found');
       const [passenger] = await tx.query('SELECT checkin_status FROM shuttle_booking_passengers WHERE id=? AND booking_id=? FOR UPDATE', [passengerId, booking.id]);
       if (!passenger) throw new NotFoundException('Passenger not found');
-      if (passenger.checkin_status === input.status) throw new ConflictException('Passenger already has this attendance status');
-      const regular = passenger.checkin_status === 'pending' && ['checked_in', 'no_show'].includes(input.status);
+      const status = input.status === 'checked_in' ? PassengerStatus.Boarded : input.status;
+      const previous = passenger.checkin_status === PassengerStatus.DroppedOff ? PassengerStatus.Boarded : passenger.checkin_status;
+      if (previous === status) throw new ConflictException('Passenger already has this attendance status');
+      const regular = previous === PassengerStatus.Pending && (status === PassengerStatus.Boarded || status === PassengerStatus.NoShow);
       if (!regular && (!dispatch || !input.reason)) throw new ForbiddenException('Attendance corrections require dispatch and a reason');
-      if (!dispatch && input.status === 'no_show') await this.requirePassengerCall(tx, booking, actor.id, passengerId);
+      if (!dispatch && status === PassengerStatus.NoShow) await this.requirePassengerCall(tx, booking, actor.id, passengerId);
       await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status=?,checked_by_driver_id=?,
-        checked_at=IF(?='pending',NULL,UTC_TIMESTAMP()),dropped_off_at=NULL WHERE id=? AND booking_id=?`,
-      [input.status, dispatch || input.status === 'pending' ? null : actor.id, input.status, passengerId, booking.id]);
-      await this.audit(tx, String(booking.id), actor.id, 'attendance', { passengerId, from: passenger.checkin_status, to: input.status, reason: input.reason });
+        checked_at=IF(?='${PassengerStatus.Pending}',NULL,UTC_TIMESTAMP()),dropped_off_at=NULL WHERE id=? AND booking_id=?`,
+      [status, dispatch || status === PassengerStatus.Pending ? null : actor.id, status, passengerId, booking.id]);
+      await this.audit(tx, String(booking.id), actor.id, 'attendance', {
+        passengerId, from: passenger.checkin_status, to: status, reason: input.reason,
+      });
     });
   }
 
@@ -392,21 +397,22 @@ export class BookingsService {
       const [trip] = await tx.query('SELECT status FROM shuttle_trips WHERE id=?', [booking.trip_id]);
       if (!['open', 'departed'].includes(trip?.status)) throw new ConflictException('Passenger progress can only be recorded on an open or departed trip');
       const [passenger] = await tx.query(
-        'SELECT checkin_status,dropped_off_at FROM shuttle_booking_passengers WHERE id=? AND booking_id=? FOR UPDATE',
+        'SELECT checkin_status FROM shuttle_booking_passengers WHERE id=? AND booking_id=? FOR UPDATE',
         [passengerId, booking.id],
       );
       if (!passenger) throw new NotFoundException('Passenger not found');
       if (input.action !== 'dropoff') {
-        if (passenger.checkin_status !== 'pending') throw new ConflictException('This passenger’s pickup has already been resolved');
+        if (passenger.checkin_status !== PassengerStatus.Pending) throw new ConflictException('This passenger’s pickup has already been resolved');
         if (input.action === 'no_show') await this.requirePassengerCall(tx, booking, actor.id, passengerId);
-        const status = input.action === 'no_show' ? 'no_show' : 'checked_in';
+        const status = input.action === 'no_show' ? PassengerStatus.NoShow : PassengerStatus.Boarded;
         await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status=?,checked_by_driver_id=?,
           checked_at=UTC_TIMESTAMP() WHERE id=? AND booking_id=?`, [status, actor.id, passengerId, booking.id]);
       } else {
-        if (passenger.checkin_status !== 'checked_in' || passenger.dropped_off_at) {
+        if (passenger.checkin_status !== PassengerStatus.Boarded) {
           throw new ConflictException('Only a picked-up passenger awaiting drop-off can be dropped off');
         }
-        await tx.query('UPDATE shuttle_booking_passengers SET dropped_off_at=UTC_TIMESTAMP() WHERE id=? AND booking_id=?', [passengerId, booking.id]);
+        await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status=?,dropped_off_at=UTC_TIMESTAMP()
+          WHERE id=? AND booking_id=?`, [PassengerStatus.DroppedOff, passengerId, booking.id]);
       }
       await this.audit(tx, String(booking.id), actor.id, 'transport', { passengerId, tripId: input.tripId, action: input.action });
     });
@@ -424,7 +430,7 @@ export class BookingsService {
       FROM shuttle_booking_passengers p JOIN shuttle_bookings b ON b.id=p.booking_id
       JOIN shuttle_trips t ON t.id=b.trip_id
       WHERE p.id=? AND t.id=? AND t.driver_id=? AND t.status IN ('open','departed')
-        AND b.status='confirmed' AND p.checkin_status='pending'`, [passengerId, tripId, actor.id]);
+        AND b.status='confirmed' AND p.checkin_status='${PassengerStatus.Pending}'`, [passengerId, tripId, actor.id]);
     if (!passenger) throw new NotFoundException('Passenger not found');
     const phone = passengerPhone(passenger.phone ?? undefined);
     if (!phone || phone === driverPhone) throw new ConflictException('Passenger calling is unavailable. Contact dispatch.');

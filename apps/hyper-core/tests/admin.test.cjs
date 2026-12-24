@@ -1666,15 +1666,17 @@ test('location and pickup writes require map data, retain existing references an
 
 test('driver navigation resolves confirmed booking stops and custom snapshots after assignment validation', async () => {
   let assigned = true; const seen = [];
+  let status = 'pending';
   const tx = { query: async (sql, params) => {
     seen.push({ sql, params });
     if (sql.startsWith('SELECT CAST(b.id AS CHAR)')) return [{ bookingId: '8', bookingNumber: 'HC8', passengerTotal: 1, revision: 3,
-      pickup_name: 'Hotel entrance', pickup_point_id: 7, pickup_address: '100 Main Street', pickup_instructions: 'Meet in the lobby',
-      pickup_google_place_id: 'hotel-place', pickup_latitude: null, pickup_longitude: null,
+      pickup_name: 'Northwest Terrace Regional Airport (YXT)', pickup_point_id: 7, pickup_location_type: 'airport',
+      pickup_address: '100 Main Street', pickup_instructions: 'Meet in the lobby',
+      pickup_google_place_id: 'airport-place', pickup_latitude: null, pickup_longitude: null,
       dropoff_name: 'Custom address', dropoff_address: '25 Oak St, Kitimat, BC', dropoff_google_place_id: null,
       dropoff_latitude: '54.05000000', dropoff_longitude: '-128.65000000' }];
     if (sql.includes('FROM shuttle_booking_passengers p')) return [{
-      id: '23', bookingId: '8', name: 'Test Passenger', hasPhone: 1, callAttempted: 1, status: 'pending', droppedOff: 0,
+      id: '23', bookingId: '8', name: 'Test Passenger', phone: '+12505550123', callAttempted: 1, status,
     }];
     return assigned ? [{ id: '42', confirmedPassengers: '1' }] : [];
   } };
@@ -1682,15 +1684,21 @@ test('driver navigation resolves confirmed booking stops and custom snapshots af
   const req = { principal: { id: '9', role: 'driver', phoneVerified: true } };
   const result = await controller.navigation(req, '42');
   assert.deepEqual(result.bookings, [{ bookingId: '8', bookingNumber: 'HC8', passengerTotal: 1, revision: 3,
-    passengers: [{ id: '23', name: 'Test Passenger', canCall: true, callAttempted: true, status: 'pending', droppedOff: false }],
-    pickup: { key: 'point:7', name: 'Hotel entrance', address: '100 Main Street', meetingInstructions: 'Meet in the lobby', placeId: 'hotel-place', latitude: null, longitude: null },
+    passengers: [{ id: '23', name: 'Test Passenger', phone: '+12505550123', canCall: true, callAttempted: true, status: 'pending', droppedOff: false }],
+    pickup: { key: 'point:7', name: 'Northwest Terrace Regional Airport (YXT)', isAirport: true,
+      address: '100 Main Street', meetingInstructions: 'Meet in the lobby', placeId: 'airport-place', latitude: null, longitude: null },
     dropoff: { key: JSON.stringify(['address', '25 oak st, kitimat, bc', null, 54.05, -128.65]), name: 'Custom address',
-      address: '25 Oak St, Kitimat, BC', meetingInstructions: null, placeId: null, latitude: 54.05, longitude: -128.65 } }]);
+      isAirport: false, address: '25 Oak St, Kitimat, BC', meetingInstructions: null, placeId: null, latitude: 54.05, longitude: -128.65 } }]);
   assert(seen[0].sql.includes('t.driver_id=?')); assert.equal(seen[0].params[0], '9');
   assert(seen[1].sql.includes("b.status='confirmed'"));
   assert(seen[1].sql.includes('CASE WHEN b.pickup_address_id IS NOT NULL'));
-  assert(!seen[1].sql.includes('shuttle_locations')); // Never replace a missing meeting pin with a city centre.
-  assert(!seen[2].sql.includes('p.phone,'));
+  assert.match(seen[1].sql, /LEFT JOIN shuttle_locations pickup_location ON pickup_location.id=pickup_point.location_id/);
+  assert.match(seen[1].sql, /LEFT JOIN shuttle_locations dropoff_location ON dropoff_location.id=dropoff_point.location_id/);
+  status = 'dropped_off';
+  const completed = await controller.navigation(req, '42');
+  assert.deepEqual(completed.bookings[0].passengers, [{
+    id: '23', name: 'Test Passenger', phone: '+12505550123', canCall: false, callAttempted: true, status: 'checked_in', droppedOff: true,
+  }]);
   assigned = false; const before = seen.length;
   await assert.rejects(controller.navigation(req, '42'), error => error.getStatus() === 404);
   assert.equal(seen.length, before + 1);
@@ -1711,7 +1719,7 @@ test('driver progress requires current assignment, matching revision and pickup 
     if (sql.startsWith('SELECT checkin_status')) return [passenger];
     if (sql.includes('FROM hyper_core_booking_audit')) return callAttempted ? [{ attempted: 1 }] : [];
     if (sql.includes('SET checkin_status=')) passenger.checkin_status = args[0];
-    if (sql.includes('SET dropped_off_at=UTC_TIMESTAMP()')) passenger.dropped_off_at = '2030-11-15 08:15:00';
+    if (sql.includes('dropped_off_at=UTC_TIMESTAMP()')) passenger.dropped_off_at = '2030-11-15 08:15:00';
     if (sql.includes('SET hyper_core_revision=')) booking.hyper_core_revision++;
     if (sql.includes('INSERT INTO hyper_core_booking_audit')) audit.push(JSON.parse(args[3]));
     return [];
@@ -1722,6 +1730,7 @@ test('driver progress requires current assignment, matching revision and pickup 
   await assert.rejects(service.transport(actor, '23', { ...input, action: 'dropoff' }), { status: 409 });
   await assert.rejects(service.transport(actor, '23', { ...input, action: 'no_show' }), { status: 409 });
   await service.transport(actor, '23', { ...input, action: 'pickup' });
+  assert.equal(passenger.checkin_status, 'boarded');
   await assert.rejects(service.transport(actor, '23', { ...input, action: 'pickup' }), { status: 409 });
   assigned = '10';
   await assert.rejects(service.transport(actor, '23', { ...input, revision: 4, action: 'dropoff' }), { status: 404 });
@@ -1730,8 +1739,9 @@ test('driver progress requires current assignment, matching revision and pickup 
   await assert.rejects(service.transport(actor, '23', { ...input, revision: 4, action: 'dropoff' }), { status: 409 });
   tripStatus = 'departed';
   await service.transport(actor, '23', { ...input, revision: 4, action: 'dropoff' });
-  assert.equal(passenger.checkin_status, 'checked_in');
+  assert.equal(passenger.checkin_status, 'dropped_off');
   assert.ok(passenger.dropped_off_at);
+  await assert.rejects(service.transport(actor, '23', { ...input, revision: 5, action: 'dropoff' }), { status: 409 });
   assert.deepEqual(audit.map(item => item.action), ['pickup', 'dropoff']);
   passenger.checkin_status = 'pending';
   callAttempted = true;
