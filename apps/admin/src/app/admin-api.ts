@@ -159,7 +159,7 @@ export class AdminApi {
         return this.auth.write<Driver>('/admin/drivers', input, 'POST');
     }
     drivers() { return this.all<Driver>('/drivers'); }
-    exportBookings(query: Query = {}) { return this.all<Booking>('/bookings', query); }
+    allBookings(query: Query = {}) { return this.all<Booking>('/bookings', query); }
     saveCatalog(resource: CatalogResource, body: Record<string, unknown>, id?: string) {
         return this.auth.write<CatalogItem>('/admin/catalog/' + resource + (id ? '/' + encodeURIComponent(id) : ''), body, id ? 'PUT' : 'POST');
     }

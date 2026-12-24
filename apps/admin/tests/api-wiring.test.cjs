@@ -8,6 +8,7 @@ const { of, firstValueFrom } = require('rxjs');
 
 function signal(value) {
   const read = () => value;
+  read.asReadonly = () => read;
   read.set = next => value = next;
   return read;
 }
@@ -47,6 +48,7 @@ function load(filename, api, auth, http, browser = {}) {
       if (name === '../environments/environment') return { environment: { googleMapsApiKey: 'test-browser-key' } };
       if (name === '@hyperlane-shuttle/shuttle-auth') return { HYPER_CORE_API_BASE: baseToken };
       if (name === '@hyperlane-shuttle/shuttle-auth/phone-input') return { ShuttlePhoneInput: class {} };
+      if (name === './success-notice') return load('success-notice.ts', api, auth, http, browser);
       if (name === './admin-auth') return { AdminAuthClient: AuthClient };
       if (name === './admin-api') return { AdminApi: Api };
       if (name === './driver-editor') return { DriverEditor: class {} };
@@ -61,6 +63,22 @@ function load(filename, api, auth, http, browser = {}) {
   return exports;
 }
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('each success notice gets a fresh three seconds and can be dismissed immediately', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { createSuccessNotice } = load('success-notice.ts');
+  const notice = createSuccessNotice();
+  notice.show('Booking updated');
+  t.mock.timers.tick(2000);
+  notice.show('Trip updated');
+  t.mock.timers.tick(2999);
+  assert.equal(notice.message(), 'Trip updated');
+  t.mock.timers.tick(1);
+  assert.equal(notice.message(), '');
+  notice.show('Driver updated');
+  notice.clear();
+  assert.equal(notice.message(), '');
+});
 
 test('administrator directory creates normalized email accounts and saves roles/access using internal IDs', async () => {
   const writes = [], reads = [];
@@ -78,7 +96,7 @@ test('administrator directory creates normalized email accounts and saves roles/
   directory.open({ id: '2', fullName: 'Naveen', email: 'naveen@hyperlane.ca', role: 'super_admin', active: true });
   directory.selectedRole = 'dispatcher'; directory.active = false; await directory.save();
   assert.deepEqual(plain(writes[1]), ['update', '2', { role: 'dispatcher', active: false }]);
-  assert.match(directory.notice(), /naveen@hyperlane.ca/);
+  assert.match(directory.notice.message(), /naveen@hyperlane.ca/);
 });
 
 test('administrator directory blocks self changes and readonly writes and retains failed form values', async () => {
@@ -143,7 +161,7 @@ test('Excel import is available to writers only and refreshes page one after suc
   app.profile.set({ ...profile, role: 'read_only' }); app.openTripImport(); assert.equal(app.tripImportOpen(), false);
   app.profile.set(profile); app.openTripImport(); assert.equal(app.tripImportOpen(), true);
   app.view = 'Trips'; app.page = 3; await app.tripsImported(2);
-  assert.equal(app.tripImportOpen(), false); assert.equal(calls[0][1].page, 1); assert.match(app.notice(), /2 trips imported/);
+  assert.equal(app.tripImportOpen(), false); assert.equal(calls[0][1].page, 1); assert.match(app.notice.message(), /2 trips imported/);
 });
 
 test('trip table requests one server page of 15 with every active filter', async () => {
@@ -190,7 +208,7 @@ test('inline status changes save only the status, retain the saved selection and
   finish({ id: '42', status: 'departed' }); await saving;
   assert.equal(app.tripStatusSaving(), null);
   assert.equal(calls[0][0], 'trips');
-  assert.match(app.notice(), /Status updated/);
+  assert.match(app.notice.message(), /Status updated/);
 });
 
 test('inline status failures retain the prior status and enforce transitions and roles', async () => {
@@ -315,7 +333,7 @@ test('exports paginate with the active filters; incomplete results fail visibly'
     return of(Number(options.params.values.page) === 1 ? { items: Array(100).fill(booking), total: 101 } : { items: [booking], total: 101 });
   } };
   const { AdminApi } = load('admin-api.ts', {}, {}, http);
-  assert.equal((await new AdminApi().exportBookings({ q: 'Olivia', date: '2026-11-15' })).length, 101);
+  assert.equal((await new AdminApi().allBookings({ q: 'Olivia', date: '2026-11-15' })).length, 101);
   assert.deepEqual(calls.map(call => call.page), ['1', '2']);
   assert(calls.every(call => call.q === 'Olivia' && call.date === '2026-11-15' && call.pageSize === '100'));
   const broken = load('admin-api.ts', {}, {}, { get: () => of({ items: [], total: 1 }) }).AdminApi;
@@ -331,13 +349,32 @@ test('dashboard uses aggregate counts rather than the six upcoming booking rows'
   assert.deepEqual(plain(calls[0]), ['dashboard', { date: '2026-11-15' }]);
 });
 
-test('booking search and pages are sent to the backend and totals use the server response', async () => {
-  const { app, calls } = appFixture();
+test('bookings keep server pagination by default and sort all matching rows without sending sort parameters', async () => {
+  const rows = Array.from({ length: 16 }, (_, index) => ({ ...booking, id: String(index + 1), passengerTotal: 16 - index }));
+  const { app, calls } = appFixture({ allBookings: async query => {
+    calls.push(['allBookings', query]);
+    return [...rows];
+  } });
   app.view = 'Bookings'; app.search = ' Olivia '; app.status = 'confirmed'; app.date = '2026-11-15';
   app.cityFilter = '3'; app.page = 2;
   await app.loadView();
-  assert.deepEqual(plain(calls[0]), ['bookings', { q: 'Olivia', date: '2026-11-15', status: 'confirmed', cityId: '3', tripId: '', page: 2, pageSize: 15 }]);
+  const filters = { q: 'Olivia', date: '2026-11-15', status: 'confirmed', cityId: '3', tripId: '' };
+  assert.deepEqual(plain(calls[0]), ['bookings', { ...filters, page: 2, pageSize: 15 }]);
   assert.equal(app.bookingTotal, 80); assert.equal(app.pageCount, 6); assert.equal(app.bookingPage.length, 1);
+  app.sortBookings('passengers');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(plain(calls[1]), ['allBookings', filters]);
+  assert.equal(app.page, 1);
+  assert.equal(app.bookingTotal, 16);
+  assert.equal(app.bookingPage[0].passengerTotal, 1);
+  app.changePage(2);
+  assert.equal(app.bookingPage[0].passengerTotal, 16);
+  assert.equal(calls.length, 2);
+  app.sortBookings('passengers');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.page, 1);
+  assert.equal(app.bookingPage[0].passengerTotal, 16);
+  assert.deepEqual(plain(calls[2]), ['allBookings', filters]);
 });
 
 test('slower old searches cannot replace newer server results', async () => {
@@ -824,6 +861,7 @@ test('review status changes allow an empty reason and API omits blank reasons', 
   const { app, calls } = appFixture();
   app.selected.set(booking); app.nextStatus = 'completed'; app.reason = '   ';
   await app.updateStatus();
+  assert.equal(app.notice.message(), 'Status update to Completed for the passenger');
   assert.deepEqual(plain(calls.find(call => call[0] === 'status')), ['status', '2', 7, 'completed', null]);
   const writes = [];
   const { AdminApi } = load('admin-api.ts', {}, { write: async (...args) => writes.push(args) }, {});
@@ -837,12 +875,13 @@ test('inline booking status writes once with the revision and restores selection
   const { app } = appFixture({ updateBookingStatus: (...args) => { writes.push(args); return new Promise(resolve => finish = resolve); } });
   app.view = 'Bookings';
   const select = { value: 'completed' };
-  const pending = app.changeBookingStatus(booking, { target: select });
+  const pending = app.changeBookingStatus({ ...booking, bookerName: ' Sebin Albert ' }, { target: select });
   assert.equal(select.value, 'confirmed'); assert.equal(app.bookingStatusSaving(), '2');
   select.value = 'completed'; await app.changeBookingStatus(booking, { target: select });
   assert.deepEqual(plain(writes), [['2', 7, 'completed']]);
   finish(); await pending;
-  assert.equal(app.bookingStatusSaving(), null); assert.match(app.notice(), /HL-2/);
+  assert.equal(app.bookingStatusSaving(), null);
+  assert.equal(app.notice.message(), 'Status update to Completed for Sebin Albert');
   const failed = appFixture({ updateBookingStatus: async () => { throw new Error('conflict'); } }).app;
   failed.view = 'Bookings'; select.value = 'cancelled';
   await failed.changeBookingStatus(booking, { target: select });
@@ -915,6 +954,71 @@ test('pickup place selection autofills coordinates while saving the durable Goog
   assert.deepEqual(plain(writes[1][1].map), { latitude: 54.06, longitude: -128.65 });
 });
 
+test('editing a pickup point looks up its name and parent location when coordinates are missing', async () => {
+  const requests = [], writes = [];
+  const token = {};
+  const coordinates = { latitude: 54.05, longitude: -128.65 };
+  const { CatalogEditor } = load('catalog-editor.ts', {
+    session: async () => token,
+    search: async (...args) => { requests.push(['search', ...args]); return [{ placeId: 'hotel-place' }]; },
+    selection: async prediction => ({ name: 'Hotel entrance', placeId: prediction.placeId, ...coordinates }),
+    coordinates: async placeId => { requests.push(['coordinates', placeId]); return coordinates; },
+    saveCatalog: async (...args) => writes.push(args),
+  });
+  const editor = new CatalogEditor();
+  editor.resource.set('stops'); editor.allowed.set(true);
+  editor.cities.set([{ id: '9', type: 'city', name: 'Kitimat', active: true }]);
+  const item = { id: '4', name: 'Hotel pickup', location_id: '9', point_type: 'city', active: true };
+  editor.item.set(item);
+  editor.ngOnInit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, [['search', 'Hotel pickup, Kitimat', 'point', token]]);
+  assert.equal(editor.values.name, item.name);
+  assert.equal(editor.mapLatitude, coordinates.latitude);
+  assert.equal(editor.mapLongitude, coordinates.longitude);
+  await editor.save();
+  assert.deepEqual(plain(writes[0][1].map), { placeId: 'hotel-place' });
+
+  editor.item.set({ ...item, google_place_id: 'hotel-place' });
+  editor.ngOnInit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests.slice(1), [['coordinates', 'hotel-place']]);
+  assert.equal(editor.mapLatitude, coordinates.latitude);
+  assert.equal(editor.mapLongitude, coordinates.longitude);
+
+  editor.item.set({ ...item, latitude: 54.06, longitude: -128.66 });
+  editor.ngOnInit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2);
+  assert.equal(editor.mapLatitude, 54.06);
+  assert.equal(editor.mapLongitude, -128.66);
+});
+
+
+test('pickup point editor prefills the map search and retries the saved text after a failed place lookup', async () => {
+  const queries = [];
+  const { CatalogEditor } = load('catalog-editor.ts', {
+    coordinates: async () => { throw new Error('Place unavailable'); },
+    session: async () => ({}),
+    search: async (query, type) => {
+      queries.push([query, type]);
+      return query === 'Hotel pickup' ? [{ placeId: 'new-place' }] : [];
+    },
+    selection: async prediction => ({ name: 'Hotel entrance', placeId: prediction.placeId, latitude: 54.05, longitude: -128.65 }),
+  });
+  const editor = new CatalogEditor();
+  editor.resource.set('stops');
+  editor.cities.set([{ id: '9', name: 'Kitimat' }]);
+  editor.item.set({ id: '4', name: 'Hotel pickup', location_id: '9', point_type: 'city', google_place_id: 'old-place' });
+  editor.ngOnInit();
+  assert.equal(editor.mapSearch, 'Hotel pickup');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(queries, [['Hotel pickup, Kitimat', 'point'], ['Hotel pickup', 'point']]);
+  assert.equal(editor.mapLatitude, 54.05);
+  assert.equal(editor.mapLongitude, -128.65);
+  assert.equal(editor.mapPlaceId, 'new-place');
+  assert.equal(editor.coordinatesUnavailable(), false);
+});
 
 test('reopening a Google-selected location restores and saves both coordinates with the Place ID', async () => {
   const writes = [];
@@ -938,4 +1042,63 @@ test('reopening a Google-selected location restores and saves both coordinates w
   assert.equal(editor.mapPlaceId, 'city-place');
   await editor.save();
   assert.deepEqual(plain(writes[0][1].map), { placeId: 'city-place', latitude: 54.05, longitude: -128.65 });
+});
+
+test('editing a location without a pin searches by its saved name and saves the match', async () => {
+  const requests = [], writes = [];
+  const token = {};
+  const prediction = { placeId: 'airport-place' };
+  const { CatalogEditor } = load('catalog-editor.ts', {
+    session: async () => token,
+    search: async (...args) => { requests.push(args); return [prediction]; },
+    selection: async result => {
+      assert.equal(result, prediction);
+      return { name: 'Terrace Airport', placeId: 'airport-place', latitude: 54.46, longitude: -128.58 };
+    },
+    saveCatalog: async (...args) => writes.push(args),
+  });
+  const editor = new CatalogEditor();
+  editor.resource.set('locations'); editor.allowed.set(true);
+  const item = { id: '7', name: 'YXT Airport', type: 'airport', active: true };
+  editor.item.set(item);
+  editor.ngOnInit();
+  assert.equal(editor.loadingCoordinates(), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, [['YXT Airport', 'airport', token]]);
+  assert.equal(editor.values.name, item.name);
+  assert.equal(editor.loadingCoordinates(), false);
+  assert.equal(editor.mapLatitude, 54.46);
+  assert.equal(editor.mapLongitude, -128.58);
+  await editor.save();
+  assert.deepEqual(plain(writes[0][1].map), { placeId: 'airport-place', latitude: 54.46, longitude: -128.58 });
+
+  editor.item.set({ ...item, latitude: 0, longitude: -128 });
+  editor.ngOnInit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(editor.mapLatitude, 0);
+  assert.equal(editor.mapLongitude, -128);
+});
+
+test('a late location match cannot replace manually entered coordinates', async () => {
+  let resolveSelection;
+  const { CatalogEditor } = load('catalog-editor.ts', {
+    session: async () => ({}),
+    search: async () => [{ placeId: 'city-place' }],
+    selection: () => new Promise(resolve => { resolveSelection = resolve; }),
+  });
+  const editor = new CatalogEditor();
+  editor.resource.set('locations');
+  editor.item.set({ id: '9', name: 'Kitimat', type: 'city' });
+  editor.ngOnInit();
+  await new Promise(resolve => setImmediate(resolve));
+  editor.mapLatitude = 54.04;
+  editor.mapLongitude = -128.64;
+  editor.coordinatesChanged();
+  resolveSelection({ placeId: 'city-place', latitude: 54.05, longitude: -128.65 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(editor.loadingCoordinates(), false);
+  assert.equal(editor.mapPlaceId, '');
+  assert.equal(editor.mapLatitude, 54.04);
+  assert.equal(editor.mapLongitude, -128.64);
 });

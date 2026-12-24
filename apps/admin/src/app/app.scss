@@ -81,7 +81,7 @@
 .trip-status-select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .trip-status-select:disabled { background-color: var(--bg); color: var(--muted); cursor: wait; }
 
-.trip-sort-button {
+.table-sort-button {
   display: inline-flex;
   align-items: center;
   gap: 10px;

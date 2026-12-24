@@ -1,4 +1,5 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, input, signal } from '@angular/core';
+import { createSuccessNotice } from './success-notice';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AdminApi, Administrator, AdministratorRole } from './admin-api';
@@ -10,7 +11,7 @@ import { AdminApi, Administrator, AdministratorRole } from './admin-api';
       <div class="panel-heading"><div><h2 id="administrators-title">Administrator access <span class="count">{{ total() }}</span></h2><p>Authorize Google accounts and manage their roles.</p></div><button type="button" class="button primary" [disabled]="!allowed() || saving()" (click)="open()"><i class="pi pi-plus" aria-hidden="true"></i> Add administrator</button></div>
       @if (!allowed()) { <p class="readonly-note">Administrator access management is available to superadmins.</p> }
       @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
-      @if (notice()) { <div class="message success" role="status">{{ notice() }}</div> }
+      @if (notice.message()) { <div class="message success" role="status">{{ notice.message() }}</div> }
       <div class="administrator-filters">
         <label class="administrator-search"><span>Search administrators</span><span class="search-field"><i class="pi pi-search" aria-hidden="true"></i><input aria-label="Search administrators by name or email" placeholder="Name or Google email…" [(ngModel)]="search" maxlength="200" [disabled]="!allowed()" (ngModelChange)="filtersChanged(true)"></span></label>
         <label><span>Role</span><select [(ngModel)]="roleFilter" [disabled]="!allowed()" (ngModelChange)="filtersChanged()"><option value="">All roles</option>@for (role of roles; track role.value) { <option [value]="role.value">{{ role.label }}</option> }</select></label>
@@ -51,7 +52,7 @@ export class AdminAccounts implements OnInit, OnDestroy {
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly error = signal('');
-  readonly notice = signal('');
+  readonly notice = createSuccessNotice();
   readonly formError = signal('');
   readonly editing = signal<Administrator | null>(null);
   readonly roles: { value: AdministratorRole; label: string; help: string }[] = [
@@ -66,7 +67,7 @@ export class AdminAccounts implements OnInit, OnDestroy {
   private destroyed = false;
   private timer?: ReturnType<typeof setTimeout>;
   ngOnInit() { void this.load(); }
-  ngOnDestroy() { this.destroyed = true; this.requestVersion++; clearTimeout(this.timer); this.editor?.nativeElement.close(); }
+  ngOnDestroy() { this.notice.clear(); this.destroyed = true; this.requestVersion++; clearTimeout(this.timer); this.editor?.nativeElement.close(); }
   roleLabel(role: AdministratorRole) { return this.roles.find(item => item.value === role)?.label || role; }
   get roleHelp() { return this.roles.find(item => item.value === this.selectedRole)?.help || ''; }
   get pageCount() { return Math.max(1, Math.min(1000, Math.ceil(this.total() / this.pageSize))); }
@@ -92,7 +93,7 @@ export class AdminAccounts implements OnInit, OnDestroy {
   open(admin: Administrator | null = null) {
     if (!this.allowed() || this.saving() || admin?.id === this.currentAdminId()) return;
     this.editing.set(admin); this.fullName = ''; this.email = ''; this.selectedRole = admin?.role || 'read_only'; this.active = admin?.active ?? true;
-    this.formError.set(''); this.notice.set(''); this.editor?.nativeElement.showModal();
+    this.formError.set(''); this.notice.clear(); this.editor?.nativeElement.showModal();
   }
   close() { if (!this.saving()) this.editor?.nativeElement.close(); }
   cancel(event: Event) { event.preventDefault(); this.close(); }
@@ -111,7 +112,8 @@ export class AdminAccounts implements OnInit, OnDestroy {
       this.editor?.nativeElement.close();
       if (!admin) { this.page = 1; this.search = ''; this.roleFilter = ''; this.activeFilter = ''; }
       await this.load();
-      this.notice.set(admin ? `Access updated for ${admin.email}.` : 'Administrator added. They can now sign in with their approved Google account.');
+      if (this.destroyed) return;
+      this.notice.show(admin ? `Access updated for ${admin.email}.` : 'Administrator added. They can now sign in with their approved Google account.');
     } catch (error) { if (!this.destroyed) this.formError.set(this.message(error, 'Administrator access could not be saved.')); }
     finally { this.saving.set(false); }
   }

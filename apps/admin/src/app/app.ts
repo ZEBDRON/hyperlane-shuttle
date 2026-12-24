@@ -1,4 +1,5 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, inject, signal } from '@angular/core';
+import { createSuccessNotice } from './success-notice';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -9,6 +10,7 @@ import { CatalogEditor } from './catalog-editor';
 import { TripImport } from './trip-import';
 import { DriverEditor } from './driver-editor';
 import { AdminAccounts } from './admin-accounts';
+type BookingSort = 'booking' | 'journey' | 'departure' | 'passengers' | 'status' | 'action';
 type TripSort = 'route' | 'departure' | 'driver' | 'vehicle' | 'bookings' | 'status';
 type View = 'Dashboard' | 'Bookings' | 'Trips' | 'Fleet' | 'Locations' | 'Drivers' | 'Accounts';
 @Component({
@@ -28,7 +30,7 @@ export class App implements OnInit, OnDestroy {
     readonly tripStatusSaving = signal<string | null>(null);
     readonly loading = signal(false);
     readonly error = signal('');
-    readonly notice = signal('');
+    readonly notice = createSuccessNotice();
     readonly demo = signal(false);
     readonly bookings = signal<Booking[]>([]);
     readonly trips = signal<Trip[]>([]);
@@ -60,6 +62,46 @@ export class App implements OnInit, OnDestroy {
     date = '';
     page = 1;
     pageSize = 15;
+    bookingSort: BookingSort = 'departure';
+    bookingSortOrder: 'asc' | 'desc' = 'asc';
+    readonly bookingColumns: { key: BookingSort; label: string }[] = [
+        { key: 'booking', label: 'BOOKING' }, { key: 'journey', label: 'JOURNEY' },
+        { key: 'departure', label: 'DEPARTURE' }, { key: 'passengers', label: 'PASSENGERS' },
+        { key: 'status', label: 'STATUS' }, { key: 'action', label: 'ACTION' },
+    ];
+    private get sortsBookingsLocally() {
+        return this.view === 'Bookings' && (this.bookingSort !== 'departure' || this.bookingSortOrder !== 'asc');
+    }
+    sortBookings(column: BookingSort) {
+        const sortedLocally = this.sortsBookingsLocally;
+        this.bookingSortOrder = this.bookingSort === column && this.bookingSortOrder === 'asc' ? 'desc' : 'asc';
+        this.bookingSort = column;
+        if (!this.demo() && sortedLocally !== this.sortsBookingsLocally) {
+            this.bookings.set([]);
+            this.resultTotal.set(0);
+        }
+        this.filtersChanged();
+    }
+    bookingAction(booking: Booking) {
+        return booking.status === 'pending_confirmation' ? 'Review' : 'View';
+    }
+    private compareBookings(a: Booking, b: Booking) {
+        if (this.bookingSort === 'departure' && Boolean(a.tripDate) !== Boolean(b.tripDate))
+            return a.tripDate ? -1 : 1;
+        const value = (booking: Booking): string | number => {
+            switch (this.bookingSort) {
+                case 'booking': return booking.bookingNumber;
+                case 'journey': return this.tripName(booking);
+                case 'departure': return `${this.day(booking.tripDate)} ${booking.departureTime || ''}`;
+                case 'passengers': return booking.passengerTotal;
+                case 'status': return this.label(booking.status);
+                case 'action': return this.bookingAction(booking);
+            }
+        };
+        const left = value(a), right = value(b);
+        const comparison = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right));
+        return (comparison || Number(a.id) - Number(b.id)) * (this.bookingSortOrder === 'asc' ? 1 : -1);
+    }
     tripSort: TripSort = 'departure';
     tripSortOrder: 'asc' | 'desc' = 'asc';
     readonly tripColumns: { key: TripSort; label: string }[] = [
@@ -187,6 +229,7 @@ export class App implements OnInit, OnDestroy {
         await this.refresh();
     }
     private clearSession() {
+        this.notice.clear();
         this.sessionVersion++;
         this.requestVersion++;
         clearTimeout(this.filterTimer);
@@ -218,7 +261,6 @@ export class App implements OnInit, OnDestroy {
                 await this.auth.logout();
             this.clearSession();
             this.error.set('');
-            this.notice.set('');
         }
         catch (error) {
             if (error instanceof HttpErrorResponse && error.status === 401) {
@@ -297,13 +339,23 @@ export class App implements OnInit, OnDestroy {
                     this.overview.set(result);
             }
             else if (this.view === 'Bookings') {
-                const result = await this.api.bookings({ ...this.bookingQuery(), page: this.page, pageSize: this.pageSize });
-                if (current()) {
-                    this.bookings.set(result.items);
-                    this.resultTotal.set(result.total);
-                    if (this.page > this.pageCount) {
-                        this.page = this.pageCount;
-                        await this.loadView();
+                const query = this.bookingQuery();
+                if (this.sortsBookingsLocally) {
+                    const bookings = await this.api.allBookings(query);
+                    if (current()) {
+                        this.bookings.set(bookings.sort((a, b) => this.compareBookings(a, b)));
+                        this.resultTotal.set(bookings.length);
+                        this.page = Math.min(this.page, this.pageCount);
+                    }
+                } else {
+                    const result = await this.api.bookings({ ...query, page: this.page, pageSize: this.pageSize });
+                    if (current()) {
+                        this.bookings.set(result.items);
+                        this.resultTotal.set(result.total);
+                        if (this.page > this.pageCount) {
+                            this.page = this.pageCount;
+                            await this.loadView();
+                        }
                     }
                 }
             }
@@ -326,6 +378,11 @@ export class App implements OnInit, OnDestroy {
         catch (error) {
             if (current()) {
                 this.loadFailed = true;
+                if (this.sortsBookingsLocally) {
+                    this.bookings.set([]);
+                    this.resultTotal.set(0);
+                    this.page = 1;
+                }
                 this.failure(error, 'Could not load this view. Please try again.');
             }
         }
@@ -347,7 +404,7 @@ export class App implements OnInit, OnDestroy {
     }
     changePage(page: number) {
         this.page = Math.min(Math.max(1, page), this.pageCount);
-        if (!this.demo())
+        if (!this.demo() && !this.sortsBookingsLocally)
             void this.loadView();
     }
     navigate(view: View, status = '', load = true) {
@@ -365,7 +422,7 @@ export class App implements OnInit, OnDestroy {
         this.page = 1;
         this.mobileMenu = false;
         this.error.set('');
-        this.notice.set('');
+        this.notice.clear();
         if (load)
             void this.loadView();
     }
@@ -407,12 +464,12 @@ export class App implements OnInit, OnDestroy {
         if (!this.canWrite || this.loading() || this.busy() || this.tripStatusSaving() || status === trip.status || !this.tripStatusChoices(trip).includes(status)) return;
         const session = this.sessionVersion;
         this.tripStatusSaving.set(trip.id);
-        this.error.set(''); this.notice.set('');
+        this.error.set(''); this.notice.clear();
         try {
             await this.api.updateTripStatus(trip.id, status);
             if (session !== this.sessionVersion) return;
             await this.loadView();
-            if (session === this.sessionVersion) this.notice.set(`Status updated for Trip #${trip.id}.`);
+            if (session === this.sessionVersion) this.notice.show(`Status updated for Trip #${trip.id}.`);
         } catch (error) {
             if (session === this.sessionVersion) this.failure(error, 'Trip status could not be saved. Please try again.');
         } finally { this.tripStatusSaving.set(null); }
@@ -457,10 +514,17 @@ export class App implements OnInit, OnDestroy {
     }
     get bookingTotal() { return this.demo() || this.view === 'Dashboard' ? this.filteredBookings.length : this.resultTotal(); }
     get totalScopedBookings() { return this.demo() ? this.scopedBookings.length : this.overview()?.statuses.reduce((total, item) => total + item.count, 0) ?? 0; }
-    get bookingPage() { if (!this.demo())
-        return this.filteredBookings; return this.filteredBookings.slice((this.page - 1) * this.pageSize, this.page * this.pageSize); }
+    get bookingPage() {
+        const bookings = this.filteredBookings;
+        if (!this.demo() && !this.sortsBookingsLocally) return bookings;
+        if (this.demo() && this.view === 'Bookings') bookings.sort((a, b) => this.compareBookings(a, b));
+        return bookings.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+    }
     get tableTotal() { return this.view === 'Trips' ? this.tripsTotal : this.bookingTotal; }
-    get pageCount() { return Math.max(1, Math.min(1000, Math.ceil(this.tableTotal / this.pageSize))); }
+    get pageCount() {
+        const pages = Math.max(1, Math.ceil(this.tableTotal / this.pageSize));
+        return this.sortsBookingsLocally ? pages : Math.min(1000, pages);
+    }
     get rangeEnd() { return Math.min(this.page * this.pageSize, this.tableTotal); }
     get filteredVehicles() { return this.vehicles().filter(v => `${v.unit_number} ${v.make_model || ''} ${v.plate_number || ''}`.toLowerCase().includes(this.search.toLowerCase()) && (!this.status || String(v.active) === this.status)); }
     get distribution() {
@@ -476,7 +540,7 @@ export class App implements OnInit, OnDestroy {
         this.selected.set(null);
         this.reason = '';
         this.nextStatus = '';
-        this.notice.set('');
+        this.notice.clear();
         this.error.set('');
         this.busy.set(true);
         try {
@@ -505,6 +569,10 @@ export class App implements OnInit, OnDestroy {
         };
         return [booking.status, ...(next[booking.status] || [])];
     }
+    private bookingStatusMessage(booking: Booking, status: string) {
+        const name = booking.bookerName?.trim() || 'the passenger';
+        return `Status update to ${this.label(status)} for ${name}`;
+    }
     async changeBookingStatus(booking: Booking, event: Event) {
         const select = event.target as HTMLSelectElement;
         const status = select.value;
@@ -514,13 +582,13 @@ export class App implements OnInit, OnDestroy {
         const session = this.sessionVersion;
         this.bookingStatusSaving.set(booking.id);
         this.busy.set(true);
-        this.error.set(''); this.notice.set('');
+        this.error.set(''); this.notice.clear();
         try {
             if (booking.revision === undefined) throw new Error('Reload the booking before changing its status.');
             await this.api.updateBookingStatus(booking.id, booking.revision, status);
             if (session !== this.sessionVersion) return;
             await this.refresh();
-            if (session === this.sessionVersion) this.notice.set(`Status updated for ${booking.bookingNumber}${booking.bookerName?.trim() ? ' · ' + booking.bookerName.trim() : ''}.`);
+            if (session === this.sessionVersion) this.notice.show(this.bookingStatusMessage(booking, status));
         } catch (error) {
             if (session === this.sessionVersion) this.failure(error, 'Booking status could not be saved. Please refresh and try again.');
         } finally {
@@ -530,17 +598,20 @@ export class App implements OnInit, OnDestroy {
     }
     async updateStatus() {
         const booking = this.selected();
-        if (!booking || !this.canWrite || this.busy() || !this.nextStatus)
+        const status = this.nextStatus;
+        if (!booking || !this.canWrite || this.busy() || !status)
             return;
+        const session = this.sessionVersion;
         this.busy.set(true);
         this.error.set('');
         try {
             if (booking.revision === undefined)
                 throw new Error('Reload the booking before changing its status.');
-            await this.api.updateBookingStatus(booking.id, booking.revision, this.nextStatus, this.reason.trim() || undefined);
+            await this.api.updateBookingStatus(booking.id, booking.revision, status, this.reason.trim() || undefined);
+            if (session !== this.sessionVersion) return;
             this.closeDetail();
             await this.refresh();
-            this.notice.set(`Status updated for ${booking.bookingNumber}${booking.bookerName?.trim() ? ' · ' + booking.bookerName.trim() : ''}.`);
+            if (session === this.sessionVersion) this.notice.show(this.bookingStatusMessage(booking, status));
         }
         catch (e) {
             this.failure(e, 'Status could not be updated. Check the transition and try again.');
@@ -556,7 +627,7 @@ export class App implements OnInit, OnDestroy {
         this.exporting.set(true);
         this.error.set('');
         try {
-            const bookings = this.demo() ? this.filteredBookings : await this.api.exportBookings(this.view === 'Dashboard' ? { date: this.date } : this.bookingQuery());
+            const bookings = this.demo() ? this.filteredBookings : await this.api.allBookings(this.view === 'Dashboard' ? { date: this.date } : this.bookingQuery());
             if (session !== this.sessionVersion || !this.profile())
                 return;
             const cell = (value: unknown) => '"' + String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replace(/"/g, '""') + '"';
@@ -598,10 +669,11 @@ export class App implements OnInit, OnDestroy {
     openTripImport() { if (this.canWrite && !this.loading()) this.tripImportOpen.set(true); }
     get importLocations() { return [...this.cities(), ...this.airports()]; }
     async tripsImported(count: number) {
+        const session = this.sessionVersion;
         this.tripImportOpen.set(false);
         this.page = 1;
         await this.loadView();
-        this.notice.set(`${count} trips imported successfully.`);
+        if (session === this.sessionVersion) this.notice.show(`${count} trips imported successfully.`);
     }
     openPickupPoint(location: LocationItem) {
         if (!this.canWrite || this.isPickupPoint(location)) return;
@@ -609,11 +681,12 @@ export class App implements OnInit, OnDestroy {
         this.pickupLocation.set(location);
     }
     async catalogSaved() {
+        const session = this.sessionVersion;
         const resource = this.editorResource();
         this.editorOpen.set(false);
         if (this.view === 'Locations') this.selectLocations(resource === 'stops' ? 'stops' : 'locations');
         await this.refresh();
-        this.notice.set(resource === 'locations' ? 'Location saved successfully.' : resource === 'stops' ? 'Pickup point saved successfully.' : 'Catalog changes saved successfully.');
+        if (session === this.sessionVersion) this.notice.show(resource === 'locations' ? 'Location saved successfully.' : resource === 'stops' ? 'Pickup point saved successfully.' : 'Catalog changes saved successfully.');
     }
     openDriverEditor() {
         if (this.isSuperAdmin && !this.demo() && !this.busy()) this.driverEditorOpen.set(true);
@@ -625,7 +698,7 @@ export class App implements OnInit, OnDestroy {
         this.search = '';
         this.status = '';
         await this.refresh();
-        if (session === this.sessionVersion) this.notice.set('Driver created. They can now sign in using a phone verification code.');
+        if (session === this.sessionVersion) this.notice.show('Driver created. They can now sign in using a phone verification code.');
     }
     async manageDriver(driver: Driver) {
         if (!this.isSuperAdmin || this.demo() || this.busy()) return;
@@ -633,12 +706,12 @@ export class App implements OnInit, OnDestroy {
         const active = !driver.active;
         this.busy.set(true);
         this.error.set('');
-        this.notice.set('');
+        this.notice.clear();
         try {
             await this.api.setAccountActive(driver.id, active);
             if (session !== this.sessionVersion) return;
             await this.refresh();
-            if (session === this.sessionVersion) this.notice.set(`${driver.fullName} ${active ? 'activated' : 'deactivated'} successfully.`);
+            if (session === this.sessionVersion) this.notice.show(`${driver.fullName} ${active ? 'activated' : 'deactivated'} successfully.`);
         }
         catch (error) {
             if (session === this.sessionVersion) this.failure(error, 'Driver access could not be updated.');
@@ -647,7 +720,7 @@ export class App implements OnInit, OnDestroy {
             this.busy.set(false);
         }
     }
-    ngOnDestroy() { clearTimeout(this.filterTimer); this.requestVersion++; this.sessionVersion++; }
+    ngOnDestroy() { this.notice.clear(); clearTimeout(this.filterTimer); this.requestVersion++; this.sessionVersion++; }
     preview() {
         this.error.set('');
         this.demo.set(true);
