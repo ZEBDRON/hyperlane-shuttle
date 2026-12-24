@@ -1,11 +1,11 @@
 import { ACCOUNT_SOURCE } from '../auth/account-store';
 import { writeTransaction } from '../../shared/database/transaction-retry';
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { AccountProfile, BookingStatus } from '@hyperlane-shuttle/api-contracts';
 import { enqueue, idempotent } from '../../shared/database/commands';
@@ -16,6 +16,7 @@ import {
 } from './booking.dto';
 import { BookingPricing, cents, holdsSeats, localNow, money, usesPromo } from './booking-pricing';
 import { CustomerEmailPolicy } from '../../shared/email/customer-email-policy';
+import type { Configuration } from '../../shared/configuration/configuration';
 
 const dispatchRoles = ['super_admin','airport_admin','dispatcher'];
 function passengerPhone(value?: string): string | null {
@@ -373,6 +374,7 @@ export class BookingsService {
       if (passenger.checkin_status === input.status) throw new ConflictException('Passenger already has this attendance status');
       const regular = passenger.checkin_status === 'pending' && ['checked_in', 'no_show'].includes(input.status);
       if (!regular && (!dispatch || !input.reason)) throw new ForbiddenException('Attendance corrections require dispatch and a reason');
+      if (!dispatch && input.status === 'no_show') await this.requirePassengerCall(tx, booking, actor.id, passengerId);
       await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status=?,checked_by_driver_id=?,
         checked_at=IF(?='pending',NULL,UTC_TIMESTAMP()),dropped_off_at=NULL WHERE id=? AND booking_id=?`,
       [input.status, dispatch || input.status === 'pending' ? null : actor.id, input.status, passengerId, booking.id]);
@@ -394,10 +396,12 @@ export class BookingsService {
         [passengerId, booking.id],
       );
       if (!passenger) throw new NotFoundException('Passenger not found');
-      if (input.action === 'pickup') {
+      if (input.action !== 'dropoff') {
         if (passenger.checkin_status !== 'pending') throw new ConflictException('This passenger’s pickup has already been resolved');
-        await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status='checked_in',checked_by_driver_id=?,
-          checked_at=UTC_TIMESTAMP() WHERE id=? AND booking_id=?`, [actor.id, passengerId, booking.id]);
+        if (input.action === 'no_show') await this.requirePassengerCall(tx, booking, actor.id, passengerId);
+        const status = input.action === 'no_show' ? 'no_show' : 'checked_in';
+        await tx.query(`UPDATE shuttle_booking_passengers SET checkin_status=?,checked_by_driver_id=?,
+          checked_at=UTC_TIMESTAMP() WHERE id=? AND booking_id=?`, [status, actor.id, passengerId, booking.id]);
       } else {
         if (passenger.checkin_status !== 'checked_in' || passenger.dropped_off_at) {
           throw new ConflictException('Only a picked-up passenger awaiting drop-off can be dropped off');
@@ -406,6 +410,56 @@ export class BookingsService {
       }
       await this.audit(tx, String(booking.id), actor.id, 'transport', { passengerId, tripId: input.tripId, action: input.action });
     });
+  }
+
+  async callPassenger(actor: AccountProfile, passengerId: string, tripId: string) {
+    if (actor.role !== 'driver') throw new ForbiddenException();
+    if (!bookingId.test(passengerId) || !bookingId.test(tripId)) throw new NotFoundException('Passenger not found');
+    const voice = this.config.get<Configuration['driverVoice']>('driverVoice');
+    if (!voice) throw new ServiceUnavailableException('Masked calling is unavailable. Contact dispatch.');
+    const driverPhone = actor.phoneVerified ? passengerPhone(actor.phone ?? undefined) : null;
+    if (!driverPhone) throw new ConflictException('A verified driver phone is required');
+
+    const [passenger] = await this.db.query(`SELECT p.booking_id,p.phone
+      FROM shuttle_booking_passengers p JOIN shuttle_bookings b ON b.id=p.booking_id
+      JOIN shuttle_trips t ON t.id=b.trip_id
+      WHERE p.id=? AND t.id=? AND t.driver_id=? AND t.status IN ('open','departed')
+        AND b.status='confirmed' AND p.checkin_status='pending'`, [passengerId, tripId, actor.id]);
+    if (!passenger) throw new NotFoundException('Passenger not found');
+    const phone = passengerPhone(passenger.phone ?? undefined);
+    if (!phone || phone === driverPhone) throw new ConflictException('Passenger calling is unavailable. Contact dispatch.');
+
+    const key = createHash('sha256').update('driver-passenger-call:' + actor.id).digest();
+    const permitted = await this.db.transaction(async tx => {
+      await tx.query(`INSERT INTO hyper_core_auth_limits VALUES (?,1,UTC_TIMESTAMP(3)+INTERVAL 30 SECOND)
+        ON DUPLICATE KEY UPDATE attempts=IF(expires_at<=UTC_TIMESTAMP(3),1,2),
+        expires_at=IF(expires_at<=UTC_TIMESTAMP(3),VALUES(expires_at),expires_at)`, [key]);
+      const [limit] = await tx.query('SELECT attempts FROM hyper_core_auth_limits WHERE scope_hash=?', [key]);
+      return Number(limit.attempts) === 1;
+    });
+    if (!permitted) throw new HttpException('Wait 30 seconds between calls', 429);
+
+    // Twilio rings the driver first. The passenger leg uses the same business caller ID.
+    const body = new URLSearchParams({ To: driverPhone, From: voice.sender, Timeout: '20',
+      Twiml: `<Response><Dial callerId="${voice.sender}" timeout="25" timeLimit="300"><Number>${phone}</Number></Dial></Response>` });
+    try {
+      const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${voice.sid}/Calls.json`, {
+        method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${voice.sid}:${voice.token}`).toString('base64') },
+        body, signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error('Call rejected');
+    } catch {
+      throw new ServiceUnavailableException('Could not confirm the call request. Contact dispatch if needed.');
+    }
+    await this.audit(this.db.manager, String(passenger.booking_id), actor.id, 'driver_call_requested', { passengerId, tripId });
+  }
+
+  private async requirePassengerCall(tx: EntityManager, booking: Booking, driverId: string, passengerId: string) {
+    const [attempt] = await tx.query(`SELECT 1 FROM hyper_core_booking_audit
+      WHERE booking_id=? AND actor_id=? AND action='driver_call_requested'
+        AND JSON_VALUE(details,'$.passengerId')=? AND JSON_VALUE(details,'$.tripId')=? LIMIT 1`,
+    [booking.id, driverId, passengerId, String(booking.trip_id)]);
+    if (!attempt) throw new ConflictException('Call the passenger before marking them as a no-show');
   }
 
   private async passengerMutation(

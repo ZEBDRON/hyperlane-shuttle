@@ -1,4 +1,5 @@
 import { BadRequestException, Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type DriverNavigation, type DriverMapLocation, type DriverManifest, type DriverPassenger, type DriverTrip, type Page } from '@hyperlane-shuttle/api-contracts';
 import { IsDateString, IsOptional, Matches } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
@@ -23,7 +24,7 @@ const fields = `CAST(t.id AS CHAR) AS id,trip_from.name AS fromName,trip_to.name
 @UseGuards(SessionGuard, RolesGuard)
 @Roles('driver')
 export class DriverTripsController {
-  constructor(private readonly db: DataSource) {}
+  constructor(private readonly db: DataSource, private readonly config: ConfigService) {}
 
   @Get()
   list(@Req() req: AuthenticatedRequest, @Query() { date, page, pageSize }: DriverScheduleQuery): Promise<Page<DriverTrip>> {
@@ -74,13 +75,20 @@ export class DriverTripsController {
         WHERE b.trip_id=? AND b.status='confirmed' ORDER BY b.id`, [trip.id]);
       const passengersByBooking = new Map<string, DriverPassenger[]>();
       if (rows.length) {
+        const callingEnabled = !!this.config.get('driverVoice') && req.principal.phoneVerified;
         const passengers = await tx.query(`SELECT CAST(p.id AS CHAR) AS id,CAST(p.booking_id AS CHAR) AS bookingId,
-          p.full_name AS name,p.phone,p.checkin_status AS status,p.dropped_off_at IS NOT NULL AS droppedOff
+          p.full_name AS name,NULLIF(TRIM(p.phone),'') IS NOT NULL AS hasPhone,
+          p.checkin_status AS status,p.dropped_off_at IS NOT NULL AS droppedOff,
+          EXISTS (SELECT 1 FROM hyper_core_booking_audit a WHERE a.booking_id=b.id AND a.actor_id=?
+            AND a.action='driver_call_requested' AND JSON_VALUE(a.details,'$.passengerId')=CAST(p.id AS CHAR)
+            AND JSON_VALUE(a.details,'$.tripId')=CAST(b.trip_id AS CHAR)) AS callAttempted
           FROM shuttle_booking_passengers p JOIN shuttle_bookings b ON b.id=p.booking_id
-          WHERE b.trip_id=? AND b.status='confirmed' ORDER BY p.id`, [trip.id]);
-        for (const { bookingId, id, name, phone, status, droppedOff } of passengers) {
+          WHERE b.trip_id=? AND b.status='confirmed' ORDER BY p.id`, [req.principal.id, trip.id]);
+        for (const { bookingId, id, name, hasPhone, status, droppedOff, callAttempted } of passengers) {
           if (!passengersByBooking.has(bookingId)) passengersByBooking.set(bookingId, []);
-          passengersByBooking.get(bookingId)!.push({ id, name, phone, status, droppedOff: Number(droppedOff) === 1 });
+          passengersByBooking.get(bookingId)!.push({ id, name, status,
+            canCall: callingEnabled && status === 'pending' && Number(hasPhone) === 1,
+            callAttempted: Number(callAttempted) === 1, droppedOff: Number(droppedOff) === 1 });
         }
       }
       const location = (row: Record<string, unknown>, side: string): DriverMapLocation | null => {

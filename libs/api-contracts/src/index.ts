@@ -56,10 +56,12 @@ export interface DriverMapLocation {
   longitude: number | null;
 }
 export type DriverPassengerAction = 'pickup' | 'dropoff';
+export type DriverPassengerProgress = DriverPassengerAction | 'no_show';
 export interface DriverPassenger {
   id: Id;
   name: string;
-  phone: string | null;
+  canCall: boolean;
+  callAttempted: boolean;
   status: 'pending' | 'checked_in' | 'no_show' | 'cancelled';
   droppedOff: boolean;
 }

@@ -1,85 +1,79 @@
 <section class="stop-plan" aria-labelledby="stop-plan-title">
   <h2 id="stop-plan-title">Trip stops</h2>
   @if (error()) { <p class="feedback error" role="alert">{{ error() }}</p> }
-  @if (stops().length) {
-    @if (next(); as stop) {
-      <div class="next-stop">
-        <button class="text-button" type="button" (click)="select(stop.key)" [attr.aria-expanded]="expanded() === stop.key">
-          Next stop · {{ stop.location?.name || 'Location unavailable' }}
-        </button>
-        @if (stop.directions?.precise) {
-          <a [href]="stop.directions.url" target="_blank" rel="noopener noreferrer">Navigate to next stop</a>
+  @if (notice()) { <p class="feedback notice" role="status">{{ notice() }}</p> }
+  <ol class="stops">
+    @for (stop of stops(); track stop.key) {
+      <li class="stop" [class.current]="next()?.key === stop.key">
+        <h3>{{ stop.action === 'pickup' ? 'Pickup' : 'Drop-off' }} · {{ stop.location?.name || 'Location unavailable' }}
+          @if (next()?.key === stop.key) { <span class="next-label">Next stop</span> }
+        </h3>
+        @if (!stop.directions?.precise) {
+          <div class="stop-fallback">
+            <span class="muted">Exact location unavailable.</span>
+            @if (stop.directions; as directions) {
+              <a [href]="directions.url" target="_blank" rel="noopener noreferrer">Look up address in Maps</a>
+            }
+          </div>
         }
-      </div>
-    }
-    <ol class="stops">
-      @for (stop of stops(); track stop.key; let index = $index) {
-        <li class="stop" [class.current]="next()?.key === stop.key">
-          <button class="stop-toggle" type="button" [attr.aria-expanded]="expanded() === stop.key"
-            [attr.aria-controls]="'driver-stop-' + index" (click)="select(stop.key)">
-            <span class="stop-heading">
-              <span class="stop-action">{{ stop.action === 'pickup' ? 'Pickup' : 'Drop-off' }}</span>
-              <strong>{{ stop.location?.name || 'Booked location unavailable' }}</strong>
-            </span>
-            <span class="stop-count">{{ stop.complete ? 'Done' : stop.passengerTotal + (stop.passengerTotal === 1 ? ' passenger' : ' passengers') }}</span>
-            <i class="pi" [class.pi-chevron-down]="expanded() !== stop.key" [class.pi-chevron-up]="expanded() === stop.key" aria-hidden="true"></i>
-          </button>
-          <div class="stop-directions">
-            @if (stop.directions?.precise) {
-              <a class="navigate" [href]="stop.directions.url" target="_blank" rel="noopener noreferrer">
-                <i class="pi pi-directions" aria-hidden="true"></i>
-                {{ stop.action === 'pickup' ? 'Navigate to pickup' : 'Navigate to drop-off' }}
-              </a>
-            } @else {
-              <p class="muted">Exact {{ stop.action === 'pickup' ? 'pickup' : 'drop-off' }} location unavailable.</p>
-              <a class="contact" href="tel:+12509224620"><i class="pi pi-phone" aria-hidden="true"></i> Call dispatch for directions</a>
-              @if (stop.directions; as directions) {
-                <a class="contact" [href]="directions.url" target="_blank" rel="noopener noreferrer">Look up address in Maps</a>
-              }
+        <ul class="passengers">
+          @for (party of stop.parties; track party.bookingId) {
+            @if (party.passengers.length !== party.passengerTotal) {
+              <li class="feedback error">{{ party.bookingNumber }} · Passenger records are incomplete. Contact dispatch.</li>
             }
-          </div>
-          <div class="stop-details" [id]="'driver-stop-' + index" [hidden]="expanded() !== stop.key">
-            <p>{{ stop.location?.address || 'Street address unavailable' }}</p>
-            @if (stop.location?.meetingInstructions; as instructions) { <p class="meeting">{{ instructions }}</p> }
-            @for (party of stop.parties; track party.bookingId) {
-              <div class="party">
-                <h3>{{ party.bookingNumber }} <span>· {{ party.passengerTotal }} {{ party.passengerTotal === 1 ? 'passenger' : 'passengers' }}</span></h3>
-                <p class="other-stop">{{ stop.action === 'pickup' ? 'Drop-off' : 'Pickup' }} ·
-                  {{ (stop.action === 'pickup' ? party.dropoff?.name : party.pickup?.name) || 'Location unavailable' }}</p>
-                @if (party.passengers.length !== party.passengerTotal) {
-                  <p class="feedback error">Passenger records don’t match the booked party size. Contact dispatch.</p>
-                }
-                <ul class="passengers">
-                  @for (passenger of party.passengers; track passenger.id) {
-                    <li>
-                      <span><strong>{{ passenger.name }}</strong><small>
-                        @if (passenger.status === 'no_show') { No-show }
-                        @else if (passenger.status === 'cancelled') { Cancelled }
-                        @else if (passenger.droppedOff) { Dropped off }
-                        @else if (passenger.status === 'checked_in') { Picked up }
-                        @else { Awaiting pickup }
-                      </small></span>
-                      <div class="passenger-actions">
-                        @if (phoneLink(passenger.phone); as phone) {
-                          <a class="contact" [href]="phone" [attr.aria-label]="'Call ' + passenger.name"><i class="pi pi-phone" aria-hidden="true"></i></a>
-                        }
-                        @if (canRecord() && stop.action === 'pickup' && passenger.status === 'pending') {
-                          <button class="text-button" type="button" [disabled]="busy()" (click)="record(passenger, party.revision, 'pickup')">Mark picked up</button>
-                        }
-                        @if (canRecord() && stop.action === 'dropoff' && passenger.status === 'checked_in' && !passenger.droppedOff) {
-                          <button class="text-button" type="button" [disabled]="busy()" (click)="record(passenger, party.revision, 'dropoff')">Mark dropped off</button>
-                        }
-                      </div>
-                    </li>
+            @for (passenger of party.passengers; track passenger.id) {
+              @let canBoard = canRecord() && stop.action === 'pickup' && passenger.status === 'pending';
+              <li class="passenger" [class.swipeable]="canBoard" [class.boarded]="passenger.status === 'checked_in'"
+                [class.no-show]="passenger.status === 'no_show'"
+                (pointerdown)="beginSwipe($event, canBoard)"
+                (pointerup)="finishSwipe($event, canBoard, passenger.id, party.revision)"
+                (pointercancel)="cancelSwipe($event)">
+                <div class="passenger-details">
+                  <strong>{{ passenger.name }}</strong>
+                  <span class="ticket">Ticket {{ party.bookingNumber }}</span>
+                  @if (passenger.status === 'no_show') {
+                    <span class="status">No-show</span>
+                  } @else if (passenger.status === 'cancelled') {
+                    <span class="status">Cancelled</span>
+                  } @else if (passenger.droppedOff) {
+                    <span class="status">Dropped off</span>
+                  } @else if (passenger.status === 'checked_in') {
+                    <span class="status">Boarded</span>
                   }
-                </ul>
-              </div>
+                </div>
+                <div class="passenger-actions">
+                  @if (canBoard && passenger.canCall) {
+                    <button class="call" type="button" [disabled]="busy()" [attr.aria-label]="'Call ' + passenger.name"
+                      (click)="submit({ passengerId: passenger.id, action: 'call' })">
+                      <i class="pi pi-phone" aria-hidden="true"></i>
+                    </button>
+                  }
+                  @if (stop.directions?.precise) {
+                    <a class="navigate" [href]="stop.directions.url" target="_blank" rel="noopener noreferrer">
+                      <i class="pi pi-directions" aria-hidden="true"></i> Navigate
+                    </a>
+                  } @else {
+                    <a class="action" href="tel:+12509224620">Call dispatch for directions</a>
+                  }
+                  @if (canBoard) {
+                    <button class="action" type="button" [disabled]="busy()"
+                      (click)="submit({ passengerId: passenger.id, revision: party.revision, action: 'pickup' })">Board</button>
+                    @if (passenger.callAttempted) {
+                      <button class="action no-show-action" type="button" [disabled]="busy()"
+                        (click)="submit({ passengerId: passenger.id, revision: party.revision, action: 'no_show' })">Mark no-show</button>
+                    }
+                  } @else if (canRecord() && stop.action === 'dropoff' && passenger.status === 'checked_in' && !passenger.droppedOff) {
+                    <button class="action" type="button" [disabled]="busy()"
+                      (click)="submit({ passengerId: passenger.id, revision: party.revision, action: 'dropoff' })">Mark dropped off</button>
+                  }
+                </div>
+              </li>
             }
-          </div>
-        </li>
-      }
-    </ol>
-  } @else {
-    <p class="muted">No stops are booked for this trip.</p>
-  }
+          }
+        </ul>
+      </li>
+    } @empty {
+      <li class="muted">No stops are booked for this trip.</li>
+    }
+  </ol>
 </section>

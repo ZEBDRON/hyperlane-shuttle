@@ -943,7 +943,7 @@ test('driver trip reads use the session driver and return 404 after reassignment
     return [];
   } };
   db.manager = db;
-  const controller = new DriverTripsController(db);
+  const controller = new DriverTripsController(db, config);
   const list = await controller.list(req, { page: 1, pageSize: 20 });
   assert.deepEqual(list.items, [{ id: '21', confirmedPassengers: 0, vehicleCapacity: null }]);
   assert.equal(list.total, 1);
@@ -1674,15 +1674,15 @@ test('driver navigation resolves confirmed booking stops and custom snapshots af
       dropoff_name: 'Custom address', dropoff_address: '25 Oak St, Kitimat, BC', dropoff_google_place_id: null,
       dropoff_latitude: '54.05000000', dropoff_longitude: '-128.65000000' }];
     if (sql.includes('FROM shuttle_booking_passengers p')) return [{
-      id: '23', bookingId: '8', name: 'Test Passenger', phone: '+12505550123', status: 'checked_in', droppedOff: 0,
+      id: '23', bookingId: '8', name: 'Test Passenger', hasPhone: 1, callAttempted: 1, status: 'pending', droppedOff: 0,
     }];
     return assigned ? [{ id: '42', confirmedPassengers: '1' }] : [];
   } };
-  const controller = new DriverTripsController({ transaction: (_, work) => work(tx) });
-  const req = { principal: { id: '9', role: 'driver' } };
+  const controller = new DriverTripsController({ transaction: (_, work) => work(tx) }, { get: () => ({}) });
+  const req = { principal: { id: '9', role: 'driver', phoneVerified: true } };
   const result = await controller.navigation(req, '42');
   assert.deepEqual(result.bookings, [{ bookingId: '8', bookingNumber: 'HC8', passengerTotal: 1, revision: 3,
-    passengers: [{ id: '23', name: 'Test Passenger', phone: '+12505550123', status: 'checked_in', droppedOff: false }],
+    passengers: [{ id: '23', name: 'Test Passenger', canCall: true, callAttempted: true, status: 'pending', droppedOff: false }],
     pickup: { key: 'point:7', name: 'Hotel entrance', address: '100 Main Street', meetingInstructions: 'Meet in the lobby', placeId: 'hotel-place', latitude: null, longitude: null },
     dropoff: { key: JSON.stringify(['address', '25 oak st, kitimat, bc', null, 54.05, -128.65]), name: 'Custom address',
       address: '25 Oak St, Kitimat, BC', meetingInstructions: null, placeId: null, latitude: 54.05, longitude: -128.65 } }]);
@@ -1690,6 +1690,7 @@ test('driver navigation resolves confirmed booking stops and custom snapshots af
   assert(seen[1].sql.includes("b.status='confirmed'"));
   assert(seen[1].sql.includes('CASE WHEN b.pickup_address_id IS NOT NULL'));
   assert(!seen[1].sql.includes('shuttle_locations')); // Never replace a missing meeting pin with a city centre.
+  assert(!seen[2].sql.includes('p.phone,'));
   assigned = false; const before = seen.length;
   await assert.rejects(controller.navigation(req, '42'), error => error.getStatus() === 404);
   assert.equal(seen.length, before + 1);
@@ -1702,12 +1703,14 @@ test('driver progress requires current assignment, matching revision and pickup 
   const audit = [];
   let assigned = '9';
   let tripStatus = 'open';
+  let callAttempted = false;
   const tx = { query: async (sql, args) => {
     if (sql.includes('FROM shuttle_bookings')) return [booking];
     if (sql.startsWith('SELECT driver_id')) return [{ driver_id: assigned }];
     if (sql.startsWith('SELECT status')) return [{ status: tripStatus }];
     if (sql.startsWith('SELECT checkin_status')) return [passenger];
-    if (sql.includes("SET checkin_status='checked_in'")) passenger.checkin_status = 'checked_in';
+    if (sql.includes('FROM hyper_core_booking_audit')) return callAttempted ? [{ attempted: 1 }] : [];
+    if (sql.includes('SET checkin_status=')) passenger.checkin_status = args[0];
     if (sql.includes('SET dropped_off_at=UTC_TIMESTAMP()')) passenger.dropped_off_at = '2030-11-15 08:15:00';
     if (sql.includes('SET hyper_core_revision=')) booking.hyper_core_revision++;
     if (sql.includes('INSERT INTO hyper_core_booking_audit')) audit.push(JSON.parse(args[3]));
@@ -1717,6 +1720,7 @@ test('driver progress requires current assignment, matching revision and pickup 
   const service = new BookingsService(db, config, {});
   const input = { tripId: '42', revision: 3 };
   await assert.rejects(service.transport(actor, '23', { ...input, action: 'dropoff' }), { status: 409 });
+  await assert.rejects(service.transport(actor, '23', { ...input, action: 'no_show' }), { status: 409 });
   await service.transport(actor, '23', { ...input, action: 'pickup' });
   await assert.rejects(service.transport(actor, '23', { ...input, action: 'pickup' }), { status: 409 });
   assigned = '10';
@@ -1729,4 +1733,42 @@ test('driver progress requires current assignment, matching revision and pickup 
   assert.equal(passenger.checkin_status, 'checked_in');
   assert.ok(passenger.dropped_off_at);
   assert.deepEqual(audit.map(item => item.action), ['pickup', 'dropoff']);
+  passenger.checkin_status = 'pending';
+  callAttempted = true;
+  await service.transport(actor, '23', { ...input, revision: 5, action: 'no_show' });
+  assert.equal(passenger.checkin_status, 'no_show');
+});
+
+test('masked calling checks assignment and calls the driver first without returning a passenger number', async t => {
+  const driverPhone = '+16045550123', passengerPhone = '+12505550123', sender = '+17785550123';
+  const actor = { id: '9', role: 'driver', phoneVerified: true, phone: driverPhone };
+  let assigned = false, attempts = 1;
+  const audit = [];
+  const tx = { query: async sql => sql.startsWith('SELECT attempts') ? [{ attempts }] : [] };
+  const db = {
+    query: async (sql, params) => {
+      assert.match(sql, /t\.id=\? AND t\.driver_id=\?/);
+      assert.deepEqual(params, ['23', '42', '9']);
+      return assigned ? [{ booking_id: 8, phone: passengerPhone }] : [];
+    },
+    transaction: work => work(tx),
+    manager: { query: async (sql, params) => audit.push(params) },
+  };
+  const config = { get: key => key === 'driverVoice' ? { sender, sid: 'AC' + 'a'.repeat(32), token: 'test' } : undefined };
+  const calls = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.match(url, /^https:\/\/api\.twilio\.com\/.*\/Calls\.json$/);
+    assert.equal(options.body.get('To'), driverPhone);
+    assert.equal(options.body.get('From'), sender);
+    assert.ok(options.body.get('Twiml').includes('callerId="' + sender + '"'));
+    assert.ok(options.body.get('Twiml').includes('<Number>' + passengerPhone + '</Number>'));
+    return new Response(null, { status: 201 });
+  });
+  const service = new BookingsService(db, config, {});
+  await assert.rejects(service.callPassenger(actor, '23', '42'), { status: 404 });
+  assigned = true;
+  assert.equal(await service.callPassenger(actor, '23', '42'), undefined);
+  attempts = 2;
+  await assert.rejects(service.callPassenger(actor, '23', '42'), { status: 429 });
+  assert.equal(calls.mock.callCount(), 1);
+  assert.deepEqual(audit, [['8', '9', 'driver_call_requested', '{"passengerId":"23","tripId":"42"}']]);
 });

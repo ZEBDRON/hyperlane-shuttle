@@ -107,8 +107,16 @@ export function configuration() {
   if (outboxCronToken && !/^[a-zA-Z0-9_-]{32,128}$/.test(outboxCronToken)) {
     throw new ConfigurationError('OUTBOX_CRON_TOKEN must be a 32–128 character URL-safe token');
   }
+  const voiceNumber = env.TWILIO_DRIVER_VOICE_NUMBER?.trim();
+  const driverVoice = voiceNumber ? {
+    sender: voiceNumber, sid: required('TWILIO_ACCOUNT_SID').trim(), token: required('TWILIO_AUTH_TOKEN').trim(),
+  } : null;
+  if (driverVoice && (!/^\+[1-9]\d{7,14}$/.test(driverVoice.sender) || !/^AC[a-f0-9]{32}$/i.test(driverVoice.sid))) {
+    throw new ConfigurationError('Invalid driver Voice configuration');
+  }
   return {
     adminGoogle,
+    driverVoice,
     outboxCronToken,
     stripe: { enabled: stripeEnabled, key: env.STRIPE_SECRET_KEY, webhook: env.STRIPE_WEBHOOK_SECRET,
       currency, description: env.STRIPE_PAYMENT_DESCRIPTION || 'Hyperlane shuttle booking',

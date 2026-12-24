@@ -57,7 +57,7 @@
       </dl>
     </section>
     <app-driver-stop-list [navigation]="details" [busy]="loading() || savingProgress()"
-      [error]="progressError()" (progress)="saveProgress($event)" />
+      [error]="progressError()" [notice]="progressNotice()" (request)="updatePassenger($event)" />
   } @else if (schedule(); as trips) {
     @if (trips.items.length) {
       <ul class="trip-list">

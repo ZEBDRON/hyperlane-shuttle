@@ -7,7 +7,7 @@ import { addDriverServiceDays, DRIVER_HISTORY_DAYS, driverServiceDate, type Acco
 import { ShuttleAuthClient } from '@hyperlane-shuttle/shuttle-auth/client';
 import { combineLatest, firstValueFrom } from 'rxjs';
 import { DriverSession } from './driver-session';
-import { DriverStopList, type DriverProgress } from './driver-stop-list';
+import { DriverStopList, type DriverPassengerRequest } from './driver-stop-list';
 
 @Component({
   selector: 'app-driver-workspace',
@@ -30,6 +30,7 @@ export class DriverWorkspace implements OnInit {
   protected readonly manifest = signal<DriverNavigation | null>(null);
   protected readonly savingProgress = signal(false);
   protected readonly progressError = signal('');
+  protected readonly progressNotice = signal('');
   protected readonly today = signal(driverServiceDate());
   protected readonly oldestDate = computed(() => addDriverServiceDays(this.today(), -DRIVER_HISTORY_DAYS));
   protected readonly selectedDate = computed(() => {
@@ -51,6 +52,7 @@ export class DriverWorkspace implements OnInit {
       this.manifest.set(null);
       this.savingProgress.set(false);
       this.progressError.set('');
+      this.progressNotice.set('');
       this.schedule.set(null);
       void this.load();
     });
@@ -113,21 +115,35 @@ export class DriverWorkspace implements OnInit {
     }
   }
 
-  protected async saveProgress({ passengerId, revision, action }: DriverProgress) {
+  protected async updatePassenger(request: DriverPassengerRequest) {
     const tripId = this.tripId();
     if (!tripId || !this.manifest() || this.loading() || this.savingProgress()) return;
     const version = this.loadVersion;
+    const path = '/passengers/' + encodeURIComponent(request.passengerId);
     this.savingProgress.set(true);
     this.progressError.set('');
+    this.progressNotice.set('');
     try {
-      await this.auth.write('/passengers/' + encodeURIComponent(passengerId) + '/transport', { tripId, revision, action }, 'PATCH');
+      if (request.action === 'call') {
+        await this.auth.write(path + '/call', { tripId }, 'POST');
+        if (version === this.loadVersion && !this.destroyRef.destroyed) {
+          this.progressNotice.set('Call requested. Answer the incoming call to reach the passenger.');
+        }
+      } else {
+        await this.auth.write(path + '/transport', { tripId, revision: request.revision, action: request.action }, 'PATCH');
+      }
     } catch (error) {
       if (version !== this.loadVersion || this.destroyRef.destroyed) return;
       if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
         await this.expireSession();
         return;
       }
-      this.progressError.set('The update could not be confirmed. Check the refreshed stop before trying again.');
+      if (request.action === 'call') {
+        const limited = error instanceof HttpErrorResponse && error.status === 429;
+        this.progressError.set(limited ? 'Wait 30 seconds between calls.' : 'The call could not be confirmed. Contact dispatch for help.');
+      } else {
+        this.progressError.set('The update could not be confirmed. Check the refreshed stop before trying again.');
+      }
     } finally {
       if (version === this.loadVersion && !this.destroyRef.destroyed) {
         await this.load();
