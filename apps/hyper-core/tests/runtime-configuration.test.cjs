@@ -46,7 +46,7 @@ test('staging template supports admin OAuth and secure sessions behind the HTTPS
  assert.equal(config.adminGoogle.redirectUri,'https://admin-staging.hyperlane.ca/auth/callback');
  assert.ok(config.origins.includes('https://admin-staging.hyperlane.ca'));
  assert.ok(config.origins.includes('https://staging.hyperlane.ca'));
- assert.ok(config.origins.includes('https://driver.staging.hyperlane.ca'));
+ assert.ok(config.origins.includes('https://driver-staging.hyperlane.ca'));
  assert.equal(config.trustProxyHops,1);
  assert.equal(config.session.secure,true);
  assert.equal(config.session.sameSite,'lax');

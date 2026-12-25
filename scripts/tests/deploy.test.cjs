@@ -46,7 +46,7 @@ test('all deployment shell scripts have valid Bash syntax', () => {
 
 test('per-app staging scripts use local configuration and forward dry-run', t => {
   const fixtureFor = fixture(t);
-  for (const [app, domain] of [['admin', 'admin-staging.hyperlane.ca'], ['booking', 'staging.hyperlane.ca'], ['driver', 'driver.staging.hyperlane.ca']]) {
+  for (const [app, domain] of [['admin', 'admin-staging.hyperlane.ca'], ['booking', 'staging.hyperlane.ca'], ['driver', 'driver-staging.hyperlane.ca']]) {
     const result = fixtureFor.run(`staging/deploy-${app}.sh`, ['--dry-run']);
     assert.equal(result.status, 0, result.stderr);
     assert(result.stdout.includes(`staging@example.com:/home/test/domains/${domain}/public_html`));

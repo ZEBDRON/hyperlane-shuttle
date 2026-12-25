@@ -25,7 +25,7 @@ Staging defaults:
 | --- | --- |
 | Admin | `admin-staging.hyperlane.ca` |
 | Booking | `staging.hyperlane.ca` |
-| Driver | `driver.staging.hyperlane.ca` |
+| Driver | `driver-staging.hyperlane.ca` |
 
 Configure a new checkout once:
 

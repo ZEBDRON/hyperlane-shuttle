@@ -21,7 +21,7 @@ fi
 case "$app" in
   booking) staging_domain=staging.hyperlane.ca ;;
   admin) staging_domain=admin-staging.hyperlane.ca ;;
-  driver) staging_domain=driver.staging.hyperlane.ca ;;
+  driver) staging_domain=driver-staging.hyperlane.ca ;;
   *) usage; exit 2 ;;
 esac
 
