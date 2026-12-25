@@ -333,7 +333,7 @@ export class CatalogEditor implements OnInit, AfterViewInit, OnDestroy {
             const coordinates = { latitude: this.mapLatitude, longitude: this.mapLongitude };
             if (!this.mapPlaceId) {
                 payload['map'] = coordinates;
-            } else if (this.isNetworkLocation && this.freshGoogleCoordinates) {
+            } else if (this.freshGoogleCoordinates) {
                 payload['map'] = { placeId: this.mapPlaceId, ...coordinates };
             } else {
                 payload['map'] = { placeId: this.mapPlaceId };

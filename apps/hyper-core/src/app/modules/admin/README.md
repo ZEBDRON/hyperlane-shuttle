@@ -96,14 +96,13 @@ Administrator mutations lock the directory in ID order and recheck the acting su
 
 ## Location/pickup map data
 
-Apply `database/migrations/20261214-catalog-map-locations.sql` and `database/migrations/20261217-location-coordinate-cache.sql` to existing databases before deployment. `schema.sql` includes the new fields for fresh installations.
+Apply `database/migrations/20261214-catalog-map-locations.sql`, `database/migrations/20261217-location-coordinate-cache.sql`, and `database/migrations/20261224-pickup-point-coordinate-cache.sql` to existing databases before deployment. `schema.sql` includes the new fields for fresh installations.
 
 Catalog location, airport/city alias, and pickup-point writes accept a nested `map`:
 
-- Google location selection: `{ "map": { "placeId": "GOOGLE_PLACE_ID", "latitude": 54.05, "longitude": -128.65 } }`. A Place ID alone is also accepted.
-- Google pickup-point selection: `{ "map": { "placeId": "GOOGLE_PLACE_ID" } }`.
+- Google location or pickup-point selection: `{ "map": { "placeId": "GOOGLE_PLACE_ID", "latitude": 54.05, "longitude": -128.65 } }`. A Place ID alone is also accepted.
 - Independent meeting pin: `{ "map": { "latitude": 54.05, "longitude": -128.65 } }`.
 
-Coordinates must be paired numeric values in valid ranges. Hyper Core rounds coordinates to eight decimal places. New entries and legacy records without map data reject saves until a map reference is supplied. An update omitting `map` preserves an existing saved reference; a supplied reference replaces the previous one and clears obsolete fields. Catalog reads return `google_place_id`, `latitude`, and `longitude` (nullable). Google coordinates on locations expire after 29 days. Catalog reads omit expired coordinates and the outbox worker or cron clears them from the database. A write with the same Place ID and no coordinates preserves the existing expiry. A manually entered pin has no Google cache expiry. A city's reference does not serve as a fallback pickup location.
+Coordinates must be paired numeric values in valid ranges. Hyper Core rounds coordinates to eight decimal places. New entries and legacy records without map data reject saves until a map reference is supplied. An update omitting `map` preserves an existing saved reference; a supplied reference replaces the previous one and clears obsolete fields. Catalog reads return `google_place_id`, `latitude`, and `longitude` (nullable). Google coordinates on locations and pickup points expire after 29 days. Catalog reads omit expired coordinates and the outbox worker or cron clears them from the database. A write with the same Place ID and no coordinates preserves the existing expiry. A manually entered pin has no Google cache expiry. A city's reference does not serve as a fallback pickup location.
 
 `GET /api/v1/driver/trips/:tripId/navigation` exposes confirmed bookings' resolved pickup/drop-off references only after validating the current driver assignment and trip visibility. The response contains `{ trip, bookings: [{ bookingId, bookingNumber, pickup, dropoff }] }`; each location is `{ name, placeId, latitude, longitude }` or null. Booking-linked custom addresses take precedence over standard points; missing stops are not replaced with the parent city/airport. This prepares navigation data for the Driver UI; it does not implement routing, stop sequencing, or location corrections.

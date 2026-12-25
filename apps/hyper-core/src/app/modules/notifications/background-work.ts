@@ -22,9 +22,11 @@ export class BackgroundWork {
     private readonly channels: readonly ('email' | 'sms')[] = ['email']) {}
 
   async schedule() {
-    await this.db.query(`UPDATE shuttle_locations
-      SET latitude=NULL,longitude=NULL,google_coordinates_expires_at=NULL
-      WHERE google_coordinates_expires_at<=UTC_TIMESTAMP(3)`);
+    for (const table of ['shuttle_locations', 'shuttle_pickup_points']) {
+      await this.db.query(`UPDATE ${table}
+        SET latitude=NULL,longitude=NULL,google_coordinates_expires_at=NULL
+        WHERE google_coordinates_expires_at<=UTC_TIMESTAMP(3)`);
+    }
     if (this.reminders.enabled) {
       await this.scheduleReminders(this.reminders.short);
       await this.scheduleReminders(1440);

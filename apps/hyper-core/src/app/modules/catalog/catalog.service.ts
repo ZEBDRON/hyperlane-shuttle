@@ -80,12 +80,11 @@ export class CatalogService {
 
   private async mapColumns(tx: EntityManager, resource: CatalogResource, input: LocationInput | AirportInput | CityInput | StopInput, id?: string) {
     const map = input.map;
-    const isLocation = resource !== CatalogResource.Stops;
     const placeId = map?.placeId?.trim() || null;
     const latitude = map?.latitude;
     const longitude = map?.longitude;
     const hasCoordinates = latitude != null && longitude != null;
-    if (!map || (isLocation && placeId && latitude == null && longitude == null && id)) {
+    if (!map || (placeId && latitude == null && longitude == null && id)) {
       const existing = id ? await this.repository.find(tx, resource, id) : undefined;
       const hasSavedReference = existing?.google_place_id || (existing?.latitude != null && existing?.longitude != null);
       if (hasSavedReference && (!map || existing.google_place_id === placeId)) {
@@ -93,12 +92,12 @@ export class CatalogService {
           google_place_id: existing.google_place_id ?? null,
           latitude: existing.latitude ?? null,
           longitude: existing.longitude ?? null,
-          ...(isLocation ? { google_coordinates_expires_at: existing.google_coordinates_expires_at ?? null } : {}),
+          google_coordinates_expires_at: existing.google_coordinates_expires_at ?? null,
         };
       }
       if (!map) throw new BadRequestException('Select a precise Google Maps location or enter a latitude and longitude before saving.');
     }
-    if ((latitude != null) !== (longitude != null) || (!placeId && !hasCoordinates) || (!isLocation && placeId && hasCoordinates)) {
+    if ((latitude != null) !== (longitude != null) || (!placeId && !hasCoordinates)) {
       throw new BadRequestException('Enter both latitude and longitude for a pin, or select a Google Maps place.');
     }
     // Allow a day for scheduled cleanup before the Google coordinate cache reaches 30 days.
@@ -109,7 +108,7 @@ export class CatalogService {
       google_place_id: placeId,
       latitude: latitude == null ? null : Number(latitude.toFixed(8)),
       longitude: longitude == null ? null : Number(longitude.toFixed(8)),
-      ...(isLocation ? { google_coordinates_expires_at: expiresAt } : {}),
+      google_coordinates_expires_at: expiresAt,
     };
   }
 

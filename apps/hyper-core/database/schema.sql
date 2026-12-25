@@ -219,6 +219,7 @@ CREATE TABLE `shuttle_user_addresses` (
   `google_place_id` varchar(255) DEFAULT NULL,
   `latitude` decimal(10,8) DEFAULT NULL,
   `longitude` decimal(11,8) DEFAULT NULL,
+  `google_coordinates_expires_at` datetime(3) DEFAULT NULL,
   `is_default` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),

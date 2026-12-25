@@ -21,7 +21,7 @@ const tables: Record<CatalogResource, { name: string; columns: string }> = {
   locations: { name: 'shuttle_locations', columns: locationColumns },
   airports: { name: 'shuttle_locations', columns: locationColumns },
   cities: { name: 'shuttle_locations', columns: locationColumns },
-  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,name,is_default,active,google_place_id,latitude,longitude,street_address,meeting_instructions' },
+  stops: { name: 'shuttle_pickup_points', columns: 'id,location_id,name,is_default,active,google_place_id,google_coordinates_expires_at,street_address,meeting_instructions' },
   vehicles: { name: 'shuttle_vehicles', columns: 'id,unit_number,plate_number,make_model,colour,passenger_capacity,description,active' },
   trips: {
     name: 'shuttle_trips',
@@ -96,7 +96,7 @@ export class CatalogRepository {
     const selection = publicRead && resource === CatalogResource.Trips
       ? 'id,from_location_id,to_location_id,trip_date,departure_time,fare,status,estimated_departure_at'
       : publicRead && resource === CatalogResource.Stops
-        ? 'id,location_id,name,is_default,active,google_place_id,latitude,longitude'
+        ? 'id,location_id,name,is_default,active,google_place_id'
         : columns;
     const staffJoins = !publicRead ? 'LEFT JOIN shuttle_drivers trip_driver ON trip_driver.id=t.driver_id LEFT JOIN shuttle_vehicles trip_vehicle ON trip_vehicle.id=t.vehicle_id' : '';
     const source = resource === CatalogResource.Trips ? `${name} t ${tripLocationJoins} ${staffJoins}` : resource === CatalogResource.Stops ? `${name} p JOIN shuttle_locations stop_location ON stop_location.id=p.location_id` : name;
@@ -147,7 +147,12 @@ export class CatalogRepository {
   }
 
   private stopSelection(columns: string) {
-    return [...columns.split(',').map(column => 'p.' + column), 'stop_location.type AS point_type'].join(',');
+    return [
+      ...columns.split(',').map(column => 'p.' + column),
+      ...['latitude', 'longitude'].map(column =>
+        `CASE WHEN p.google_coordinates_expires_at <= UTC_TIMESTAMP(3) THEN NULL ELSE p.${column} END AS ${column}`),
+      'stop_location.type AS point_type',
+    ].join(',');
   }
 
   private tripSelection(columns: string) {

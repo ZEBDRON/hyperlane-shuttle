@@ -62,8 +62,11 @@ export class DriverTripsController {
           `CASE WHEN b.${side}_address_id IS NULL THEN ${point}.id END AS ${side}_point_id`,
           `CASE WHEN b.${side}_address_id IS NULL THEN ${side}_location.type END AS ${side}_location_type`,
           `CASE WHEN b.${side}_address_id IS NULL THEN ${point}.meeting_instructions END AS ${side}_instructions`,
-          ...['google_place_id', 'latitude', 'longitude'].map(column =>
-            `CASE WHEN b.${side}_address_id IS NOT NULL THEN ${address}.${column} ELSE ${point}.${column} END AS ${side}_${column}`),
+          `CASE WHEN b.${side}_address_id IS NOT NULL THEN ${address}.google_place_id ELSE ${point}.google_place_id END AS ${side}_google_place_id`,
+          ...['latitude', 'longitude'].map(column =>
+            `CASE WHEN b.${side}_address_id IS NOT NULL THEN ${address}.${column}
+              WHEN ${point}.google_coordinates_expires_at <= UTC_TIMESTAMP(3) THEN NULL
+              ELSE ${point}.${column} END AS ${side}_${column}`),
         ].join(',');
       };
       const rows = await tx.query(`SELECT CAST(b.id AS CHAR) AS bookingId,b.booking_number AS bookingNumber,

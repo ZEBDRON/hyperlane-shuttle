@@ -937,7 +937,7 @@ test('autocomplete emits a place reference and invalidates it when the name is e
 });
 
 
-test('pickup place selection autofills coordinates while saving the durable Google reference', async () => {
+test('pickup place selection saves both the Google reference and autofilled coordinates', async () => {
   const writes = [];
   const { CatalogEditor } = load('catalog-editor.ts', { saveCatalog: async (...args) => writes.push(args) });
   const editor = new CatalogEditor(); editor.resource.set('stops'); editor.allowed.set(true); editor.ngOnInit();
@@ -945,7 +945,7 @@ test('pickup place selection autofills coordinates while saving the durable Goog
   editor.selectMap({ placeId: 'hotel-place', latitude: 54.05, longitude: -128.65 });
   assert.equal(editor.mapLatitude, 54.05); assert.equal(editor.mapLongitude, -128.65);
   await editor.save();
-  assert.deepEqual(plain(writes[0][1].map), { placeId: 'hotel-place' });
+  assert.deepEqual(plain(writes[0][1].map), { placeId: 'hotel-place', latitude: 54.05, longitude: -128.65 });
   editor.useManualPin();
   assert.equal(editor.coordinatesEditing, true);
   assert.equal(editor.mapPlaceId, 'hotel-place'); assert.equal(editor.mapLatitude, 54.05); assert.equal(editor.mapLongitude, -128.65);
@@ -977,7 +977,7 @@ test('editing a pickup point looks up its name and parent location when coordina
   assert.equal(editor.mapLatitude, coordinates.latitude);
   assert.equal(editor.mapLongitude, coordinates.longitude);
   await editor.save();
-  assert.deepEqual(plain(writes[0][1].map), { placeId: 'hotel-place' });
+  assert.deepEqual(plain(writes[0][1].map), { placeId: 'hotel-place', ...coordinates });
 
   editor.item.set({ ...item, google_place_id: 'hotel-place' });
   editor.ngOnInit();

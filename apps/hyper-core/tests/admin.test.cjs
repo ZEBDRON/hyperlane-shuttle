@@ -1644,20 +1644,17 @@ test('location and pickup writes require map data, retain existing references an
     await service.save(resource, input, '42'); // An unchanged saved reference survives a metadata-only update.
     assert.equal(writes.at(-1).google_place_id, 'precise-place');
     const googleMap = { placeId: 'precise-place', latitude: 54.05, longitude: -128.65 };
-    if (resource === CatalogResource.Stops) {
-      await assert.rejects(service.save(resource, { ...input, map: googleMap }, '42'), { status: 400 });
-    } else {
-      await service.save(resource, { ...input, map: googleMap }, '42');
-      const expiry = writes.at(-1).google_coordinates_expires_at;
-      assert(expiry);
-      assert.equal(writes.at(-1).latitude, 54.05);
-      assert.equal(writes.at(-1).longitude, -128.65);
-      await service.save(resource, { ...input, map: { placeId: 'precise-place' } }, '42');
-      assert.equal(writes.at(-1).google_coordinates_expires_at, expiry);
-      assert.equal(writes.at(-1).latitude, 54.05);
-    }
+    await service.save(resource, { ...input, map: googleMap }, '42');
+    const expiry = writes.at(-1).google_coordinates_expires_at;
+    assert(expiry);
+    assert.equal(writes.at(-1).latitude, 54.05);
+    assert.equal(writes.at(-1).longitude, -128.65);
+    await service.save(resource, { ...input, map: { placeId: 'precise-place' } }, '42');
+    assert.equal(writes.at(-1).google_coordinates_expires_at, expiry);
+    assert.equal(writes.at(-1).latitude, 54.05);
     await service.save(resource, { ...input, map: { latitude: 1e-8, longitude: -128.6535612345678 } }, '42');
     assert.equal(writes.at(-1).google_place_id, null);
+    assert.equal(writes.at(-1).google_coordinates_expires_at, null);
     assert.equal(writes.at(-1).latitude, 1e-8); assert.equal(writes.at(-1).longitude, -128.65356123);
     await service.save(resource, { ...input, map: { placeId: 'new-place' } }, '42');
     assert.equal(writes.at(-1).latitude, null); assert.equal(writes.at(-1).longitude, null);
